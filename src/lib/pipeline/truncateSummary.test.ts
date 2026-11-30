@@ -76,3 +76,19 @@ test("a cut landing immediately after a comma, semicolon, or colon drops that pu
   assert.notEqual(withoutMarker.at(-1), ";", "trailing semicolon must be dropped before the ellipsis");
   assert.notEqual(withoutMarker.at(-1), ":", "trailing colon must be dropped before the ellipsis");
 });
+
+test("a hard cut never ends inside a CVE ID: a partial ID is dropped before the marker", () => {
+  // The 399-code-point budget ends exactly after CVE-2026-1234, with 56 following.
+  const text = `${"a".repeat(SUMMARY_MAX_CHARS - 1 - 13)}CVE-2026-123456${"b".repeat(100)}`;
+  const result = truncateSummary(text);
+  assert.equal(result, `${"a".repeat(SUMMARY_MAX_CHARS - 1 - 13)}…`);
+  assert.doesNotMatch(result, /CVE-/i);
+  assert.ok(Array.from(result).length <= SUMMARY_MAX_CHARS);
+  assert.equal(truncateSummary(result), result, "still idempotent");
+});
+
+test("a hard cut that falls right after a complete ID keeps it", () => {
+  // The next code point is a space, so the ID is whole.
+  const text = `${"a".repeat(SUMMARY_MAX_CHARS - 1 - 13)}CVE-2026-1234 ${"b".repeat(100)}`;
+  assert.match(truncateSummary(text), /CVE-2026-1234…$/);
+});
