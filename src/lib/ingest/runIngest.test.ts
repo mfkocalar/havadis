@@ -5,6 +5,7 @@ import type { FetchOutcome } from "./outcome.ts";
 import { startHostileServer } from "../../../test/fixtures/hostileRedirectServer.ts";
 import { makeArticle, makeSource } from "../../../test/fixtures/makeArticle.ts";
 import type { SourceConfig } from "../types.ts";
+import { composeFrontPage } from "../pipeline/getFrontPage.ts";
 import type { HealthRecord } from "./health.ts";
 import type { ItemsRecord, Store } from "../state/store.ts";
 
@@ -153,6 +154,164 @@ test("a store whose load rejects gives the no-store result and saves nothing", a
   assert.equal(r.views[0].status, "unknown");
   assert.deepEqual(r.counts, { ok: 1, notModified: 0, skipped: 0, error: 0 });
   assert.equal(fs.saved.length, 0);
+});
+
+// ---- store seam: scheduling, fallback and write discipline ----
+
+const MINUTE = 60_000;
+
+/** One P1 source with a scripted fetcher over a fake store; `at` advances the regeneration time. */
+function harness(script: (call: number, validators: unknown) => FetchOutcome | "throw", over: { writable?: boolean; failSave?: boolean } = {}) {
+  const source = makeSource({ id: "p1", name: "Registry One", tier: "Security Research", sourceType: "news", pollTier: "P1" });
+  const fs = fakeStore();
+  if (over.writable === false) fs.store.writable = false;
+  if (over.failSave) fs.store.save = async () => { throw new Error("save failed"); };
+  const calls: unknown[] = [];
+  const fetchFeed = async (_s: SourceConfig, validators: unknown): Promise<FetchOutcome> => {
+    calls.push(validators);
+    const r = script(calls.length, validators);
+    if (r === "throw") throw new Error("boom");
+    return r;
+  };
+  const run = (now: number) => runIngest([source], now, { fetchFeed: fetchFeed as never, store: fs.store, emit: () => {} });
+  return { run, calls, fs, source };
+}
+// Articles as normalize builds them: source name, tier and type copied from the registry entry.
+const asRegistry = { source: "Registry One", sourceTier: "Security Research", sourceType: "news" } as const;
+const twoArticles = () => [
+  makeArticle({ ...asRegistry, title: "stored one", url: "https://fixture.test/s-1", publishedAt: hoursAgo(1) }),
+  makeArticle({ ...asRegistry, title: "stored two", url: "https://fixture.test/s-2", publishedAt: hoursAgo(2) }),
+];
+const ok200 = (articles: ReturnType<typeof makeArticle>[], etag: string | null = '"e"'): FetchOutcome =>
+  ({ ...okOutcome(articles), newestItemAt: NOW - HOUR, etag } as FetchOutcome);
+const e503: FetchOutcome = { kind: "error", reason: "server-error", status: 503, retryAfterMs: null, durationMs: 1 };
+const nm: FetchOutcome = { kind: "not-modified", status: 304, durationMs: 1 };
+
+test("a 304 with no stored items record triggers exactly one unconditional refetch and one outcome", async () => {
+  const h = harness((n) => (n === 1 ? nm : ok200(twoArticles())));
+  const r = await h.run(NOW);
+  assert.equal(h.calls.length, 2);
+  assert.equal(h.calls[1], null, "the refetch is unconditional");
+  assert.deepEqual(r.counts, { ok: 1, notModified: 0, skipped: 0, error: 0 });
+  assert.equal(r.articles.length, 2);
+  assert.equal(h.fs.items.size, 1);
+});
+
+test("a present items record whose list is empty is valid and keeps the source conditional", async () => {
+  const h = harness((n) => (n === 1 ? ok200([], '"empty"') : nm));
+  await h.run(NOW);
+  const r = await h.run(NOW + 70 * MINUTE);
+  assert.equal(h.calls.length, 2, "no refetch");
+  assert.deepEqual(h.calls[1], { etag: '"empty"', lastModified: null });
+  assert.deepEqual(r.counts, { ok: 0, notModified: 1, skipped: 0, error: 0 });
+});
+
+test("an error contributes the stored last-good items and the source is not fetched before its next time", async () => {
+  const h = harness((n) => (n === 1 ? ok200(twoArticles()) : e503));
+  await h.run(NOW);
+  const r2 = await h.run(NOW + 70 * MINUTE);
+  assert.deepEqual(r2.articles.map((a) => a.title).sort(), ["stored one", "stored two"]);
+  assert.deepEqual(r2.counts, { ok: 0, notModified: 0, skipped: 0, error: 1 });
+  assert.equal(r2.views[0].status, "backing-off");
+  assert.equal(r2.views[0].reason, "server-error");
+  const nextTry = Date.parse(r2.views[0].nextTryAt as string);
+  assert.ok(nextTry > NOW + 70 * MINUTE);
+
+  const early = await h.run(nextTry - 1);
+  assert.equal(h.calls.length, 2, "one millisecond before nextAt is a skip (T-23-22)");
+  assert.deepEqual(early.counts.skipped, 1);
+  assert.equal(early.articles.length, 2, "a backing-off source keeps its last-good items");
+
+  await h.run(nextTry);
+  assert.equal(h.calls.length, 3, "exactly at nextAt it is fetched, and conditionally");
+  assert.deepEqual(h.calls[2], { etag: '"e"', lastModified: null });
+});
+
+test("a failing source is never dropped: ten failures later it still has a view and a scheduled retry", async () => {
+  const h = harness((n) => (n === 1 ? ok200(twoArticles()) : "throw"));
+  let t = NOW;
+  await h.run(t);
+  let last = await h.run((t += 70 * MINUTE));
+  for (let i = 0; i < 10; i++) {
+    t = Date.parse(last.views[0].nextTryAt as string);
+    last = await h.run(t);
+  }
+  assert.equal(last.views[0].status, "degraded");
+  assert.ok(Date.parse(last.views[0].nextTryAt as string) > t);
+  assert.equal(last.counts.error, 1, "it is still fetched and counted every time it is due");
+});
+
+test("a stored record is re-windowed at the current time: only items that aged out drop", async () => {
+  const h = harness((n) => (n === 1 ? ok200(twoArticles()) : nm));
+  const r1 = await h.run(NOW);
+  const r2 = await h.run(NOW + 70 * MINUTE);
+  assert.deepEqual(r2.articles, r1.articles, "same articles while still in window");
+  const far = await h.run(NOW + 60 * 24 * HOUR);
+  assert.deepEqual(far.articles, [], "items older than the lookback are gone");
+  assert.equal(far.views[0].lastSuccessAt, new Date(NOW + 60 * 24 * HOUR).toISOString(), "the 304 still counts as a success");
+});
+
+test("the edition composed from a 304 run equals the one from the 200 run that stored the record", async () => {
+  const h = harness((n) => (n === 1 ? ok200(twoArticles()) : nm));
+  const r1 = await h.run(NOW);
+  const r2 = await h.run(NOW + 70 * MINUTE);
+  const t = NOW + 70 * MINUTE;
+  assert.deepEqual(composeFrontPage(r2.articles, t), composeFrontPage(r1.articles, t));
+});
+
+test("a forced full fetch: a record whose last unconditional fetch is older than 6 h is fetched without validators", async () => {
+  const h = harness((n) => (n === 1 ? ok200(twoArticles()) : nm));
+  await h.run(NOW);
+  await h.run(NOW + 5 * 60 * MINUTE); // 304, conditional, fullAt stays at NOW
+  assert.deepEqual(h.calls[1], { etag: '"e"', lastModified: null });
+  const t = NOW + 6 * 60 * MINUTE + 1;
+  await h.run(t);
+  assert.equal(h.calls[2], null, "past 6 h the validators are not sent (T-23-19)");
+});
+
+test("a rejected fetch with a store is one error outcome that backs the source off", async () => {
+  const h = harness(() => "throw");
+  const r = await h.run(NOW);
+  assert.deepEqual(r.counts, { ok: 0, notModified: 0, skipped: 0, error: 1 });
+  assert.equal(r.views[0].status, "backing-off");
+  assert.equal(r.views[0].reason, "other");
+  assert.equal(h.fs.items.size, 0, "no items written for a failure");
+  assert.equal(h.fs.health.size, 1);
+});
+
+test("writes: items only for 200, health only for fetched sources, never when the store is not writable, and a failed save changes nothing", async () => {
+  const sources = ["a", "b"].map((id) => makeSource({ id, sourceType: "news", pollTier: "P1" }));
+  const fs = fakeStore();
+  const fetchFeed = async (s: SourceConfig): Promise<FetchOutcome> => (s.id === "a" ? ok200(twoArticles()) : e503);
+  const r = await runIngest(sources, NOW, { fetchFeed: fetchFeed as never, store: fs.store, emit: () => {} });
+  assert.deepEqual(fs.saved, [{ health: ["a", "b"], items: ["a"] }]);
+  assert.equal(r.articles.length, 2);
+
+  const ro = harness(() => ok200(twoArticles()), { writable: false });
+  const roResult = await ro.run(NOW);
+  assert.equal(ro.fs.saved.length, 0);
+  assert.equal(roResult.views[0].status, "healthy", "a read-only store still drives views and scheduling");
+
+  const bad = harness(() => ok200(twoArticles()), { failSave: true });
+  const badResult = await bad.run(NOW);
+  assert.equal(badResult.articles.length, 2);
+  assert.equal(badResult.counts.ok, 1);
+});
+
+test("a source with a stored record but not due: the other source in the same run is still fetched", async () => {
+  const sources = ["a", "b"].map((id) => makeSource({ id, sourceType: "news", pollTier: id === "a" ? "P3" : "P0" }));
+  const fs = fakeStore();
+  const fetched: string[] = [];
+  const fetchFeed = async (s: SourceConfig): Promise<FetchOutcome> => {
+    fetched.push(s.id);
+    return ok200(twoArticles().map((a) => ({ ...a, url: `${a.url}-${s.id}`, title: `${a.title} ${s.id}` })));
+  };
+  const run = (now: number) => runIngest(sources, now, { fetchFeed: fetchFeed as never, store: fs.store, emit: () => {} });
+  await run(NOW);
+  const r = await run(NOW + 30 * MINUTE);
+  assert.deepEqual(fetched, ["a", "b", "b"], "P3 skipped, P0 fetched every regeneration");
+  assert.deepEqual(r.counts, { ok: 1, notModified: 0, skipped: 1, error: 0 });
+  assert.equal(r.articles.length, 4, "the skipped source still contributes");
 });
 
 // ---- per-host limiter (T-23-17) ----
