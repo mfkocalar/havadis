@@ -1,6 +1,12 @@
 import Parser from "rss-parser";
 import type { ErrorReason, SourceConfig, FrontPageResult } from "../types.ts";
-import { classifyStatus, type FetchOutcome, type Validators } from "../ingest/outcome.ts";
+import {
+  classifyStatus,
+  cleanValidator,
+  parseRetryAfter,
+  type FetchOutcome,
+  type Validators,
+} from "../ingest/outcome.ts";
 import { fetchWithValidatedRedirect } from "./fetchWithValidatedRedirect.ts";
 import { readBodyWithCap } from "./boundedFetch.ts";
 import { normalize } from "./normalize.ts";
@@ -43,10 +49,9 @@ const parser = new Parser();
  */
 export async function fetchFeed(
   source: SourceConfig,
-  _validators: Validators | null,
+  validators: Validators | null,
   now: number = Date.now()
 ): Promise<FetchOutcome> {
-  void now;
   const started = performance.now();
   const elapsed = () => Math.round(performance.now() - started);
   const fail = (
@@ -62,18 +67,30 @@ export async function fetchFeed(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new Error("per-source timeout")), SOURCE_TIMEOUT_MS);
   try {
+    // Stored validators go back verbatim; a missing one sends no header.
+    const headers: Record<string, string> = { "User-Agent": USER_AGENT, Accept: ACCEPT_HEADER };
+    if (validators?.etag) headers["If-None-Match"] = validators.etag;
+    if (validators?.lastModified) headers["If-Modified-Since"] = validators.lastModified;
     const res = await fetchWithValidatedRedirect(source.url, {
       next: { revalidate: 900 },
-      headers: {
-        "User-Agent": USER_AGENT,
-        Accept: ACCEPT_HEADER,
-      },
+      headers,
       signal: controller.signal,
     });
 
+    if (res.status === 304) {
+      await res.body?.cancel().catch(() => {});
+      return { kind: "not-modified", status: 304, durationMs: elapsed() };
+    }
+
     if (!res.ok) {
       await res.body?.cancel().catch(() => {});
-      return fail(classifyStatus(res.status), res.status);
+      const reason = classifyStatus(res.status);
+      const retryable = reason === "rate-limited" || reason === "server-error";
+      return fail(
+        reason,
+        res.status,
+        retryable ? parseRetryAfter(res.headers.get("retry-after"), now) : null
+      );
     }
 
     // Some publishers mislabel a genuinely valid RSS/Atom response as
@@ -123,8 +140,10 @@ export async function fetchFeed(
       articles,
       itemCount: items.length,
       newestItemAt: times.length > 0 ? Math.max(...times) : null,
-      etag: null,
-      lastModified: null,
+      // Captured only here, after the content-type gate and the parse both
+      // succeeded, so a WAF or challenge page cannot plant a validator.
+      etag: cleanValidator(res.headers.get("etag")),
+      lastModified: cleanValidator(res.headers.get("last-modified")),
       durationMs: elapsed(),
     };
   } catch {
