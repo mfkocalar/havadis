@@ -1,5 +1,6 @@
 import Parser from "rss-parser";
-import type { SourceConfig, FrontPageResult } from "../types.ts";
+import type { ErrorReason, SourceConfig, FrontPageResult } from "../types.ts";
+import { classifyStatus, type FetchOutcome, type Validators } from "../ingest/outcome.ts";
 import { fetchWithValidatedRedirect } from "./fetchWithValidatedRedirect.ts";
 import { readBodyWithCap } from "./boundedFetch.ts";
 import { normalize } from "./normalize.ts";
@@ -31,22 +32,35 @@ const SOURCE_TIMEOUT_MS = 8_000;
 const parser = new Parser();
 
 /**
- * Fetches and parses one source. NEVER throws — every failure path (the
- * continuous per-source timeout described above `SOURCE_TIMEOUT_MS`,
- * rejected redirect, non-2xx status, a content-type that could not possibly
- * be a feed, oversized body, parse failure) returns the error variant so the
- * caller can always render the page's full layout (CONTEXT.md D-03).
+ * Fetches and parses one source into a structured outcome (SRC-10). NEVER
+ * throws: every failure path (the continuous per-source timeout described
+ * above `SOURCE_TIMEOUT_MS`, rejected redirect, non-2xx status, a content-type
+ * that could not possibly be a feed, oversized body, empty body, parse
+ * failure) returns an error outcome whose reason is the fixed `ErrorReason`
+ * enum, so the caller can always render the page's full layout (CONTEXT.md
+ * D-03) and no upstream text or error message ever leaves this function.
+ * Articles come back normalized but not windowed.
  */
-export async function fetchSource(source: SourceConfig): Promise<FrontPageResult> {
-  // One controller for the whole source fetch — connect, headers, every
+export async function fetchFeed(
+  source: SourceConfig,
+  _validators: Validators | null,
+  now: number = Date.now()
+): Promise<FetchOutcome> {
+  void now;
+  const started = performance.now();
+  const elapsed = () => Math.round(performance.now() - started);
+  const fail = (
+    reason: ErrorReason,
+    status: number | null = null,
+    retryAfterMs: number | null = null
+  ): FetchOutcome => ({ kind: "error", reason, status, retryAfterMs, durationMs: elapsed() });
+
+  // One controller for the whole source fetch: connect, headers, every
   // redirect hop, and the full body read all share this single signal, so
   // there is no window between fetch() resolving and the body being
   // drained in which nothing is armed.
   const controller = new AbortController();
-  const timeoutError = new Error(
-    `${source.id}: per-source timeout exceeded (budget covers connect, headers and body)`
-  );
-  const timer = setTimeout(() => controller.abort(timeoutError), SOURCE_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(new Error("per-source timeout")), SOURCE_TIMEOUT_MS);
   try {
     const res = await fetchWithValidatedRedirect(source.url, {
       next: { revalidate: 900 },
@@ -59,10 +73,7 @@ export async function fetchSource(source: SourceConfig): Promise<FrontPageResult
 
     if (!res.ok) {
       await res.body?.cancel().catch(() => {});
-      return {
-        status: "error",
-        reason: `${source.id}: non-2xx status ${res.status}`,
-      };
+      return fail(classifyStatus(res.status), res.status);
     }
 
     // Some publishers mislabel a genuinely valid RSS/Atom response as
@@ -76,30 +87,18 @@ export async function fetchSource(source: SourceConfig): Promise<FrontPageResult
     // below remains the real authority on whether the body is a usable
     // feed for that source; this check only fast-fails content-types that
     // could never be one (images, JSON, binary payloads) for everyone else.
-    const contentType = res.headers.get("content-type") ?? "";
-    const lowerContentType = contentType.toLowerCase();
+    const lowerContentType = (res.headers.get("content-type") ?? "").toLowerCase();
     const htmlOptIn = source.allowHtmlContentType === true;
     if (!lowerContentType.includes("xml") && !(htmlOptIn && lowerContentType.includes("html"))) {
       await res.body?.cancel().catch(() => {});
-      return {
-        status: "error",
-        reason: `${source.id}: unexpected content-type "${contentType}"`,
-      };
+      return fail("invalid-feed", res.status);
     }
 
     let xmlText: string;
     try {
       xmlText = await readBodyWithCap(res, source.maxBodyBytes ?? MAX_BODY_BYTES, controller.signal);
-    } catch (err) {
-      return {
-        status: "error",
-        // Prefer the budget's own distinctive timeout message over
-        // whatever generic abort text the platform produced, so the reason
-        // the caller sees always names the timeout when that is the cause.
-        reason: controller.signal.aborted
-          ? timeoutError.message
-          : `${source.id}: ${err instanceof Error ? err.message : "body read failed"}`,
-      };
+    } catch {
+      return controller.signal.aborted ? fail("timeout") : fail("invalid-feed", res.status);
     }
 
     let feed: Parser.Output<Record<string, unknown>>;
@@ -108,26 +107,46 @@ export async function fetchSource(source: SourceConfig): Promise<FrontPageResult
       // — never rss-parser's own parseURL(), which uses Node's raw http
       // client and is invisible to Next.js's Data Cache.
       feed = await parser.parseString(xmlText);
-    } catch (err) {
-      return {
-        status: "error",
-        reason: `${source.id}: XML parse failed (${err instanceof Error ? err.message : "unknown error"})`,
-      };
+    } catch {
+      return fail("invalid-feed", res.status);
     }
 
-    const articles = (feed.items ?? [])
+    const items = feed.items ?? [];
+    const articles = items
       .map((item) => normalize(item, source))
       .filter((article) => article !== null);
+    const times = articles.map((a) => Date.parse(a.publishedAt)).filter((t) => Number.isFinite(t));
 
-    return { status: "ok", articles };
-  } catch (err) {
     return {
-      status: "error",
-      reason: controller.signal.aborted
-        ? timeoutError.message
-        : `${source.id}: ${err instanceof Error ? err.message : "unknown fetch error"}`,
+      kind: "ok",
+      status: res.status,
+      articles,
+      itemCount: items.length,
+      newestItemAt: times.length > 0 ? Math.max(...times) : null,
+      etag: null,
+      lastModified: null,
+      durationMs: elapsed(),
     };
+  } catch {
+    return controller.signal.aborted ? fail("timeout") : fail("other");
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * The per-source result shape `fetchSource` has always had, kept as a thin
+ * wrapper over `fetchFeed` so the SSRF, crawler and EU CERT tests keep their
+ * entry point. The reason is a short tag, never upstream text.
+ */
+export async function fetchSource(source: SourceConfig): Promise<FrontPageResult> {
+  const outcome = await fetchFeed(source, null);
+  if (outcome.kind === "ok") return { status: "ok", articles: outcome.articles };
+  const tag =
+    outcome.kind === "error"
+      ? outcome.reason === "timeout"
+        ? "per-source timeout exceeded"
+        : outcome.reason
+      : outcome.kind;
+  return { status: "error", reason: `${source.id}: ${tag}` };
 }
