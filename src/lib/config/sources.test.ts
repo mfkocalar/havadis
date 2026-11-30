@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SOURCES } from "./sources.ts";
+import { DEFAULT_POLL_TIER, SOURCES } from "./sources.ts";
 import { COVERAGE_GAPS, GAP_REASON_LABEL, REMOVED_SOURCES } from "./sourceLog.ts";
 import { SOURCE_TYPES } from "./sourceTypes.ts";
 import { TIER_WEIGHT } from "./ranking.ts";
@@ -539,5 +539,80 @@ test("GAP_REASON_LABEL has exactly the six reason codes, and every gap uses one"
   );
   for (const gap of COVERAGE_GAPS) {
     assert.ok(gap.reason in GAP_REASON_LABEL, `${gap.id}: reason "${gap.reason}" has no label`);
+  }
+});
+
+// Phase 23 D-11: poll tier is the default for the source type, or a measured demotion.
+
+/** Rank of a tier: P0 is 0 (fastest), P3 is 3 (slowest). */
+const tierRank = (tier: PollTier): number => POLL_TIERS.indexOf(tier);
+
+// Demotions from the 2026-11-30 feed probe (median days between the newest posting dates),
+// one tier at a gap of 7 days or more and two at 28 or more, never below P3.
+// Probe evidence is gitignored; this table pins the outcome against silent drift.
+const EXPECTED_DEMOTIONS: Record<string, { to: PollTier; gapDays: number }> = {
+  "fortinet-psirt": { to: "P1", gapDays: 7.5 },
+  "ivanti-security": { to: "P2", gapDays: 28 },
+  "jpcert-en": { to: "P2", gapDays: 28 },
+  sentinellabs: { to: "P3", gapDays: 8 },
+  "proofpoint-threat-insight": { to: "P3", gapDays: 13 },
+  "dfir-report": { to: "P3", gapDays: 49 },
+  "nviso-labs": { to: "P3", gapDays: 43.5 },
+  "project-zero": { to: "P3", gapDays: 17 },
+  volexity: { to: "P3", gapDays: 22 },
+  "watchtowr-labs": { to: "P3", gapDays: 7 },
+  "portswigger-research": { to: "P3", gapDays: 13 },
+};
+const DEMOTED_REASON = /^Demoted from (P[0-3]): median gap about (\d+(?:\.\d+)?) days \(probe (\d{4}-\d{2}-\d{2})\)$/;
+
+test("a source on its type's default tier has a reason starting \"Default for\"", () => {
+  for (const source of SOURCES) {
+    if (source.pollTier !== DEFAULT_POLL_TIER[source.sourceType]) continue;
+    assert.ok(source.pollTierReason.startsWith("Default for"), `${source.id}: reason "${source.pollTierReason}"`);
+  }
+});
+
+test("a demoted source is strictly slower than its default and its reason names the measured gap and probe date", () => {
+  for (const source of SOURCES) {
+    const def = DEFAULT_POLL_TIER[source.sourceType];
+    if (source.pollTier === def) continue;
+    assert.ok(tierRank(source.pollTier) > tierRank(def), `${source.id}: ${source.pollTier} is not slower than ${def}`);
+    const match = DEMOTED_REASON.exec(source.pollTierReason);
+    assert.ok(match, `${source.id}: reason "${source.pollTierReason}" must read "Demoted from P<n>: median gap about <days> days (probe <date>)"`);
+    assert.equal(match[1], def, `${source.id}: reason names the wrong default tier`);
+    assert.ok(isCalendarDate(match[3]), `${source.id}: probe date "${match[3]}"`);
+    const gap = Number(match[2]);
+    const steps = gap >= 28 ? 2 : 1;
+    assert.ok(gap >= 7, `${source.id}: a gap under 7 days never demotes`);
+    assert.equal(
+      source.pollTier,
+      POLL_TIERS[Math.min(3, tierRank(def) + steps)],
+      `${source.id}: tier does not follow the demotion rule for a ${gap} day gap`
+    );
+  }
+});
+
+test("no source is ever promoted above its type's default tier", () => {
+  for (const source of SOURCES) {
+    assert.ok(
+      tierRank(source.pollTier) >= tierRank(DEFAULT_POLL_TIER[source.sourceType]),
+      `${source.id}: ${source.pollTier} is faster than the ${source.sourceType} default`
+    );
+  }
+});
+
+test("every pollTierReason is at most 120 code points", () => {
+  for (const source of SOURCES) {
+    assert.ok(Array.from(source.pollTierReason).length <= 120, `${source.id}: pollTierReason is over 120 code points`);
+  }
+});
+
+test("the demoted sources are exactly the probe-measured ones, each at its expected tier and gap", () => {
+  const demoted = SOURCES.filter((s) => s.pollTier !== DEFAULT_POLL_TIER[s.sourceType]);
+  assert.deepEqual(demoted.map((s) => s.id).sort(), Object.keys(EXPECTED_DEMOTIONS).sort());
+  for (const source of demoted) {
+    const expected = EXPECTED_DEMOTIONS[source.id];
+    assert.equal(source.pollTier, expected.to, `${source.id}: pollTier`);
+    assert.equal(Number(DEMOTED_REASON.exec(source.pollTierReason)?.[2]), expected.gapDays, `${source.id}: gap in reason`);
   }
 });
