@@ -9,7 +9,12 @@
  * focus never hidden under the strip or rail (WCAG 2.2 SC 2.4.11), relative "Updated" text after hydration (D-13), zero network
  * requests while filtering and expanding (FILTER-01), and a clean console.
  * Every interactive element is also held to 24 px (TAP_TARGET_SEL, D-07), and
- * /about, /feeds and an unknown URL (404) get a shorter pass at the same widths.
+ * /about, /feeds, /sources and an unknown URL (404) get a shorter pass at the same widths.
+ * Every one of those shell pages also checks the header: header-links (exactly the
+ * four nav links /feed.xml, /feed.json, /feeds, /sources) and header-rows (at most
+ * two rows tall, the Phase 22 360 px backstop, D-03). /sources adds sources-row-layout
+ * (five grid columns from 1024 px, stacked below) and sources-details-open-overflow
+ * (both details open, no sideways scroll).
  *
  * Playwright 1.65.0 is an exact-pinned devDependency (D-05). Install the
  * browser once with:
@@ -495,6 +500,7 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
 const SHELL_PAGES = [
   { path: "/about", status: 200 },
   { path: "/feeds", status: 200 },
+  { path: "/sources", status: 200 },
   { path: "/no-such-page-22", status: 404 },
 ];
 
@@ -533,6 +539,45 @@ async function runShellPage(browser, cfg, shell) {
     return r.sw <= width ? null : `scrollWidth ${r.sw} > device width ${width}`;
   });
   await check(label, "shell-tap-targets", () => smallTargets(page));
+  await check(label, "header-links", async () => {
+    const hrefs = await page.$$eval("header nav a", (els) => els.map((el) => el.getAttribute("href")));
+    const want = ["/feed.xml", "/feed.json", "/feeds", "/sources"];
+    return JSON.stringify(hrefs) === JSON.stringify(want) ? null : `header nav links ${JSON.stringify(hrefs)}`;
+  });
+  await check(label, "header-rows", async () => {
+    const tops = await page.$$eval("header p:first-of-type, header nav a", (els) =>
+      els.map((el) => Math.round(el.getBoundingClientRect().top)),
+    );
+    const rows = [];
+    for (const top of [...tops].sort((a, b) => a - b)) {
+      if (rows.length === 0 || top - rows[rows.length - 1] > 4) rows.push(top);
+    }
+    return rows.length <= 2 ? null : `header is ${rows.length} rows tall (tops ${tops.join(",")})`;
+  });
+  if (shell.path === "/sources") {
+    await check(label, "sources-row-layout", async () => {
+      const r = await page.$eval("main li", (el) => {
+        const cs = getComputedStyle(el);
+        return { display: cs.display, tracks: cs.gridTemplateColumns.split(" ").filter(Boolean).length };
+      });
+      if (width >= 1024) {
+        return r.display === "grid" && r.tracks === 5 ? null : `expected a five-column grid, got ${r.display} with ${r.tracks} tracks`;
+      }
+      return r.display !== "grid" ? null : "rows must stack below 1024px but display is grid";
+    });
+    await check(label, "sources-details-open-overflow", async () => {
+      const summaries = page.locator("main details > summary");
+      const count = await summaries.count();
+      if (count !== 2) return `expected 2 details summaries, found ${count}`;
+      for (let i = 0; i < count; i += 1) await summaries.nth(i).click();
+      const r = await page.evaluate(() => ({
+        open: [...document.querySelectorAll("main details")].filter((d) => d.open).length,
+        sw: document.documentElement.scrollWidth,
+      }));
+      if (r.open !== 2) return `only ${r.open} of 2 details opened`;
+      return r.sw <= width ? null : `scrollWidth ${r.sw} > device width ${width} with both details open`;
+    });
+  }
   await check(label, "shell-console-clean", async () => {
     let dropped = false;
     const left = problems.filter((p) => {
