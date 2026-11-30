@@ -117,6 +117,7 @@ Failure policy, one sentence each. Edition: the last good edition is kept, and a
 | What | Where |
 |------|-------|
 | Sources, tiers and source types (adding or removing a source is a code change) | `src/lib/config/sources.ts` |
+| Source registry fields (publisher, homepage, poll tier and reason, region, dates) and the removed-source and coverage-gap logs | `src/lib/config/sources.ts` and `src/lib/config/sourceLog.ts` |
 | Source-type labels and lookback windows | `src/lib/config/sourceTypes.ts` |
 | Crawler identity (User-Agent, public contact URL and opt-out channel) | `src/lib/config/crawler.ts` |
 | Section keywords | `src/lib/config/sections.ts` |
