@@ -297,6 +297,44 @@ test("a zero-article load logs one budget line with ok 0 and rcW 0 and still rej
   assert.equal(lines[0]?.rcW, 0);
 });
 
+test("produceEdition passes its own store to the loader and logs the store's command count as kvCmd", async (t) => {
+  const info = t.mock.method(console, "info", () => {});
+  const store = { load: async () => null, save: async () => {}, commands: () => 3, writable: false };
+  let seen: unknown;
+  await produceEdition(
+    NOW,
+    async (now, s) => {
+      seen = s;
+      return compose([makeArticle({ publishedAt: new Date(NOW - HOUR).toISOString() })], now);
+    },
+    store
+  );
+  assert.equal(seen, store);
+  const lines = budgetLinesOf(info);
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0]?.kvCmd, 3);
+});
+
+test("a loader that throws after the store counted 2 commands logs ok 0 and kvCmd 2", async (t) => {
+  const info = t.mock.method(console, "info", () => {});
+  let commands = 0;
+  const store = { load: async () => null, save: async () => {}, commands: () => commands, writable: false };
+  const load = async (): Promise<SectionedFrontPageResult> => {
+    commands = 2;
+    throw new Error("kv exploded");
+  };
+  await assert.rejects(produceEdition(NOW, load, store), /kv exploded/);
+  const lines = budgetLinesOf(info);
+  assert.equal(lines[0]?.ok, 0);
+  assert.equal(lines[0]?.kvCmd, 2);
+});
+
+test("with the default store the edition line carries kvCmd 0", async (t) => {
+  const info = t.mock.method(console, "info", () => {});
+  await produceEdition(NOW, async (now) => compose([makeArticle({ publishedAt: new Date(NOW - HOUR).toISOString() })], now));
+  assert.equal(budgetLinesOf(info)[0]?.kvCmd, 0);
+});
+
 test("editionCacheKey: production is the bare schema key, every other environment is suffixed (D-09)", () => {
   const table: Array<[Record<string, string | undefined>, string]> = [
     [{ VERCEL_ENV: "production" }, "havadis-snapshot-v3"],

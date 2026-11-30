@@ -204,6 +204,37 @@ test("withBudgetLine on an ssvc failure marks st failed", async () => {
   assert.equal(parseBudgetLine(lines[0])?.st, "failed");
 });
 
+test("withBudgetLine: kvCmd from describe is emitted, and is 0 when describe omits it", async () => {
+  const lines: string[] = [];
+  await withBudgetLine("edition", async () => 1, () => ({ n: 1, bytes: 1, rcW: 1, kvCmd: 4 }), (l) => lines.push(l));
+  await withBudgetLine("edition", async () => 1, () => ({ n: 1, bytes: 1, rcW: 1 }), (l) => lines.push(l));
+  assert.equal(parseBudgetLine(lines[0])?.kvCmd, 4);
+  assert.equal(parseBudgetLine(lines[1])?.kvCmd, 0);
+});
+
+test("withBudgetLine on failure: describeFailure's kvCmd is emitted with ok 0 and the same error is rethrown", async () => {
+  const lines: string[] = [];
+  const failure = new Error("producer failed");
+  await assert.rejects(
+    withBudgetLine("edition", async () => { throw failure; }, () => ({ n: 0, bytes: 0, rcW: 0 }), (l) => lines.push(l), () => ({ kvCmd: 2 })),
+    (err) => err === failure
+  );
+  const line = parseBudgetLine(lines[0]);
+  assert.equal(line?.ok, 0);
+  assert.equal(line?.kvCmd, 2);
+});
+
+test("withBudgetLine on failure: a describeFailure that throws still rethrows the original error with a valid line or none", async () => {
+  const lines: string[] = [];
+  const failure = new Error("producer failed");
+  await assert.rejects(
+    withBudgetLine("edition", async () => { throw failure; }, () => ({ n: 0, bytes: 0, rcW: 0 }), (l) => lines.push(l), () => { throw new Error("counter broke"); }),
+    (err) => err === failure
+  );
+  assert.ok(lines.length <= 1);
+  for (const l of lines) assert.ok(parseBudgetLine(l));
+});
+
 test("withBudgetLine never puts an error message, URL or CVE ID in the line", async () => {
   const lines: string[] = [];
   const err = new Error("fetch https://evil.example/CVE-2026-0001 failed");

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { makeSource } from "../../../test/fixtures/makeArticle.ts";
+import { HEALTH_POLICY } from "../ingest/health.ts";
 import type { CoverageGap, RemovedSource } from "../config/sourceLog.ts";
 import type { ErrorReason, SourceConfig, SourceStatus, SourceView } from "../types.ts";
 import {
@@ -11,6 +12,7 @@ import {
   buildSourcesView,
   filterOrCapText,
   formatSourceTime,
+  STATUS_DEFINITION,
   introText,
 } from "./sourcesView.ts";
 
@@ -220,4 +222,11 @@ test("the all-Unknown sentence is the fixed copy", () => {
     ALL_UNKNOWN_SENTENCE,
     "Health data is not available right now, so every source shows Unknown. The list of sources is complete.",
   );
+});
+
+test("the Degraded copy is tied to HEALTH_POLICY: three failures and 72 hours", () => {
+  assert.equal(HEALTH_POLICY.degradedFails, 3);
+  assert.equal(HEALTH_POLICY.degradedAfterMs, 72 * 60 * 60 * 1000);
+  assert.match(STATUS_DEFINITION.degraded, /Three failures/);
+  assert.match(STATUS_DEFINITION.degraded, /72 hours/);
 });
