@@ -4,6 +4,8 @@ import { SECTION_DISPLAY_ORDER } from "../config/sections.ts";
 import { normalizeTitleForDedupe } from "../pipeline/normalizeTitleForDedupe.ts";
 import { composeFrontPage } from "../pipeline/getFrontPage.ts";
 import { planCveChips } from "../cveChips.ts";
+import { SOURCES } from "../config/sources.ts";
+import { fixtureSourceViews } from "./health.ts";
 import { fixtureEpssStates, fixtureKevMap, fixtureSsvcState } from "./enrichment.ts";
 import {
   FIXTURE_CLUSTER_TITLES,
@@ -142,4 +144,62 @@ test("stories name no real outlet or vendor: fixture.test URLs, CVE IDs in 2099"
 
 test("the same clock gives a deep-equal edition", () => {
   assert.deepEqual(composeFrontPage(fixtureArticles(NOW), NOW), composeFrontPage(fixtureArticles(NOW), NOW));
+});
+
+const ENABLED = SOURCES.filter((s) => s.enabled);
+const DAY = 86_400_000;
+const views = fixtureSourceViews(ENABLED, NOW);
+const viewOf = (id: string) => {
+  const v = views.find((x) => x.id === id);
+  assert.ok(v, `no fixture view for ${id}`);
+  return v;
+};
+
+test("fixtureSourceViews returns one view per source, in input order", () => {
+  assert.deepEqual(views.map((v) => v.id), ENABLED.map((s) => s.id));
+});
+
+test("every overridden source id exists in the registry", () => {
+  for (const id of ["huntress", "paloalto-psirt", "ivanti-security", "cccs", "jpcert-en", "project-zero", "dfir-report"]) {
+    assert.ok(ENABLED.some((s) => s.id === id), `${id} missing from the registry`);
+  }
+});
+
+test("the overlay holds all five statuses", () => {
+  assert.deepEqual(new Set(views.map((v) => v.status)), new Set(["healthy", "quiet", "backing-off", "degraded", "unknown"]));
+});
+
+test("backing-off: one future retry and one past retry with reason other", () => {
+  const future = viewOf("paloalto-psirt");
+  assert.equal(future.status, "backing-off");
+  assert.equal(future.reason, "rate-limited");
+  assert.ok(Date.parse(future.nextTryAt as string) > NOW);
+  const past = viewOf("cccs");
+  assert.equal(past.status, "backing-off");
+  assert.equal(past.reason, "other");
+  assert.ok(Date.parse(past.nextTryAt as string) < NOW);
+});
+
+test("degraded, healthy with no item and a long-quiet source are present", () => {
+  assert.equal(viewOf("ivanti-security").status, "degraded");
+  const noItem = viewOf("project-zero");
+  assert.equal(noItem.status, "healthy");
+  assert.equal(noItem.lastNewItemAt, null);
+  const longQuiet = viewOf("dfir-report");
+  assert.equal(longQuiet.status, "quiet");
+  assert.ok(NOW - Date.parse(longQuiet.lastNewItemAt as string) > 300 * DAY);
+  assert.equal(viewOf("jpcert-en").status, "unknown");
+});
+
+test("the same now gives deep-equal views and every time derives from now", () => {
+  assert.deepEqual(fixtureSourceViews(ENABLED, NOW), fixtureSourceViews(ENABLED, NOW));
+  const shifted = fixtureSourceViews(ENABLED, NOW + DAY);
+  for (const [i, v] of views.entries()) {
+    for (const key of ["lastSuccessAt", "lastNewItemAt", "nextTryAt"] as const) {
+      const a = v[key];
+      const b = shifted[i][key];
+      if (a === null) assert.equal(b, null);
+      else assert.equal(Date.parse(b as string) - Date.parse(a), DAY, `${v.id}.${key}`);
+    }
+  }
 });
