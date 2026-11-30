@@ -5,6 +5,8 @@ import type { FetchOutcome } from "./outcome.ts";
 import { startHostileServer } from "../../../test/fixtures/hostileRedirectServer.ts";
 import { makeArticle, makeSource } from "../../../test/fixtures/makeArticle.ts";
 import type { SourceConfig } from "../types.ts";
+import type { HealthRecord } from "./health.ts";
+import type { ItemsRecord, Store } from "../state/store.ts";
 
 /**
  * runIngest records one structured outcome per enabled source and composes
@@ -74,6 +76,83 @@ test("an emit that throws does not change the result", async () => {
   });
   assert.deepEqual(result.counts, { ok: 1, notModified: 0, skipped: 0, error: 0 });
   assert.equal(result.views.length, 1);
+});
+
+// ---- store seam: tracer (SRC-11, SRC-12, SRC-14) ----
+
+/** A Map-backed store that counts its calls; `commands()` is loads plus saves. */
+function fakeStore(opts: { failLoad?: boolean } = {}) {
+  const health = new Map<string, HealthRecord>();
+  const items = new Map<string, ItemsRecord>();
+  let loads = 0;
+  const saved: Array<{ health: string[]; items: string[] }> = [];
+  const store: Store = {
+    async load() {
+      loads++;
+      if (opts.failLoad) throw new Error("kv down https://secret.test/x");
+      return { health: new Map(health), items: new Map(items) };
+    },
+    async save(w) {
+      saved.push({ health: [...w.health.keys()], items: [...w.items.keys()] });
+      for (const [k, v] of w.health) health.set(k, v);
+      for (const [k, v] of w.items) items.set(k, v);
+    },
+    commands: () => loads + saved.length,
+    writable: true,
+  };
+  return { store, health, items, loads: () => loads, saved };
+}
+
+test("tracer: one P1 source is fetched, skipped, then fetched conditionally across three regenerations", async () => {
+  const MIN = 60_000;
+  const source = makeSource({ id: "p1", sourceType: "news", pollTier: "P1" });
+  const a = makeArticle({ title: "fresh one", url: "https://fixture.test/t-1", publishedAt: hoursAgo(1) });
+  const b = makeArticle({ title: "fresh two", url: "https://fixture.test/t-2", publishedAt: hoursAgo(2) });
+  const calls: Array<{ validators: unknown }> = [];
+  let mode: "ok" | "304" = "ok";
+  const fetchFeed = async (_s: SourceConfig, validators: unknown): Promise<FetchOutcome> => {
+    calls.push({ validators });
+    if (mode === "304") return { kind: "not-modified", status: 304, durationMs: 1 };
+    return { ...okOutcome([a, b]), newestItemAt: Date.parse(a.publishedAt), etag: '"a"' } as FetchOutcome;
+  };
+  const fs = fakeStore();
+  const run = (now: number) => runIngest([source], now, { fetchFeed: fetchFeed as never, store: fs.store, emit: () => {} });
+  const titles = (r: Awaited<ReturnType<typeof run>>) => r.articles.map((x) => x.title).sort();
+
+  const r1 = await run(NOW);
+  assert.deepEqual(titles(r1), ["fresh one", "fresh two"]);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].validators, null, "no state: unconditional");
+  assert.equal(r1.views[0].status, "healthy");
+  assert.equal(r1.views[0].lastSuccessAt, new Date(NOW).toISOString());
+  assert.deepEqual(fs.saved, [{ health: ["p1"], items: ["p1"] }]);
+
+  const r2 = await run(NOW + 20 * MIN);
+  assert.equal(calls.length, 1, "a P1 source is not fetched 20 minutes after a success");
+  assert.deepEqual(titles(r2), ["fresh one", "fresh two"]);
+  assert.deepEqual(r2.counts, { ok: 0, notModified: 0, skipped: 1, error: 0 });
+  assert.equal(fs.saved.length, 1, "a run that fetched nothing saves nothing");
+
+  mode = "304";
+  const r3 = await run(NOW + 70 * MIN);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1].validators, { etag: '"a"', lastModified: null });
+  assert.deepEqual(titles(r3), ["fresh one", "fresh two"]);
+  assert.deepEqual(r3.counts, { ok: 0, notModified: 1, skipped: 0, error: 0 });
+  assert.deepEqual(fs.saved[1], { health: ["p1"], items: [] }, "a 304 saves health only");
+  assert.equal(fs.loads(), 3, "exactly one load per regeneration");
+});
+
+test("a store whose load rejects gives the no-store result and saves nothing", async () => {
+  const source = makeSource({ id: "p1", sourceType: "news" });
+  const a = makeArticle({ title: "fresh", url: "https://fixture.test/t-9", publishedAt: hoursAgo(1) });
+  const fs = fakeStore({ failLoad: true });
+  const fetchFeed = async (): Promise<FetchOutcome> => okOutcome([a]);
+  const r = await runIngest([source], NOW, { fetchFeed, store: fs.store, emit: () => {} });
+  assert.deepEqual(r.articles.map((x) => x.title), ["fresh"]);
+  assert.equal(r.views[0].status, "unknown");
+  assert.deepEqual(r.counts, { ok: 1, notModified: 0, skipped: 0, error: 0 });
+  assert.equal(fs.saved.length, 0);
 });
 
 // ---- per-host limiter (T-23-17) ----

@@ -4,6 +4,7 @@ import { SOURCES } from "../config/sources.ts";
 import { fixtureArticles } from "../fixture/edition.ts";
 import { fixtureSourceViews } from "../fixture/health.ts";
 import { runIngest } from "../ingest/runIngest.ts";
+import { NULL_STORE, type Store } from "../state/store.ts";
 import type { Article, ComposedFrontPage, SectionedFrontPageResult } from "../types.ts";
 import { classify } from "./classify.ts";
 import { dedupe } from "./dedupe.ts";
@@ -91,14 +92,17 @@ export function composeFrontPage(
  * try, so a disallowed switch throws out of here instead of becoming an error
  * result.
  */
-export async function getFrontPage(now: number = Date.now()): Promise<SectionedFrontPageResult> {
+export async function getFrontPage(
+  now: number = Date.now(),
+  store: Store = NULL_STORE
+): Promise<SectionedFrontPageResult> {
   const enabled = SOURCES.filter((s) => s.enabled);
   if (fixtureEditionEnabled()) {
     return { ...composeFrontPage(fixtureArticles(now), now), sources: fixtureSourceViews(enabled, now) };
   }
   try {
-    // Every status is unknown until Plan 23-05 adds a health store (SRC-14).
-    const ingest = await runIngest(enabled, now);
+    // With no store (the KV-down path) every status is unknown (SRC-14).
+    const ingest = await runIngest(enabled, now, { store });
     return { ...composeFrontPage(ingest.articles, now), sources: ingest.views };
   } catch (err) {
     // WR-03: page.tsx discards `reason` and renders the same quiet empty

@@ -1,11 +1,22 @@
 import type { Article, SourceConfig, SourceView } from "../types.ts";
 import { applySourceWindow } from "../pipeline/applySourceWindow.ts";
 import { fetchFeed } from "../pipeline/fetchSource.ts";
-import { unknownSourceView } from "./health.ts";
-import { formatIngestLine, type IngestCounts } from "./outcome.ts";
+import {
+  NULL_STORE,
+  articlesFromRecord,
+  type ItemsRecord,
+  type StateSnapshot,
+  type Store,
+} from "../state/store.ts";
+import { applyOutcome, decide, toSourceView, unknownSourceView, type HealthRecord } from "./health.ts";
+import { formatIngestLine, type FetchOutcome, type IngestCounts } from "./outcome.ts";
 
 export type IngestResult = { articles: Article[]; views: SourceView[]; counts: IngestCounts };
-export type IngestDeps = { fetchFeed?: typeof fetchFeed; emit?: (line: string) => void };
+export type IngestDeps = {
+  fetchFeed?: typeof fetchFeed;
+  emit?: (line: string) => void;
+  store?: Store;
+};
 
 /** Each upstream host sees at most this many of our fetches at once (T-23-17). */
 const PER_HOST_LIMIT = 2;
@@ -28,15 +39,35 @@ function keyedLimiter(limit: number) {
   };
 }
 
+/** What one source contributes to a regeneration. */
+type SourceResult = {
+  articles: Article[];
+  view: SourceView;
+  count: keyof IngestCounts;
+  health?: HealthRecord;
+  items?: ItemsRecord;
+};
+
+const OTHER_ERROR: FetchOutcome = {
+  kind: "error",
+  reason: "other",
+  status: null,
+  retryAfterMs: null,
+  durationMs: 0,
+};
+
 /**
- * The one fetch loop (SRC-10): every source yields exactly one outcome per
- * regeneration, and a failure is counted, never swallowed. `Promise.allSettled`
- * is load-bearing: a rejected fetcher is one more error, so it can never reach
- * `getFrontPage`'s outer catch and collapse the page. With no health store
- * (Plan 23-05) every source is fetched every time and every view is Unknown
- * (D-12, SRC-14). At most `PER_HOST_LIMIT` fetches run at once per host; sources
- * on different hosts run concurrently. Never throws; never reads the wall clock
- * (`now` is passed).
+ * The one fetch loop (SRC-10, SRC-12): every enabled source yields exactly one
+ * result per regeneration, and a failure is counted, never swallowed. The store
+ * is loaded once; a throwing or null load is the KV-down path: every source is
+ * fetched unconditionally, every view is Unknown, nothing is saved (D-12,
+ * AR-03 step 2). With a snapshot, `decide` picks who is fetched; a source that
+ * is skipped, answers 304 or fails still contributes its stored last-good
+ * items, re-windowed at `now`; health changes only for sources fetched this
+ * run and items only for sources that answered 200. The store is saved at most
+ * once, only when something changed, and a failed save changes nothing. At most
+ * `PER_HOST_LIMIT` fetches run at once per host. Never throws; never reads the
+ * wall clock (`now` is passed).
  *
  * The `ingest` line is integers only and goes through `emit` inside a
  * try/catch, so logging never changes a value (budgetLine.ts convention).
@@ -47,24 +78,95 @@ export async function runIngest(
   deps: IngestDeps = {}
 ): Promise<IngestResult> {
   const fetcher = deps.fetchFeed ?? fetchFeed;
+  const store = deps.store ?? NULL_STORE;
   const limit = keyedLimiter(PER_HOST_LIMIT);
-  // The async arrow turns a throwing host lookup or fetcher into a rejection, counted as one error.
-  const settled = await Promise.allSettled(
-    sources.map(async (source) =>
-      limit(new URL(source.url).host, () => fetcher(source, null, now))
-    )
-  );
+
+  let snapshot: StateSnapshot | null = null;
+  try {
+    snapshot = await store.load(sources.map((s) => s.id));
+  } catch {
+    snapshot = null;
+  }
+
+  const runOne = async (source: SourceConfig): Promise<SourceResult> => {
+    const rec = snapshot?.health.get(source.id) ?? null;
+    const stored = snapshot?.items.get(source.id) ?? null;
+    const lastGood = (): Article[] =>
+      stored ? applySourceWindow(articlesFromRecord(stored, source), source, now) : [];
+    const decision = snapshot ? decide(rec, stored !== null, now) : { fetch: true as const, conditional: false };
+    if (!decision.fetch) {
+      return { articles: lastGood(), view: toSourceView(source.id, rec, now), count: "skipped" };
+    }
+
+    const fetchOnce = async (validators: Parameters<typeof fetchFeed>[1]): Promise<FetchOutcome> => {
+      try {
+        // The host lookup sits inside the try: an unparseable URL is one error outcome.
+        return await limit(new URL(source.url).host, () => fetcher(source, validators, now));
+      } catch {
+        return OTHER_ERROR;
+      }
+    };
+    let conditional = decision.conditional;
+    let outcome = await fetchOnce(
+      conditional && stored ? { etag: stored.etag, lastModified: stored.lastModified } : null
+    );
+    if (outcome.kind === "not-modified" && stored === null) {
+      // A 304 with nothing stored to serve: one unconditional refetch, the first outcome is discarded.
+      conditional = false;
+      outcome = await fetchOnce(null);
+    }
+
+    const count = outcome.kind === "ok" ? "ok" : outcome.kind === "error" ? "error" : "notModified";
+    const articles = outcome.kind === "ok" ? applySourceWindow(outcome.articles, source, now) : lastGood();
+    if (snapshot === null) return { articles, view: unknownSourceView(source.id), count };
+
+    const health = applyOutcome(rec, outcome, source, conditional, now);
+    const result: SourceResult = { articles, view: toSourceView(source.id, health, now), count, health };
+    if (outcome.kind === "ok") {
+      result.items = {
+        v: 1,
+        etag: outcome.etag,
+        lastModified: outcome.lastModified,
+        fetchedAt: now,
+        items: articles.map((a) => ({
+          title: a.title,
+          url: a.url,
+          publishedAt: a.publishedAt,
+          summary: a.summary,
+          mentionedCves: a.mentionedCves,
+        })),
+      };
+    }
+    return result;
+  };
+
+  const settled = await Promise.allSettled(sources.map(runOne));
 
   const articles: Article[] = [];
+  const views: SourceView[] = [];
   const counts: IngestCounts = { ok: 0, notModified: 0, skipped: 0, error: 0 };
+  const writes = { health: new Map<string, HealthRecord>(), items: new Map<string, ItemsRecord>() };
   settled.forEach((s, i) => {
-    if (s.status === "rejected" || s.value.kind === "error") counts.error++;
-    else if (s.value.kind === "not-modified") counts.notModified++;
-    else {
-      counts.ok++;
-      articles.push(...applySourceWindow(s.value.articles, sources[i], now));
+    const id = sources[i].id;
+    if (s.status === "rejected") {
+      counts.error++;
+      views.push(unknownSourceView(id));
+      return;
     }
+    counts[s.value.count]++;
+    articles.push(...s.value.articles);
+    views.push(s.value.view);
+    if (s.value.health) writes.health.set(id, s.value.health);
+    if (s.value.items) writes.items.set(id, s.value.items);
   });
+
+  if (store.writable && snapshot !== null && (writes.health.size > 0 || writes.items.size > 0)) {
+    try {
+      await store.save(writes);
+    } catch {
+      // A failed save changes nothing: the next regeneration simply starts from the old state.
+    }
+  }
 
   try {
     (deps.emit ?? console.info)(formatIngestLine(counts));
@@ -72,5 +174,5 @@ export async function runIngest(
     // Logging must never change a value.
   }
 
-  return { articles, views: sources.map((s) => unknownSourceView(s.id)), counts };
+  return { articles, views, counts };
 }
