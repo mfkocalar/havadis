@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { makeArticle } from "../../../test/fixtures/makeArticle.ts";
 import type { Article } from "../types.ts";
 import { SECTION_DISPLAY_ORDER } from "../config/sections.ts";
@@ -163,4 +164,21 @@ test("an article with no CVE ID gets an empty cves array through the composed pi
 
   assert.equal(result.articles.length, 1);
   assert.deepEqual(result.articles[0].cves, []);
+});
+
+// This test guards a copy contract, not behaviour: it pins the exact
+// verbatim empty-state string 02-UI-SPEC.md marks as reused for both a
+// genuinely quiet 24h window and the D-06 all-sources-failed case, so a
+// future edit to page.tsx cannot silently drift that copy out from under
+// this phase's failure-isolation guarantee.
+test("D-06 copy contract: page.tsx still renders the verbatim Phase 1 empty-state copy", () => {
+  const pageSource = readFileSync(
+    new URL("../../app/page.tsx", import.meta.url),
+    "utf-8"
+  );
+  assert.match(
+    pageSource,
+    /No articles in the last 24 hours\./,
+    "the D-06 all-sources-failed presentation reuses this exact Phase 1 copy verbatim"
+  );
 });

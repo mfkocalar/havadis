@@ -1,7 +1,8 @@
-import { test } from "node:test";
+import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { runIngest } from "./runIngest.ts";
 import type { FetchOutcome } from "./outcome.ts";
+import { startHostileServer } from "../../../test/fixtures/hostileRedirectServer.ts";
 import { makeArticle, makeSource } from "../../../test/fixtures/makeArticle.ts";
 import type { SourceConfig } from "../types.ts";
 
@@ -74,3 +75,178 @@ test("an emit that throws does not change the result", async () => {
   assert.deepEqual(result.counts, { ok: 1, notModified: 0, skipped: 0, error: 0 });
   assert.equal(result.views.length, 1);
 });
+
+// ---- per-host limiter (T-23-17) ----
+
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+/** A fetchFeed whose calls stay in flight until the test releases them. */
+function gatedFetch() {
+  const gates: Array<{ id: string; release: (o?: FetchOutcome) => void }> = [];
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const fetchFeed = (source: SourceConfig) =>
+    new Promise<FetchOutcome>((resolve) => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      gates.push({
+        id: source.id,
+        release: (o = okOutcome([])) => {
+          inFlight--;
+          resolve(o);
+        },
+      });
+    });
+  return { fetchFeed, gates, max: () => maxInFlight };
+}
+
+test("four sources on one host never have more than 2 fetches in flight", async () => {
+  const sources = [1, 2, 3, 4].map((n) => makeSource({ id: `one-${n}`, url: `https://one.test/feed-${n}.xml` }));
+  const g = gatedFetch();
+  const run = runIngest(sources, NOW, { fetchFeed: g.fetchFeed, emit: () => {} });
+
+  await tick();
+  assert.equal(g.gates.length, 2, "only two start at once");
+  g.gates.shift()!.release();
+  await tick();
+  assert.equal(g.gates.length, 2, "a finished fetch lets the next one start");
+  while (g.gates.length > 0) {
+    g.gates.shift()!.release();
+    await tick();
+  }
+  const result = await run;
+  assert.equal(g.max(), 2);
+  assert.equal(result.counts.ok, 4, "every source still yields exactly one outcome");
+});
+
+test("three sources on three hosts all start before any finishes", async () => {
+  const sources = [1, 2, 3].map((n) => makeSource({ id: `h-${n}`, url: `https://host-${n}.test/feed.xml` }));
+  const g = gatedFetch();
+  const run = runIngest(sources, NOW, { fetchFeed: g.fetchFeed, emit: () => {} });
+  await tick();
+  assert.equal(g.gates.length, 3);
+  g.gates.forEach((gate) => gate.release());
+  assert.equal((await run).counts.ok, 3);
+});
+
+test("outcomes completing in reverse order still give views, articles and counts in registry order", async () => {
+  const sources = ["a", "b", "c"].map((id) => makeSource({ id, url: `https://${id}.test/feed.xml` }));
+  const g = gatedFetch();
+  const run = runIngest(sources, NOW, { fetchFeed: g.fetchFeed, emit: () => {} });
+  await tick();
+  const art = (id: string) =>
+    makeArticle({ title: `from ${id}`, url: `https://fixture.test/${id}`, publishedAt: hoursAgo(1) });
+  for (const id of ["c", "b", "a"]) {
+    g.gates.find((x) => x.id === id)!.release(okOutcome([art(id)]));
+    await tick();
+  }
+  const result = await run;
+  assert.deepEqual(result.views.map((v) => v.id), ["a", "b", "c"]);
+  assert.deepEqual(result.articles.map((a) => a.title), ["from a", "from b", "from c"]);
+});
+
+test("ok + notModified + skipped + error equals the number of sources", async () => {
+  const sources = [1, 2, 3, 4, 5].map((n) => makeSource({ id: `s-${n}`, url: "https://same.test/feed.xml" }));
+  let n = 0;
+  const fetchFeed = async (): Promise<FetchOutcome> => {
+    n++;
+    if (n % 3 === 0) throw new Error("boom");
+    return n % 2 === 0 ? { kind: "not-modified", status: 304, durationMs: 0 } : okOutcome([]);
+  };
+  const { counts } = await runIngest(sources, NOW, { fetchFeed, emit: () => {} });
+  assert.equal(counts.ok + counts.notModified + counts.skipped + counts.error, sources.length);
+});
+
+test("a source with an unparseable URL is one error outcome and never fails the run", async () => {
+  const sources = [makeSource({ id: "bad", url: "not a url" }), makeSource({ id: "good" })];
+  const fetchFeed = async (): Promise<FetchOutcome> => okOutcome([]);
+  const { counts } = await runIngest(sources, NOW, { fetchFeed, emit: () => {} });
+  assert.deepEqual(counts, { ok: 1, notModified: 0, skipped: 0, error: 1 });
+});
+
+// ---- failure isolation against real sockets (ported from fanOut.test.ts) ----
+
+const server = await startHostileServer();
+const serverB = await startHostileServer();
+const serverC = await startHostileServer();
+after(async () => {
+  await server.close();
+  await serverB.close();
+  await serverC.close();
+});
+
+/** The hostile server's feeds are dated 2026-01-01T00:00Z, so this `now` keeps them in window. */
+const FIXTURE_NOW = Date.parse("2026-01-01T06:00:00.000Z");
+
+function fixtureSource(id: string, path: string, base = server.baseUrl): SourceConfig {
+  return makeSource({ id, name: id, tier: "Security Research", url: `${base}${path}` });
+}
+const quiet = { emit: () => {} };
+
+test("mixed health: two healthy sources among four broken ones yield exactly the healthy sources' articles", async () => {
+  const sources = [
+    fixtureSource("healthy-a", "/delayed-feed?tag=A"),
+    fixtureSource("healthy-b", "/delayed-feed?tag=B"),
+    fixtureSource("http-error", "/status-500"),
+    fixtureSource("bad-xml", "/malformed-xml"),
+    fixtureSource("not-found", "/does-not-exist"),
+    // Port 1 is privileged and unbound, so this is refused at once with no timer cost.
+    fixtureSource("dead-endpoint", "", "http://127.0.0.1:1/feed"),
+  ];
+  const result = await runIngest(sources, FIXTURE_NOW, quiet);
+  assert.deepEqual(result.articles.map((a) => a.title).sort(), ["Fixture Item A", "Fixture Item B"]);
+  assert.deepEqual(result.counts, { ok: 2, notModified: 0, skipped: 0, error: 4 });
+});
+
+test("D-07: one healthy source among five broken ones yields exactly one article, with no minimum-article floor", async () => {
+  const sources = [
+    fixtureSource("healthy-only", "/delayed-feed?tag=Solo"),
+    fixtureSource("http-error", "/status-500"),
+    fixtureSource("bad-xml", "/malformed-xml"),
+    fixtureSource("not-found", "/does-not-exist"),
+    fixtureSource("dead-1", "", "http://127.0.0.1:1/feed"),
+    fixtureSource("dead-2", "", "http://127.0.0.1:1/feed"),
+  ];
+  const result = await runIngest(sources, FIXTURE_NOW, quiet);
+  assert.deepEqual(result.articles.map((a) => a.title), ["Fixture Item Solo"]);
+});
+
+test("D-06: every source broken yields no articles, and runIngest still resolves", async () => {
+  const sources = [
+    fixtureSource("http-error", "/status-500"),
+    fixtureSource("bad-xml", "/malformed-xml"),
+    fixtureSource("not-found", "/does-not-exist"),
+    fixtureSource("dead-endpoint", "", "http://127.0.0.1:1/feed"),
+  ];
+  const result = await runIngest(sources, FIXTURE_NOW, quiet);
+  assert.deepEqual(result.articles, []);
+  assert.deepEqual(result.counts, { ok: 0, notModified: 0, skipped: 0, error: 4 });
+});
+
+test("D-05: returned Article objects carry no failure, status, count, or diagnostic field", async () => {
+  const result = await runIngest([fixtureSource("healthy-only", "/delayed-feed?tag=Shape")], FIXTURE_NOW, quiet);
+  assert.equal(result.articles.length, 1);
+  assert.deepEqual(
+    Object.keys(result.articles[0]).sort(),
+    ["mentionedCves", "publishedAt", "source", "sourceTier", "sourceType", "summary", "title", "url"]
+  );
+});
+
+test(
+  "stall isolation: a source stalled past the 8 s budget is one error outcome and does not block or extend the healthy sources",
+  { timeout: 20_000 },
+  async () => {
+    const sources = [
+      fixtureSource("delayed-a", "/delayed-feed?ms=50&tag=A"),
+      fixtureSource("delayed-b", "/delayed-feed?ms=50&tag=B", serverB.baseUrl),
+      // /hang withholds headers entirely, so the per-source budget governs it (about 8 s by design).
+      fixtureSource("stalled", "/hang", serverC.baseUrl),
+    ];
+    const start = Date.now();
+    const result = await runIngest(sources, FIXTURE_NOW, quiet);
+    const elapsed = Date.now() - start;
+    assert.deepEqual(result.articles.map((a) => a.title).sort(), ["Fixture Item A", "Fixture Item B"]);
+    assert.deepEqual(result.counts, { ok: 2, notModified: 0, skipped: 0, error: 1 });
+    assert.ok(elapsed < 12_000, `elapsed ${elapsed}ms: the stalled budget must not be serialised behind the others`);
+  }
+);

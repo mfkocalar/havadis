@@ -155,9 +155,9 @@ export type Article = {
 };
 
 /**
- * Discriminated result of a single source's fetch, shared by `fetchSource`
- * and `fanOut`'s injectable fetcher seam. Must never throw — every failure
- * path resolves to the error variant instead of an uncaught rejection (see
+ * Discriminated result of a single source's fetch, the shape `fetchSource`
+ * returns (`runIngest` consumes the richer `FetchOutcome` from `fetchFeed`).
+ * Must never throw — every failure path resolves to the error variant instead of an uncaught rejection (see
  * CONTEXT.md D-03). `getFrontPage` now returns `SectionedFrontPageResult`
  * (Phase 3, 03-01) — this type stays the per-source result shape only.
  */
@@ -185,9 +185,10 @@ export type Section =
 /**
  * An `Article` after classification. Derived, not a widening of `Article`
  * itself — `Article` stays exactly eight fields (the seventh, `sourceType`,
- * arrived in Phase 5, the eighth, `mentionedCves`, in Phase 23) because `normalize`, `fetchSource` and `fanOut` all
- * construct it and `fanOut.test.ts` and `dedupe.test.ts` pin its key set to
- * exactly those eight fields.
+ * arrived in Phase 5, the eighth, `mentionedCves`, in Phase 23) because
+ * `normalize`, `fetchSource` and `runIngest` all handle it and
+ * `runIngest.test.ts` and `dedupe.test.ts` pin its key set to exactly those
+ * eight fields.
  */
 /** How urgently a reader should see an article, strongest first. */
 export type Importance = "critical" | "high" | "normal";
