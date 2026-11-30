@@ -1,6 +1,7 @@
 import { withBudgetLine } from "./budgetLine.ts";
 import { getFrontPage } from "./pipeline/getFrontPage.ts";
-import { NULL_STORE, type Store } from "./state/store.ts";
+import { createStore } from "./state/kv.ts";
+import type { Store } from "./state/store.ts";
 import type { SectionedFrontPageResult } from "./types.ts";
 
 /**
@@ -51,8 +52,9 @@ export type OkEdition = Extract<SectionedFrontPageResult, { status: "ok" }>;
  * maximum age (D-07): the last good edition is served until a non-empty
  * refresh succeeds, and its Updated time shows its age.
  *
- * The store is the persistence seam of Plan 23-05 and defaults to the KV-down
- * `NULL_STORE`; the budget line reports its command count on success and on
+ * The store is the persistence seam of Plan 23-05 and defaults to
+ * `createStore(process.env)`: Upstash in production, the KV-down `NULL_STORE`
+ * everywhere else (Plan 23-06); the budget line reports its command count on success and on
  * failure. Never reads the wall clock: `now` is the caller's (D-12). Elapsed time and
  * CPU are measured only inside `withBudgetLine`, and every call logs exactly
  * one budget line (a rejected edition logs ok 0 and rcW 0).
@@ -60,7 +62,7 @@ export type OkEdition = Extract<SectionedFrontPageResult, { status: "ok" }>;
 export async function produceEdition(
   now: number,
   load: (now: number, store: Store) => Promise<SectionedFrontPageResult> = getFrontPage,
-  store: Store = NULL_STORE
+  store: Store = createStore(process.env)
 ): Promise<OkEdition> {
   return withBudgetLine("edition", async () => {
     const loaded = await load(now, store);
