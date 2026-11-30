@@ -5,6 +5,7 @@ import { CardShell } from "@/components/CardShell";
 import { SourceTierBadge } from "@/components/SourceTierBadge";
 import { SourceTypeLabel } from "@/components/SourceTypeLabel";
 import { CveChips } from "@/components/CveChips";
+import { planMentionedCves } from "@/lib/cveChips";
 import type { ClassifiedArticle, CveEnrichment, Importance } from "@/lib/types";
 
 /**
@@ -23,7 +24,8 @@ import type { ClassifiedArticle, CveEnrichment, Importance } from "@/lib/types";
  *
  * Layout: the story cell reads headline, the importance reason, summary,
  * then the source line (source, tier tag, source-type label: SRC-01, see
- * `SourceTypeLabel.tsx`). The CVE panels follow in their own signal cell, so
+ * `SourceTypeLabel.tsx`), then, only when the story names other CVEs, the quiet
+ * plain-text "Also mentions" line (ENR-09). The CVE panels follow in their own signal cell, so
  * DOM order stays importance, story, source, signals, time, actions.
  *
  * The timestamp is `ArticleTime`: an absolute UTC time in the prerendered HTML
@@ -82,6 +84,7 @@ export function ArticleCard({
   const titleId = `title-${article.id}`;
   const level = article.importance === "normal" ? null : article.importance;
   const badge = level === null ? null : IMPORTANCE_PLACARD[level];
+  const mentioned = planMentionedCves(article.mentionedCves, article.cves);
 
   return (
     <CardShell id={article.id} importance={article.importance}>
@@ -153,6 +156,20 @@ export function ArticleCard({
             <SourceTierBadge tier={article.sourceTier} />
             <SourceTypeLabel type={article.sourceType} />
           </div>
+
+          {/* ENR-09: plain text only, no link, chip or enrichment; absent when nothing valid is left. */}
+          {mentioned !== null ? (
+            <p data-mentioned-cves className="mt-2 text-meta text-ink-subtle break-words">
+              Also mentions{" "}
+              {mentioned.shown.map((id, i) => (
+                <span key={id}>
+                  {i > 0 ? ", " : null}
+                  <span className="font-mono whitespace-nowrap text-ink-muted">{id}</span>
+                </span>
+              ))}
+              {mentioned.more > 0 ? ` and ${mentioned.more} more` : null}
+            </p>
+          ) : null}
         </div>
 
         <div className="flex min-w-0 flex-wrap content-start items-center gap-1.5 self-center [grid-area:sig] xl:self-start">
