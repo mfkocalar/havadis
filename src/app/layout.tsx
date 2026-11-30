@@ -62,10 +62,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <p className="hidden text-sm text-stone-300 sm:block">
               A source-independent security newspaper for security experts.
             </p>
-            <nav aria-label="Feeds" className="ml-auto flex gap-4 text-sm font-semibold">
+            <nav aria-label="Site" className="ml-auto flex gap-4 text-sm font-semibold">
               <a href="/feed.xml" className={HEADER_LINK}>RSS</a>
               <a href="/feed.json" className={HEADER_LINK}>JSON Feed</a>
               <a href="/feeds" className={HEADER_LINK}>All feeds</a>
+              <a href="/sources" className={HEADER_LINK}>Sources</a>
             </nav>
           </div>
         </header>
