@@ -221,8 +221,38 @@ export type SectionedFrontPageResult =
       articles: ClassifiedArticle[];
       sections: SectionGroup[];
       generatedAt: string;
+      /**
+       * One entry per enabled registry source: derived health only (never raw
+       * upstream text), all `unknown` when no health store answered (SRC-14).
+       */
+      sources: SourceView[];
     }
   | { status: "error"; reason: string };
+
+/** What `composeFrontPage` returns: the ok edition before the sources view is attached. */
+export type ComposedFrontPage = Omit<Extract<SectionedFrontPageResult, { status: "ok" }>, "sources">;
+
+/** A source's derived health status (SRC-14). */
+export type SourceStatus = "healthy" | "quiet" | "backing-off" | "degraded" | "unknown";
+
+/** Coarse reason class of a failed fetch; never raw upstream text. */
+export type ErrorReason =
+  | "rate-limited"
+  | "not-found"
+  | "server-error"
+  | "timeout"
+  | "invalid-feed"
+  | "other";
+
+/** One source's public health view, as carried on the edition (SRC-14, SRC-15). */
+export type SourceView = {
+  id: string;
+  status: SourceStatus;
+  lastSuccessAt: string | null;
+  lastNewItemAt: string | null;
+  reason: ErrorReason | null;
+  nextTryAt: string | null;
+};
 
 /**
  * One CISA KEV catalog entry, slimmed to what the UI and later phases need

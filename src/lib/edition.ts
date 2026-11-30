@@ -3,16 +3,32 @@ import { getFrontPage } from "./pipeline/getFrontPage.ts";
 import type { SectionedFrontPageResult } from "./types.ts";
 
 /**
- * Cache key of the shared front-page snapshot. The `-vN` suffix is the
- * snapshot schema version: any phase that changes the shape of the cached
- * edition bumps it, because the key otherwise depends only on the callback's
- * source text and an old-shape entry would be served to new code (RESEARCH
- * Pitfall 5). The `havadis-` prefix keeps the entry apart from other projects
- * sharing the Hobby Data Cache (Pitfall 9b). Lives here, not in `snapshot.ts`,
- * so hermetic tests can import it (`snapshot.ts` cannot load under
- * `node --test`).
+ * Schema version of the cached edition. The `-vN` suffix is the snapshot
+ * schema version (cross-cutting rule 5): any phase that changes the shape of
+ * the cached edition bumps it, because the key otherwise depends only on the
+ * callback's source text and an old-shape entry would be served to new code
+ * (RESEARCH Pitfall 5). The `havadis-` prefix keeps the entry apart from other
+ * projects sharing the Hobby Data Cache (Pitfall 9b). Lives here, not in
+ * `snapshot.ts`, so hermetic tests can import it (`snapshot.ts` cannot load
+ * under `node --test`).
  */
-export const EDITION_CACHE_KEY = "havadis-snapshot-v2";
+export const EDITION_SCHEMA_KEY = "havadis-snapshot-v3";
+
+/**
+ * The environment-scoped cache key (D-09). Deployments with the same key and
+ * the same callback text share one `unstable_cache` entry (measured in Phase
+ * 21, AR-03), so a preview or local edition, whose content depends on KV state
+ * it does not have, must never be served by production. Production keeps the
+ * bare schema key; every other environment appends its `VERCEL_ENV` value, or
+ * `local` when it is unset.
+ */
+export function editionCacheKey(env: Record<string, string | undefined>): string {
+  return env.VERCEL_ENV === "production"
+    ? EDITION_SCHEMA_KEY
+    : `${EDITION_SCHEMA_KEY}-${env.VERCEL_ENV ?? "local"}`;
+}
+
+export const EDITION_CACHE_KEY = editionCacheKey(process.env);
 
 /** The publishable variant of the front-page result: at least one article. */
 export type OkEdition = Extract<SectionedFrontPageResult, { status: "ok" }>;

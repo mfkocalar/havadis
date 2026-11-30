@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { fixtureEditionEnabled } from "../config/fixtureMode.ts";
 import { SOURCES } from "../config/sources.ts";
 import { fixtureArticles } from "../fixture/edition.ts";
-import type { Article, SectionedFrontPageResult } from "../types.ts";
+import { unknownSourceView } from "../ingest/health.ts";
+import type { Article, ComposedFrontPage, SectionedFrontPageResult } from "../types.ts";
 import { classify } from "./classify.ts";
 import { dedupe } from "./dedupe.ts";
 import { extractCves } from "./extractCves.ts";
@@ -49,7 +50,7 @@ function articleId(url: string): string {
 export function composeFrontPage(
   articles: Article[],
   now: number
-): Extract<SectionedFrontPageResult, { status: "ok" }> {
+): ComposedFrontPage {
   const deduped = dedupe(articles);
   const classified = deduped.map((article) => {
     const section = classify(article);
@@ -93,9 +94,11 @@ export function composeFrontPage(
  * result.
  */
 export async function getFrontPage(now: number = Date.now()): Promise<SectionedFrontPageResult> {
-  if (fixtureEditionEnabled()) return composeFrontPage(fixtureArticles(now), now);
+  // Every status is unknown until Plan 23-05 adds a health store (SRC-14).
+  const sources = SOURCES.filter((s) => s.enabled).map((s) => unknownSourceView(s.id));
+  if (fixtureEditionEnabled()) return { ...composeFrontPage(fixtureArticles(now), now), sources };
   try {
-    return composeFrontPage(await fanOut(SOURCES, withSourceWindow(fetchSource, now)), now);
+    return { ...composeFrontPage(await fanOut(SOURCES, withSourceWindow(fetchSource, now)), now), sources };
   } catch (err) {
     // WR-03: page.tsx discards `reason` and renders the same quiet empty
     // state as a genuinely empty lookback window (D-03), so this log line is the

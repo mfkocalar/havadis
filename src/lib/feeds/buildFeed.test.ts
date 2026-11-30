@@ -54,6 +54,7 @@ const RESULT: SectionedFrontPageResult = {
   articles: [CRIT, HIGH, NORMAL],
   sections: [],
   generatedAt: "2026-10-22T09:30:00.000Z",
+  sources: [],
 };
 
 function ctx(slug: string, articles: ClassifiedArticle[]): FeedContext {
