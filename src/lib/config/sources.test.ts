@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SOURCES } from "./sources.ts";
+import { COVERAGE_GAPS, GAP_REASON_LABEL, REMOVED_SOURCES } from "./sourceLog.ts";
 import { SOURCE_TYPES } from "./sourceTypes.ts";
-import type { SourceTier, SourceType } from "../types.ts";
+import { TIER_WEIGHT } from "./ranking.ts";
+import type { FeedProtocol, LicencePolicy, PollTier, SourceTier, SourceType } from "../types.ts";
 
 /**
  * Hermetic config-integrity tests for SOURCES (no network, no fixture
@@ -101,16 +103,8 @@ test("every sourceType is a SOURCE_TYPES member, and every SOURCE_TYPES value ou
 
 // Phase 7.1 D-23: seven sources removed by user decision 2026-11-02, with the
 // URLs they had at HEAD, plus the Ars Technica security-category feed that is
-// deliberately not added.
-const D23_REMOVED_IDS: readonly string[] = [
-  "ars-technica",
-  "heimdal",
-  "gbhackers",
-  "upguard-breaches",
-  "bishop-fox",
-  "eff",
-  "nist-cybersecurity",
-];
+// deliberately not added. The ids come from the removed-source log.
+const D23_REMOVED_IDS: readonly string[] = REMOVED_SOURCES.map((r) => r.id);
 const D23_FORBIDDEN_URLS: readonly string[] = [
   "https://feeds.arstechnica.com/arstechnica/index",
   "https://heimdalsecurity.com/blog/feed/",
@@ -121,6 +115,13 @@ const D23_FORBIDDEN_URLS: readonly string[] = [
   "https://www.nist.gov/blogs/cybersecurity-insights/rss.xml",
   "https://arstechnica.com/security/feed/",
 ];
+
+test("the removed-source log still lists the seven D-23 ids", () => {
+  assert.deepEqual(
+    [...D23_REMOVED_IDS].sort(),
+    ["ars-technica", "bishop-fox", "eff", "gbhackers", "heimdal", "nist-cybersecurity", "upguard-breaches"]
+  );
+});
 
 test("D-23 removals stay removed and the Ars security feed is not added (Phase 7.1 D-23)", () => {
   for (const source of SOURCES) {
@@ -410,5 +411,133 @@ test("every titleInclude keeps its on-topic sample titles and drops its marketin
     assert.ok(re, `${id}: titleInclude must be configured`);
     for (const title of cases.keep) assert.ok(re.test(title), `${id}: must keep "${title}"`);
     for (const title of cases.drop) assert.ok(!re.test(title), `${id}: must drop "${title}"`);
+  }
+});
+
+// Phase 23 SRC-09: the full registry model.
+
+const POLL_TIERS: readonly PollTier[] = ["P0", "P1", "P2", "P3"];
+const PROTOCOLS: readonly FeedProtocol[] = ["rss", "atom", "rdf"];
+const LICENCE_POLICIES: readonly LicencePolicy[] = ["snippet-and-link"];
+const PRIORITY_RULE: Record<SourceType, number> = {
+  advisory: 1,
+  cert: 1,
+  government: 1,
+  research: 2,
+  vendor: 2,
+  news: 3,
+};
+const STRING_FIELDS = [
+  "publisher",
+  "homepage",
+  "protocol",
+  "region",
+  "pollTier",
+  "pollTierReason",
+  "licencePolicy",
+  "verifiedAt",
+  "addedAt",
+] as const;
+
+/** True for a real `YYYY-MM-DD` calendar date: 2026-02-30 rolls over and fails. */
+function isCalendarDate(text: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const parsed = new Date(`${text}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === text;
+}
+
+test("every SRC-09 string field is present and non-empty after trim", () => {
+  for (const source of SOURCES) {
+    for (const field of STRING_FIELDS) {
+      const value = source[field];
+      assert.equal(typeof value, "string", `${source.id}: ${field} must be a string`);
+      assert.ok(value.trim().length > 0, `${source.id}: ${field} must not be empty or whitespace`);
+    }
+  }
+});
+
+test("every homepage is a clean https URL with a registrable host (T-23-01)", () => {
+  for (const source of SOURCES) {
+    const parsed = new URL(source.homepage);
+    assert.equal(parsed.protocol, "https:", `${source.id}: homepage must use https:`);
+    assert.equal(parsed.username, "", `${source.id}: homepage must carry no username`);
+    assert.equal(parsed.password, "", `${source.id}: homepage must carry no password`);
+    assert.equal(parsed.search, "", `${source.id}: homepage must carry no query`);
+    assert.equal(parsed.hash, "", `${source.id}: homepage must carry no fragment`);
+    assert.ok(parsed.hostname.includes("."), `${source.id}: homepage host must contain a dot`);
+    assert.ok(!/^\d{1,3}(\.\d{1,3}){3}$/.test(parsed.hostname), `${source.id}: homepage host must not be an IPv4 literal`);
+    assert.ok(!parsed.hostname.startsWith("["), `${source.id}: homepage host must not be an IPv6 literal`);
+    assert.notEqual(source.homepage, source.url, `${source.id}: homepage must not be the feed URL`);
+  }
+});
+
+test("protocol, pollTier and licencePolicy are union members", () => {
+  for (const source of SOURCES) {
+    assert.ok(PROTOCOLS.includes(source.protocol), `${source.id}: protocol "${source.protocol}"`);
+    assert.ok(POLL_TIERS.includes(source.pollTier), `${source.id}: pollTier "${source.pollTier}"`);
+    assert.ok(LICENCE_POLICIES.includes(source.licencePolicy), `${source.id}: licencePolicy "${source.licencePolicy}"`);
+  }
+});
+
+test("region is global, eu or a two-letter lowercase code", () => {
+  for (const source of SOURCES) {
+    assert.match(source.region, /^(global|eu|[a-z]{2})$/, `${source.id}: region "${source.region}"`);
+  }
+});
+
+test("priority is 1 to 3 and follows the source-type rule", () => {
+  for (const source of SOURCES) {
+    assert.ok([1, 2, 3].includes(source.priority), `${source.id}: priority ${source.priority}`);
+    assert.equal(source.priority, PRIORITY_RULE[source.sourceType], `${source.id}: priority drifted from the type rule`);
+  }
+});
+
+test("trustWeight equals the tier weight, and every source is enabled and redistributable", () => {
+  for (const source of SOURCES) {
+    assert.equal(source.trustWeight, TIER_WEIGHT[source.tier], `${source.id}: trustWeight`);
+    assert.equal(source.enabled, true, `${source.id}: enabled`);
+    assert.equal(source.redistribution, true, `${source.id}: redistribution`);
+  }
+});
+
+test("verifiedAt and addedAt are real calendar dates and addedAt is not after verifiedAt", () => {
+  assert.equal(isCalendarDate("2026-02-30"), false, "the date check must reject a rollover date");
+  for (const source of SOURCES) {
+    assert.ok(isCalendarDate(source.verifiedAt), `${source.id}: verifiedAt "${source.verifiedAt}"`);
+    assert.ok(isCalendarDate(source.addedAt), `${source.id}: addedAt "${source.addedAt}"`);
+    assert.ok(source.addedAt <= source.verifiedAt, `${source.id}: addedAt is after verifiedAt`);
+  }
+});
+
+test("the removed-source log has 7 entries and the gap list 8, with ids unique across both and SOURCES", () => {
+  assert.equal(REMOVED_SOURCES.length, 7);
+  assert.equal(COVERAGE_GAPS.length, 8);
+  const ids = [...SOURCES.map((s) => s.id), ...REMOVED_SOURCES.map((r) => r.id), ...COVERAGE_GAPS.map((g) => g.id)];
+  assert.equal(new Set(ids).size, ids.length, "a log id equals a live source id or another log id");
+  for (const removed of REMOVED_SOURCES) {
+    assert.ok(isCalendarDate(removed.removedAt), `${removed.id}: removedAt "${removed.removedAt}"`);
+  }
+});
+
+test("every removed reason and gap label is non-empty and at most 110 code points", () => {
+  const texts: [string, string][] = [
+    ...REMOVED_SOURCES.map((r): [string, string] => [`${r.id} reason`, r.reason]),
+    ...COVERAGE_GAPS.map((g): [string, string] => [`${g.id} name`, g.name]),
+    ...Object.entries(GAP_REASON_LABEL).map(([code, label]): [string, string] => [`gap label ${code}`, label]),
+  ];
+  for (const [what, text] of texts) {
+    assert.ok(text.trim().length > 0, `${what} must not be empty`);
+    assert.ok(Array.from(text).length <= 110, `${what} is over 110 code points`);
+  }
+  for (const removed of REMOVED_SOURCES) assert.ok(removed.name.trim().length > 0, `${removed.id}: name`);
+});
+
+test("GAP_REASON_LABEL has exactly the six reason codes, and every gap uses one", () => {
+  assert.deepEqual(
+    Object.keys(GAP_REASON_LABEL).sort(),
+    ["format-only", "mixed-feed", "no-feed", "non-english", "unreachable", "volume"]
+  );
+  for (const gap of COVERAGE_GAPS) {
+    assert.ok(gap.reason in GAP_REASON_LABEL, `${gap.id}: reason "${gap.reason}" has no label`);
   }
 });

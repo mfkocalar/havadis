@@ -25,13 +25,70 @@ export type SourceTier =
  */
 export type SourceType = "news" | "research" | "vendor" | "cert" | "government" | "advisory";
 
-/** Static configuration for one RSS/Atom source. */
+/**
+ * How often a source is polled (Phase 23 D-10, D-11): P0 is the fastest tier,
+ * P3 the slowest. The default comes from the source type; a measured slow
+ * posting cadence can demote it, never promote it.
+ */
+export type PollTier = "P0" | "P1" | "P2" | "P3";
+
+/** The root element of a feed: RSS 2.0, Atom or RSS 1.0 (RDF). */
+export type FeedProtocol = "rss" | "atom" | "rdf";
+
+/**
+ * What the pipeline may do with a source's items. "snippet-and-link" is the
+ * only policy implemented: title, a summary capped at 400 code points, and a
+ * link back to the publisher.
+ */
+export type LicencePolicy = "snippet-and-link";
+
+/**
+ * Static configuration for one RSS/Atom source.
+ *
+ * Phase 23 SRC-09 maps onto the existing fields without renaming them:
+ * category is `tier`, endpoint is `url` and language is `lang`.
+ */
 export type SourceConfig = {
   id: string;
   name: string;
   tier: SourceTier;
   /** Exactly one source type per source (Phase 5 D-01). */
   sourceType: SourceType;
+  /** The organisation or person that publishes the feed, as it names itself. */
+  publisher: string;
+  /**
+   * The publisher's own https site, authored here and never taken from feed
+   * text, so the /sources link cannot carry a feed-supplied href.
+   */
+  homepage: string;
+  /** The feed's root element, from a live probe. */
+  protocol: FeedProtocol;
+  /**
+   * Lowercase ISO 3166-1 alpha-2 code (or "eu") of the jurisdiction a
+   * government or CERT source speaks for; "global" for every other source.
+   */
+  region: string;
+  /** How often the source is polled (D-11 default for its type, or demoted). */
+  pollTier: PollTier;
+  /** One line saying why the source holds its poll tier. */
+  pollTierReason: string;
+  /** False keeps the source in the registry but out of the ingest loop. */
+  enabled: boolean;
+  /**
+   * Editorial weight, internal only (D-02): 1 for advisory, cert and
+   * government sources, 2 for research and vendor, 3 for news.
+   */
+  priority: 1 | 2 | 3;
+  /** Ranking multiplier, internal only (D-02); defaults to the tier's weight. */
+  trustWeight: number;
+  /** What may be republished; see `LicencePolicy`. */
+  licencePolicy: LicencePolicy;
+  /** Whether items may be shown on the front page at all. */
+  redistribution: boolean;
+  /** `YYYY-MM-DD` of the latest live probe of the feed. */
+  verifiedAt: string;
+  /** `YYYY-MM-DD` the source was first added to the registry. */
+  addedAt: string;
   /**
    * Feed language. Only English sources are active (Phase 5 D-11); non-English
    * EU feeds stay out of config until SRC-05.
