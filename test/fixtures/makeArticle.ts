@@ -26,6 +26,7 @@ export function makeArticle(overrides: Partial<Article> = {}): Article {
     sourceType: "news",
     publishedAt: "2026-01-01T00:00:00.000Z",
     summary: "A fixture summary.",
+    mentionedCves: [],
     ...overrides,
   };
 }

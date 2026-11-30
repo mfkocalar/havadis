@@ -146,6 +146,12 @@ export type Article = {
   /** ISO 8601 published timestamp. */
   publishedAt: string;
   summary: string;
+  /**
+   * CVE IDs from the full feed text that are not subject CVEs: uppercase,
+   * de-duplicated, first-appearance order, at most MENTIONED_CVE_CAP. Never
+   * enriched, never a chip, never an importance input (ENR-09).
+   */
+  mentionedCves: string[];
 };
 
 /**
@@ -178,10 +184,10 @@ export type Section =
 
 /**
  * An `Article` after classification. Derived, not a widening of `Article`
- * itself — `Article` stays exactly seven fields (the seventh, `sourceType`,
- * arrived in Phase 5) because `normalize`, `fetchSource` and `fanOut` all
+ * itself — `Article` stays exactly eight fields (the seventh, `sourceType`,
+ * arrived in Phase 5, the eighth, `mentionedCves`, in Phase 23) because `normalize`, `fetchSource` and `fanOut` all
  * construct it and `fanOut.test.ts` and `dedupe.test.ts` pin its key set to
- * exactly those seven fields.
+ * exactly those eight fields.
  */
 /** How urgently a reader should see an article, strongest first. */
 export type Importance = "critical" | "high" | "normal";
@@ -194,9 +200,11 @@ export type ClassifiedArticle = Article & {
   /** Stable, opaque per-story key for client-side read/flag state (a hash of the URL). */
   id: string;
   /**
-   * CVE IDs found in this article's title and capped summary (UI-03, D-13):
-   * uppercase, de-duplicated, kept in first-appearance order with title IDs
-   * before summary IDs. Computed by `extractCves` in `composeFrontPage`.
+   * The SUBJECT CVEs: IDs found in this article's title and capped summary
+   * (UI-03, D-13), uppercase, de-duplicated, kept in first-appearance order
+   * with title IDs before summary IDs. Computed by `extractCves` in
+   * `composeFrontPage`. The only list chips, enrichment, importance and feeds
+   * read (ENR-09); `mentionedCves` is the secondary, unenriched list.
    */
   cves: string[];
 };

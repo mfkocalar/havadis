@@ -90,6 +90,7 @@ export function fixtureArticles(now: number): Article[] {
     sourceType: s.sourceType,
     publishedAt: new Date(now - minutesAgo * 60_000).toISOString(),
     summary,
+    mentionedCves: [],
   });
 
   return [

@@ -214,7 +214,7 @@ const PINNED_SHAPES: Record<
   "havadis-snapshot-v3": {
     edition: ["articles", "generatedAt", "sections", "sources", "status"],
     group: ["articles", "section"],
-    article: ["cves", "id", "importance", "importanceReason", "publishedAt", "section", "source", "sourceTier", "sourceType", "summary", "title", "url"],
+    article: ["cves", "id", "importance", "importanceReason", "mentionedCves", "publishedAt", "section", "source", "sourceTier", "sourceType", "summary", "title", "url"],
     source: ["id", "lastNewItemAt", "lastSuccessAt", "nextTryAt", "reason", "status"],
   },
 };

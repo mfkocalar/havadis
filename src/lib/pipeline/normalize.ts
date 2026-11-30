@@ -2,6 +2,7 @@ import type Parser from "rss-parser";
 import type { Article, SourceConfig } from "../types.ts";
 import { decodeHtmlEntities } from "./decodeHtmlEntities.ts";
 import { parseFeedDate } from "./parseFeedDate.ts";
+import { extractCves, extractMentionedCves } from "./extractCves.ts";
 import { truncateSummary } from "./truncateSummary.ts";
 
 /**
@@ -50,6 +51,10 @@ import { truncateSummary } from "./truncateSummary.ts";
  * (WR-01) — falling back to the unstripped `item.content` would violate
  * that assumption and display raw markup on the front page. A missing
  * `contentSnippet` is therefore treated the same as a missing summary.
+ *
+ * `mentionedCves` (ENR-09) are the CVE IDs in the full feed text
+ * (`contentSnippet` plus `content:encodedSnippet`) that are not subject CVEs,
+ * i.e. not in the title or the capped summary.
  */
 export function normalize(item: Parser.Item, source: SourceConfig): Article | null {
   const link = item.link?.trim();
@@ -69,6 +74,14 @@ export function normalize(item: Parser.Item, source: SourceConfig): Article | nu
   const title = decodeHtmlEntities(item.title).trim();
   if (title === "") return null;
 
+  const contentSnippet = (item.contentSnippet ?? "").trim();
+  const summary = truncateSummary(contentSnippet);
+  // The full RSS 2.0 article text arrives as content:encodedSnippet (already
+  // HTML-stripped by rss-parser); item.content is never read (WR-01). The full
+  // text is scanned for CVE IDs and not stored anywhere (ENR-09, T-23-06).
+  const encoded = (item as Record<string, unknown>)["content:encodedSnippet"];
+  const fullText = typeof encoded === "string" ? `${contentSnippet} ${encoded}` : contentSnippet;
+
   return {
     title,
     url: link,
@@ -76,6 +89,7 @@ export function normalize(item: Parser.Item, source: SourceConfig): Article | nu
     sourceTier: source.tier,
     sourceType: source.sourceType,
     publishedAt,
-    summary: truncateSummary((item.contentSnippet ?? "").trim()),
+    summary,
+    mentionedCves: extractMentionedCves(fullText, extractCves({ title, summary })),
   };
 }

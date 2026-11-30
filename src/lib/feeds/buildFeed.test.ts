@@ -27,6 +27,7 @@ function article(overrides: Partial<ClassifiedArticle>): ClassifiedArticle {
     sourceType: "news",
     publishedAt: "2026-10-22T08:00:00.000Z",
     summary: "Summary",
+    mentionedCves: [],
     section: "Industry/Policy",
     cves: [],
     importance: "normal",
