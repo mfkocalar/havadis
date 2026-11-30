@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { fixtureEditionEnabled } from "../config/fixtureMode.ts";
 import { SOURCES } from "../config/sources.ts";
 import { fixtureArticles } from "../fixture/edition.ts";
+import { fixtureSourceViews } from "../fixture/health.ts";
 import { unknownSourceView } from "../ingest/health.ts";
 import type { Article, ComposedFrontPage, SectionedFrontPageResult } from "../types.ts";
 import { classify } from "./classify.ts";
@@ -95,8 +96,11 @@ export function composeFrontPage(
  */
 export async function getFrontPage(now: number = Date.now()): Promise<SectionedFrontPageResult> {
   // Every status is unknown until Plan 23-05 adds a health store (SRC-14).
-  const sources = SOURCES.filter((s) => s.enabled).map((s) => unknownSourceView(s.id));
-  if (fixtureEditionEnabled()) return { ...composeFrontPage(fixtureArticles(now), now), sources };
+  const enabled = SOURCES.filter((s) => s.enabled);
+  const sources = enabled.map((s) => unknownSourceView(s.id));
+  if (fixtureEditionEnabled()) {
+    return { ...composeFrontPage(fixtureArticles(now), now), sources: fixtureSourceViews(enabled, now) };
+  }
   try {
     return { ...composeFrontPage(await fanOut(SOURCES, withSourceWindow(fetchSource, now)), now), sources };
   } catch (err) {
