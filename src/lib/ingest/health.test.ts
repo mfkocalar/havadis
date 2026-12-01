@@ -195,6 +195,44 @@ test("decide never fetches before nextAt, even when fullAt is stale", () => {
   assert.deepEqual(decide(rec({ nextAt: NOW + 1, fullAt: null }), true, NOW), { fetch: false });
 });
 
+test("decide: a nextAt more than 24 h ahead is never trusted; 24 h exactly still skips", () => {
+  assert.deepEqual(decide(rec({ nextAt: NOW + DAY }), true, NOW), { fetch: false });
+  assert.deepEqual(decide(rec({ nextAt: NOW + DAY + 1 }), true, NOW), { fetch: true, conditional: true });
+  assert.deepEqual(decide(rec({ nextAt: 1e15 }), true, NOW), { fetch: true, conditional: true });
+});
+
+test("decide: a fullAt later than now never makes a fetch conditional; fullAt equal to now does", () => {
+  assert.deepEqual(decide(rec({ fullAt: NOW + 1 }), true, NOW), { fetch: true, conditional: false });
+  assert.deepEqual(decide(rec({ fullAt: NOW }), true, NOW), { fetch: true, conditional: true });
+});
+
+test("decide has no tier override (guard): a zero-failure record before nextAt skips whether or not items are stored", () => {
+  assert.deepEqual(decide(rec({ fails: 0, nextAt: NOW + HOUR }), false, NOW), { fetch: false });
+  assert.deepEqual(decide(rec({ fails: 0, nextAt: NOW + HOUR }), true, NOW), { fetch: false });
+});
+
+test("applyOutcome ok: a stored newestItemAt in the future is clamped to now", () => {
+  const r = applyOutcome(rec({ newestItemAt: NOW + 1e12 }), ok([NOW - HOUR], NOW - HOUR), src, false, NOW);
+  assert.equal(r.newestItemAt, NOW);
+});
+
+test("applyOutcome not-modified: a stored newestItemAt in the future is clamped to now", () => {
+  const r = applyOutcome(rec({ newestItemAt: NOW + 1e12 }), notModified, src, true, NOW);
+  assert.equal(r.newestItemAt, NOW);
+});
+
+test("a success after a failure never carries a stored nextAt beyond 24 h", () => {
+  const poisoned = rec({ fails: 1, firstFailAt: NOW - HOUR, reason: "other", nextAt: NOW + 1e12 });
+  assert.ok(applyOutcome(poisoned, ok([]), src, false, NOW).nextAt <= NOW + DAY);
+  assert.ok(applyOutcome(poisoned, notModified, src, true, NOW).nextAt <= NOW + DAY);
+});
+
+test("a success after a failure keeps a legitimate Retry-After of 2 h (guard)", () => {
+  const failed = rec({ fails: 1, firstFailAt: NOW - HOUR, reason: "rate-limited", nextAt: NOW + 2 * HOUR });
+  assert.equal(applyOutcome(failed, ok([]), src, false, NOW).nextAt, NOW + 2 * HOUR);
+  assert.equal(applyOutcome(failed, notModified, src, true, NOW).nextAt, NOW + 2 * HOUR);
+});
+
 // ---- deriveStatus ----
 
 test("deriveStatus: null unknown, 1 and 2 failures backing-off, 3 degraded, recovery healthy", () => {

@@ -314,6 +314,103 @@ test("a source with a stored record but not due: the other source in the same ru
   assert.equal(r.articles.length, 4, "the skipped source still contributes");
 });
 
+// ---- stored state is untrusted (CR-01, WR-01) ----
+
+const storedRecord = (over: Partial<HealthRecord> = {}): HealthRecord => ({
+  okAt: NOW - HOUR,
+  newestItemAt: NOW - HOUR,
+  gapMs: null,
+  fails: 0,
+  firstFailAt: null,
+  reason: null,
+  nextAt: NOW + HOUR,
+  checkedAt: NOW - HOUR,
+  fullAt: NOW - HOUR,
+  ...over,
+});
+const storedItemsRecord = (): ItemsRecord => ({
+  v: 1,
+  etag: '"e"',
+  lastModified: null,
+  fetchedAt: NOW - HOUR,
+  items: twoArticles().map((a) => ({ title: a.title, url: a.url, publishedAt: a.publishedAt, summary: a.summary, mentionedCves: a.mentionedCves })),
+});
+const POISONED = { okAt: 1e300, newestItemAt: 1e300, nextAt: 1e300 };
+
+test("CR-01: a stored record whose view cannot be built counts as no state; a failing fetch still serves the stored items", async () => {
+  const h = harness(() => e503);
+  h.fs.health.set("p1", storedRecord(POISONED));
+  h.fs.items.set("p1", storedItemsRecord());
+  const r = await h.run(NOW);
+  assert.deepEqual(h.calls, [null], "fetched once, unconditionally");
+  assert.deepEqual(r.articles.map((a) => a.title).sort(), ["stored one", "stored two"]);
+  assert.equal(r.views[0].status, "backing-off");
+  assert.deepEqual(r.counts, { ok: 0, notModified: 0, skipped: 0, error: 1 });
+  const saved = h.fs.health.get("p1") as HealthRecord;
+  assert.equal(saved.okAt, null);
+  assert.equal(saved.fails, 1);
+  assert.ok(saved.nextAt <= NOW + 24 * HOUR);
+});
+
+test("CR-01: the same poisoned record with a 200 gives a healthy view, fresh articles and a saved okAt of now", async () => {
+  const h = harness(() => ok200(twoArticles()));
+  h.fs.health.set("p1", storedRecord(POISONED));
+  h.fs.items.set("p1", storedItemsRecord());
+  const r = await h.run(NOW);
+  assert.equal(r.views[0].status, "healthy");
+  assert.equal(r.articles.length, 2);
+  assert.equal((h.fs.health.get("p1") as HealthRecord).okAt, NOW);
+});
+
+test("WR-01 cold start: a zero-failure record with no items record is fetched as a first run, writes its items, then waits for nextAt", async () => {
+  const h = harness(() => ok200(twoArticles()));
+  h.fs.health.set("p1", storedRecord());
+  const r1 = await h.run(NOW);
+  assert.deepEqual(h.calls, [null], "fetched once, unconditionally, although nextAt is an hour away");
+  assert.deepEqual(r1.articles.map((a) => a.title).sort(), ["stored one", "stored two"]);
+  assert.equal(h.fs.items.size, 1, "the cold-start 200 writes its items");
+  assert.equal((h.fs.health.get("p1") as HealthRecord).okAt, NOW);
+  const r2 = await h.run(NOW + 20 * MINUTE);
+  assert.equal(h.calls.length, 1, "the exception heals itself: no second fetch before nextAt");
+  assert.deepEqual(r2.articles.map((a) => a.title).sort(), ["stored one", "stored two"]);
+  assert.deepEqual(r2.counts, { ok: 0, notModified: 0, skipped: 1, error: 0 });
+});
+
+test("WR-01: a 304 for a source with no stored items is an invalid-feed failure with backoff, written without items and not refetched", async () => {
+  const h = harness(() => nm);
+  const r = await h.run(NOW);
+  assert.equal(h.calls.length, 2, "the request plus the one unconditional refetch");
+  assert.deepEqual(r.counts, { ok: 0, notModified: 0, skipped: 0, error: 1 });
+  const saved = h.fs.health.get("p1") as HealthRecord;
+  assert.equal(saved.fails, 1);
+  assert.equal(saved.reason, "invalid-feed");
+  assert.ok(saved.nextAt >= NOW + 24 * MINUTE && saved.nextAt <= NOW + 36 * MINUTE, "30 min backoff, plus or minus 20%");
+  assert.equal(h.fs.items.size, 0);
+  assert.equal(r.views[0].status, "backing-off");
+  const r2 = await h.run(NOW + 20 * MINUTE);
+  assert.equal(h.calls.length, 2, "no new fetch before nextAt");
+  assert.deepEqual(r2.counts, { ok: 0, notModified: 0, skipped: 1, error: 0 });
+});
+
+test("backoff kept (guard): a failing record without items is not fetched and contributes nothing", async () => {
+  const h = harness(() => ok200(twoArticles()));
+  h.fs.health.set("p1", storedRecord({ fails: 2, firstFailAt: NOW - HOUR, reason: "server-error" }));
+  const r = await h.run(NOW);
+  assert.equal(h.calls.length, 0);
+  assert.deepEqual(r.articles, []);
+  assert.deepEqual(r.counts, { ok: 0, notModified: 0, skipped: 1, error: 0 });
+});
+
+test("literal tier gate (guard): a zero-failure record with items is not fetched before nextAt and contributes its stored items", async () => {
+  const h = harness(() => ok200(twoArticles()));
+  h.fs.health.set("p1", storedRecord());
+  h.fs.items.set("p1", storedItemsRecord());
+  const r = await h.run(NOW);
+  assert.equal(h.calls.length, 0);
+  assert.deepEqual(r.articles.map((a) => a.title).sort(), ["stored one", "stored two"]);
+  assert.deepEqual(r.counts, { ok: 0, notModified: 0, skipped: 1, error: 0 });
+});
+
 // ---- per-host limiter (T-23-17) ----
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
