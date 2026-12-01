@@ -29,6 +29,12 @@ const FLOOD_TITLE: Record<string, string> = {
   huntress: "Managed for Malice: How Attackers Turn MDM into Remote Access",
   sekoia: "PHP2Shell Was Exploited Before the Patch",
   "eset-research": "Amatera: How the prolific infostealer works and spreads",
+  // Phase 24 wave A (SRC-16)
+  socket: "13 Malicious NuGet Packages Target .NET Developers With Fake Job Assessments",
+  "troy-hunt": "Weekly Update 525: AI Data Breach Hyperbole",
+  "industrial-cyber": "Booba ransomware spreads from US water treatment plant to local government network, exposing IT/OT network security gap",
+  binarly: "Pre-Auth RCE in Zyxel GS1900 Exploited in the Wild as a Zero-Day",
+  trustedsec: "Hacking the My Arcade Contra Pocket Player - Part II",
 };
 
 const FIXTURE = readFileSync(
