@@ -99,14 +99,14 @@ export async function fetchFeed(
     // low-risk; across 13 origins, an HTML WAF challenge, cookie wall, or
     // error page from any non-opted-in source would otherwise burn the full
     // body-download and XML-parse cost before failing, inside a shared 8s
-    // budget. So "html" is only accepted for a source that opted in via
-    // `allowHtmlContentType` on live-probe evidence — the XML parse step
+    // budget. So one extra family ("html") is only accepted for a source
+    // that opted in via `allowContentType` on live-probe evidence — the XML parse step
     // below remains the real authority on whether the body is a usable
     // feed for that source; this check only fast-fails content-types that
     // could never be one (images, JSON, binary payloads) for everyone else.
     const lowerContentType = (res.headers.get("content-type") ?? "").toLowerCase();
-    const htmlOptIn = source.allowHtmlContentType === true;
-    if (!lowerContentType.includes("xml") && !(htmlOptIn && lowerContentType.includes("html"))) {
+    const optIn = source.allowContentType;
+    if (!lowerContentType.includes("xml") && !(optIn !== undefined && lowerContentType.includes(optIn))) {
       await res.body?.cancel().catch(() => {});
       return fail("invalid-feed", res.status);
     }

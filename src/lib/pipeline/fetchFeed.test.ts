@@ -128,6 +128,29 @@ test("a 200 text/html challenge page is invalid-feed and plants no validator", a
   );
 });
 
+test("a valid RSS body labelled text/html is ok for allowContentType html (the Krebs path)", async () => {
+  const htmlSource = makeSource({ id: "fx", url: "https://fixture.test/feed.xml", allowContentType: "html" });
+  await withFetch(
+    () => xml(TWO_ITEMS, { "content-type": "text/html; charset=utf-8" }),
+    async () => {
+      const out = await fetchFeed(htmlSource, null, NOW);
+      assert.equal(out.kind, "ok");
+      if (out.kind === "ok") assert.equal(out.articles.length, 2);
+    }
+  );
+});
+
+test("the same text/html body without an opt-in is invalid-feed", async () => {
+  await withFetch(
+    () => xml(TWO_ITEMS, { "content-type": "text/html; charset=utf-8" }),
+    async () => {
+      const out = await fetchFeed(source, null, NOW);
+      assert.equal(out.kind, "error");
+      if (out.kind === "error") assert.equal(out.reason, "invalid-feed");
+    }
+  );
+});
+
 test("an unparseable 200 xml body is invalid-feed and plants no validator", async () => {
   await withFetch(
     () => xml("<rss><channel><title>broken", { etag: '"planted"' }),

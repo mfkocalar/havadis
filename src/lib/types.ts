@@ -102,14 +102,14 @@ export type SourceConfig = {
   family: string;
   url: string;
   /**
-   * This source is known to serve a genuinely valid RSS/Atom body under a
-   * `text/html` content-type, verified by live probe. Omitting this field
-   * (the default) means an HTML response is rejected before the body is
-   * read. Kept as a documented per-source escape hatch: if a source later
-   * starts serving valid RSS under `text/html`, opt in that one entry
-   * rather than re-loosening the content-type gate for all sources.
+   * Per-source escape hatch, set only on live-probe evidence: admits one
+   * extra content-type family (the header must contain the value) for a
+   * feed whose server mislabels a valid RSS/Atom body. Omitting it (the
+   * default) rejects such a response before the body is read. The XML parse
+   * remains the authority, so a non-feed body is still invalid-feed. Krebs
+   * uses "html".
    */
-  allowHtmlContentType?: boolean;
+  allowContentType?: "html";
   /**
    * Positive-integer cap on how many articles this source may contribute
    * (Phase 5 D-07). Applied after the lookback window, keeping the newest.
