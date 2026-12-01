@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { NVD_CVE_DETAIL_BASE, formatEpss, nvdUrl, planCveChips } from "./cveChips.ts";
+import { NVD_CVE_DETAIL_BASE, formatEpss, nvdUrl, planCveChips, planMentionedCves } from "./cveChips.ts";
+import { readFileSync } from "node:fs";
+import { makeArticle } from "../../test/fixtures/makeArticle.ts";
+import { composeFrontPage } from "./pipeline/getFrontPage.ts";
 import type { CveChip } from "./cveChips.ts";
 import type { CveEnrichment, EpssState, KevState, SsvcState } from "./types.ts";
 
@@ -340,4 +343,44 @@ test("planCveChips: only an assessed active or poc level ever produces an SSVC c
     assert.deepEqual(plan.visible[0].ssvc, expected, `state ${state.state}`);
   }
   assert.equal(planCveChips([A]).visible[0].ssvc, null, "no enrichment at all gives no SSVC chip");
+});
+
+const mid = (n: number): string => `CVE-2099-${String(40000 + n)}`;
+
+test("planMentionedCves: nothing or only invalid IDs is null", () => {
+  assert.equal(planMentionedCves([], []), null);
+  assert.equal(planMentionedCves(["cve-2026-1234", "CVE-2026-123", "CVE-2026-12345678"], []), null);
+});
+
+test("planMentionedCves: 1 and 3 IDs print with no remainder, 10 print 3 and 7 more", () => {
+  assert.deepEqual(planMentionedCves([mid(1)], []), { shown: [mid(1)], more: 0 });
+  assert.deepEqual(planMentionedCves([mid(1), mid(2), mid(3)], [])?.more, 0);
+  const ten = Array.from({ length: 10 }, (_, i) => mid(i + 1));
+  assert.deepEqual(planMentionedCves(ten, []), { shown: ten.slice(0, 3), more: 7 });
+});
+
+test("planMentionedCves: shape-failing IDs are dropped before counting, so more counts only valid IDs", () => {
+  const plan = planMentionedCves([mid(1), "cve-2026-1234", mid(2), "CVE-2026-123", mid(3), mid(4), mid(5)], []);
+  assert.deepEqual(plan, { shown: [mid(1), mid(2), mid(3)], more: 2 });
+});
+
+test("planMentionedCves: a subject ID is never repeated", () => {
+  assert.deepEqual(planMentionedCves([mid(1), mid(2)], [mid(1)]), { shown: [mid(2)], more: 0 });
+  assert.equal(planMentionedCves([mid(1)], [mid(1)]), null);
+});
+
+test("invariant: only subject CVEs reach enrichment, importance, chips and feeds (ENR-09)", () => {
+  for (const file of [
+    "src/lib/enrichment/enrich.ts",
+    "src/lib/pipeline/importance.ts",
+    "src/components/CveChips.tsx",
+    "src/lib/feeds/buildFeed.ts",
+  ]) {
+    assert.ok(!readFileSync(file, "utf-8").includes("mentionedCves"), `${file} must never read mentionedCves`);
+  }
+  const page = composeFrontPage(
+    [makeArticle({ title: "Plain headline", summary: "Plain summary.", mentionedCves: ["CVE-2099-49999"] })],
+    Date.now()
+  );
+  assert.deepEqual(page.articles[0]?.cves, []);
 });

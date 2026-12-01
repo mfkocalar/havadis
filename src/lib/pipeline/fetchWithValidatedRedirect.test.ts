@@ -359,3 +359,25 @@ test("a caller-supplied signal that is already aborted before the call prevents 
     );
   });
 });
+
+test("a 304 is returned as-is: one request, the Location header is never read (Phase 21 S3)", async () => {
+  let calls = 0;
+  let locationReads = 0;
+  const mock = (async () => {
+    calls++;
+    const res = new Response(null, { status: 304, headers: { etag: '"v1"' } });
+    const get = res.headers.get.bind(res.headers);
+    res.headers.get = (name: string) => {
+      if (name.toLowerCase() === "location") locationReads++;
+      return get(name);
+    };
+    return res;
+  }) as typeof fetch;
+
+  await withMockFetch(mock, async () => {
+    const res = await fetchWithValidatedRedirect("https://original.test/feed");
+    assert.equal(res.status, 304);
+    assert.equal(calls, 1, "a 304 must not trigger another request");
+    assert.equal(locationReads, 0, "a 304 carries no Location and must not be inspected for one");
+  });
+});

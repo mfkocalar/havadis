@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { extractCves } from "./extractCves.ts";
+import { extractCves, extractMentionedCves, MENTIONED_CVE_CAP } from "./extractCves.ts";
 
 /**
  * Hermetic fixture tests for `extractCves` (D-13). Never reads the clock or
@@ -105,4 +105,31 @@ test("a 200,000-character input completes in under 500ms", () => {
   const elapsedMs = performance.now() - start;
   assert.deepEqual(result, ["CVE-2026-9999"]);
   assert.ok(elapsedMs < 500, `expected extraction to finish in under 500ms, took ${elapsedMs}ms`);
+});
+
+test("extractMentionedCves over a 90-ID roundup returns exactly the first 10 non-subject IDs in order", () => {
+  const ids = Array.from({ length: 90 }, (_, i) => `CVE-2026-${String(1000 + i)}`);
+  const subject = [ids[0]!, ids[1]!];
+  const result = extractMentionedCves(ids.join(" "), subject);
+  assert.equal(MENTIONED_CVE_CAP, 10);
+  assert.deepEqual(result, ids.slice(2, 12));
+});
+
+test("extractMentionedCves collapses mixed-case repeats to one uppercase entry at the first position", () => {
+  assert.deepEqual(
+    extractMentionedCves("see cve-2026-1111, CVE-2026-2222 and CVE-2026-1111 again", []),
+    ["CVE-2026-1111", "CVE-2026-2222"]
+  );
+});
+
+test("extractMentionedCves never returns a subject ID, whatever its case", () => {
+  assert.deepEqual(
+    extractMentionedCves("cve-2026-1111 CVE-2026-2222", ["CVE-2026-1111"]),
+    ["CVE-2026-2222"]
+  );
+});
+
+test("extractMentionedCves returns [] when the text names no CVE", () => {
+  assert.deepEqual(extractMentionedCves("nothing to see here", ["CVE-2026-1111"]), []);
+  assert.deepEqual(extractMentionedCves("", []), []);
 });

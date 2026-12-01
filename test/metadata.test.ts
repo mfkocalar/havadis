@@ -22,7 +22,7 @@ const SRC = path.join(ROOT, "src");
 const OG_PNG = path.join(SRC, "app/opengraph-image.png");
 const OG_ALT = path.join(SRC, "app/opengraph-image.alt.txt");
 
-const PAGES = ["index", "about", "feeds"] as const;
+const PAGES = ["index", "about", "feeds", "sources"] as const;
 
 function builtHtml(name: string): string {
   return readFileSync(path.join(BUILT_APP, `${name}.html`), "utf8");
@@ -94,8 +94,8 @@ for (const page of PAGES) {
   });
 }
 
-test("about.html and feeds.html carry no og:url (no inherited wrong canonical)", () => {
-  for (const page of ["about", "feeds"]) {
+test("about.html, feeds.html and sources.html carry no og:url (no inherited wrong canonical)", () => {
+  for (const page of ["about", "feeds", "sources"]) {
     assert.equal(metaContent(builtHtml(page), "og:url"), null, `${page}: og:url must be absent`);
   }
 });
@@ -168,6 +168,12 @@ const TITLE_TABLE = [
     description: "RSS and JSON Feed endpoints for connecting services and agents to Havadis.",
   },
   {
+    page: "sources",
+    title: "Sources · Havadis",
+    description:
+      "Every source Havadis reads, with its category, publisher and current feed status, plus removed sources and coverage gaps.",
+  },
+  {
     page: "_not-found",
     title: "Page not found · Havadis",
     description: "This page does not exist. Go back to the Havadis front page.",
@@ -199,7 +205,14 @@ for (const row of TITLE_TABLE.filter((r) => r.page !== "_not-found")) {
     const ogDescription = metaContent(html, "og:description");
     assert.ok(ogTitle, "og:title must be present");
     assert.ok(ogDescription, "og:description must be present");
-    const own = row.page === "about" ? "About" : row.page === "feeds" ? "Feeds" : "Havadis: daily security news";
+    const own =
+      row.page === "about"
+        ? "About"
+        : row.page === "feeds"
+          ? "Feeds"
+          : row.page === "sources"
+            ? "Sources"
+            : "Havadis: daily security news";
     assert.ok(ogTitle.includes(own), `og:title "${ogTitle}" must contain "${own}"`);
     assert.equal(ogDescription, row.description);
   });

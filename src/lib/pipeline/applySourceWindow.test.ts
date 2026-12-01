@@ -1,14 +1,13 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
-import { applySourceWindow, withSourceWindow } from "./applySourceWindow.ts";
-import { fanOut } from "./fanOut.ts";
+import { applySourceWindow } from "./applySourceWindow.ts";
 import { composeFrontPage } from "./getFrontPage.ts";
 import { LOOKBACK_HOURS, SOURCE_TYPES } from "../config/sourceTypes.ts";
 import { makeArticle, makeSource } from "../../../test/fixtures/makeArticle.ts";
-import type { Article, FrontPageResult, SourceConfig } from "../types.ts";
+import type { Article, SourceConfig } from "../types.ts";
 
 /**
- * Tests for applySourceWindow / withSourceWindow (SRC-04, D-05, PLAT-03).
+ * Tests for applySourceWindow (SRC-04, D-05, PLAT-03).
  */
 
 const NOW = Date.parse("2026-09-23T12:00:00.000Z");
@@ -29,7 +28,7 @@ function articleFor(source: SourceConfig, publishedAt: string, title: string): A
   });
 }
 
-test("a 48h-old cert item reaches the composed front page and a 48h-old news item does not", async () => {
+test("a 48h-old cert item reaches the composed front page and a 48h-old news item does not", () => {
   const certSrc = makeSource({
     id: "cert-src",
     name: "Cert Src",
@@ -39,13 +38,12 @@ test("a 48h-old cert item reaches the composed front page and a 48h-old news ite
   const newsSrc = makeSource({ id: "news-src", name: "News Src", sourceType: "news" });
   const certArticle = articleFor(certSrc, hoursAgo(48), "Cert advisory");
   const newsArticle = articleFor(newsSrc, hoursAgo(48), "News story");
-  const fetcher = async (source: SourceConfig): Promise<FrontPageResult> => ({
-    status: "ok",
-    articles: [source.id === "cert-src" ? certArticle : newsArticle],
-  });
 
   const result = composeFrontPage(
-    await fanOut([certSrc, newsSrc], withSourceWindow(fetcher, NOW)),
+    [
+      ...applySourceWindow([certArticle], certSrc, NOW),
+      ...applySourceWindow([newsArticle], newsSrc, NOW),
+    ],
     NOW
   );
   const urls = result.articles.map((a) => a.url);
@@ -66,13 +64,7 @@ for (const type of SOURCE_TYPES) {
   });
 }
 
-test("withSourceWindow returns an error-variant result unchanged", async () => {
-  const errorResult: FrontPageResult = { status: "error", reason: "boom" };
-  const wrapped = withSourceWindow(async () => errorResult, NOW);
-  assert.deepEqual(await wrapped(makeSource()), errorResult);
-});
-
-test("applySourceWindow and withSourceWindow never read the wall clock", async () => {
+test("applySourceWindow never reads the wall clock", () => {
   const source = makeSource({ sourceType: "cert" });
   const articles = [articleFor(source, hoursAgo(1), "a"), articleFor(source, hoursAgo(100), "b")];
   const spy = mock.method(Date, "now", () => {
@@ -80,7 +72,6 @@ test("applySourceWindow and withSourceWindow never read the wall clock", async (
   });
   try {
     applySourceWindow(articles, source, NOW);
-    await withSourceWindow(async () => ({ status: "ok", articles }), NOW)(source);
     assert.equal(spy.mock.callCount(), 0);
   } finally {
     spy.mock.restore();

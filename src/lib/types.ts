@@ -25,13 +25,70 @@ export type SourceTier =
  */
 export type SourceType = "news" | "research" | "vendor" | "cert" | "government" | "advisory";
 
-/** Static configuration for one RSS/Atom source. */
+/**
+ * How often a source is polled (Phase 23 D-10, D-11): P0 is the fastest tier,
+ * P3 the slowest. The default comes from the source type; a measured slow
+ * posting cadence can demote it, never promote it.
+ */
+export type PollTier = "P0" | "P1" | "P2" | "P3";
+
+/** The root element of a feed: RSS 2.0, Atom or RSS 1.0 (RDF). */
+export type FeedProtocol = "rss" | "atom" | "rdf";
+
+/**
+ * What the pipeline may do with a source's items. "snippet-and-link" is the
+ * only policy implemented: title, a summary capped at 400 code points, and a
+ * link back to the publisher.
+ */
+export type LicencePolicy = "snippet-and-link";
+
+/**
+ * Static configuration for one RSS/Atom source.
+ *
+ * Phase 23 SRC-09 maps onto the existing fields without renaming them:
+ * category is `tier`, endpoint is `url` and language is `lang`.
+ */
 export type SourceConfig = {
   id: string;
   name: string;
   tier: SourceTier;
   /** Exactly one source type per source (Phase 5 D-01). */
   sourceType: SourceType;
+  /** The organisation or person that publishes the feed, as it names itself. */
+  publisher: string;
+  /**
+   * The publisher's own https site, authored here and never taken from feed
+   * text, so the /sources link cannot carry a feed-supplied href.
+   */
+  homepage: string;
+  /** The feed's root element, from a live probe. */
+  protocol: FeedProtocol;
+  /**
+   * Lowercase ISO 3166-1 alpha-2 code (or "eu") of the jurisdiction a
+   * government or CERT source speaks for; "global" for every other source.
+   */
+  region: string;
+  /** How often the source is polled (D-11 default for its type, or demoted). */
+  pollTier: PollTier;
+  /** One line saying why the source holds its poll tier. */
+  pollTierReason: string;
+  /** False keeps the source in the registry but out of the ingest loop. */
+  enabled: boolean;
+  /**
+   * Editorial weight, internal only (D-02): 1 for advisory, cert and
+   * government sources, 2 for research and vendor, 3 for news.
+   */
+  priority: 1 | 2 | 3;
+  /** Ranking multiplier, internal only (D-02); defaults to the tier's weight. */
+  trustWeight: number;
+  /** What may be republished; see `LicencePolicy`. */
+  licencePolicy: LicencePolicy;
+  /** Whether items may be shown on the front page at all. */
+  redistribution: boolean;
+  /** `YYYY-MM-DD` of the latest live probe of the feed. */
+  verifiedAt: string;
+  /** `YYYY-MM-DD` the source was first added to the registry. */
+  addedAt: string;
   /**
    * Feed language. Only English sources are active (Phase 5 D-11); non-English
    * EU feeds stay out of config until SRC-05.
@@ -89,12 +146,18 @@ export type Article = {
   /** ISO 8601 published timestamp. */
   publishedAt: string;
   summary: string;
+  /**
+   * CVE IDs from the full feed text that are not subject CVEs: uppercase,
+   * de-duplicated, first-appearance order, at most MENTIONED_CVE_CAP. Never
+   * enriched, never a chip, never an importance input (ENR-09).
+   */
+  mentionedCves: string[];
 };
 
 /**
- * Discriminated result of a single source's fetch, shared by `fetchSource`
- * and `fanOut`'s injectable fetcher seam. Must never throw — every failure
- * path resolves to the error variant instead of an uncaught rejection (see
+ * Discriminated result of a single source's fetch, the shape `fetchSource`
+ * returns (`runIngest` consumes the richer `FetchOutcome` from `fetchFeed`).
+ * Must never throw — every failure path resolves to the error variant instead of an uncaught rejection (see
  * CONTEXT.md D-03). `getFrontPage` now returns `SectionedFrontPageResult`
  * (Phase 3, 03-01) — this type stays the per-source result shape only.
  */
@@ -121,10 +184,11 @@ export type Section =
 
 /**
  * An `Article` after classification. Derived, not a widening of `Article`
- * itself — `Article` stays exactly seven fields (the seventh, `sourceType`,
- * arrived in Phase 5) because `normalize`, `fetchSource` and `fanOut` all
- * construct it and `fanOut.test.ts` and `dedupe.test.ts` pin its key set to
- * exactly those seven fields.
+ * itself — `Article` stays exactly eight fields (the seventh, `sourceType`,
+ * arrived in Phase 5, the eighth, `mentionedCves`, in Phase 23) because
+ * `normalize`, `fetchSource` and `runIngest` all handle it and
+ * `runIngest.test.ts` and `dedupe.test.ts` pin its key set to exactly those
+ * eight fields.
  */
 /** How urgently a reader should see an article, strongest first. */
 export type Importance = "critical" | "high" | "normal";
@@ -137,9 +201,11 @@ export type ClassifiedArticle = Article & {
   /** Stable, opaque per-story key for client-side read/flag state (a hash of the URL). */
   id: string;
   /**
-   * CVE IDs found in this article's title and capped summary (UI-03, D-13):
-   * uppercase, de-duplicated, kept in first-appearance order with title IDs
-   * before summary IDs. Computed by `extractCves` in `composeFrontPage`.
+   * The SUBJECT CVEs: IDs found in this article's title and capped summary
+   * (UI-03, D-13), uppercase, de-duplicated, kept in first-appearance order
+   * with title IDs before summary IDs. Computed by `extractCves` in
+   * `composeFrontPage`. The only list chips, enrichment, importance and feeds
+   * read (ENR-09); `mentionedCves` is the secondary, unenriched list.
    */
   cves: string[];
 };
@@ -164,8 +230,38 @@ export type SectionedFrontPageResult =
       articles: ClassifiedArticle[];
       sections: SectionGroup[];
       generatedAt: string;
+      /**
+       * One entry per enabled registry source: derived health only (never raw
+       * upstream text), all `unknown` when no health store answered (SRC-14).
+       */
+      sources: SourceView[];
     }
   | { status: "error"; reason: string };
+
+/** What `composeFrontPage` returns: the ok edition before the sources view is attached. */
+export type ComposedFrontPage = Omit<Extract<SectionedFrontPageResult, { status: "ok" }>, "sources">;
+
+/** A source's derived health status (SRC-14). */
+export type SourceStatus = "healthy" | "quiet" | "backing-off" | "degraded" | "unknown";
+
+/** Coarse reason class of a failed fetch; never raw upstream text. */
+export type ErrorReason =
+  | "rate-limited"
+  | "not-found"
+  | "server-error"
+  | "timeout"
+  | "invalid-feed"
+  | "other";
+
+/** One source's public health view, as carried on the edition (SRC-14, SRC-15). */
+export type SourceView = {
+  id: string;
+  status: SourceStatus;
+  lastSuccessAt: string | null;
+  lastNewItemAt: string | null;
+  reason: ErrorReason | null;
+  nextTryAt: string | null;
+};
 
 /**
  * One CISA KEV catalog entry, slimmed to what the UI and later phases need

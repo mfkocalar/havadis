@@ -1,11 +1,68 @@
-import type { SourceConfig } from "../types.ts";
+import type { PollTier, SourceConfig, SourceType } from "../types.ts";
+import { TIER_WEIGHT } from "./ranking.ts";
+
+/**
+ * Default poll tier per source type (Phase 23 D-11): the sources that publish
+ * out-of-band alerts are polled fastest, vendor and research blogs slowest. A
+ * measured slow posting gap can demote an entry below this default, never
+ * above it; the entry then sets `pollTier` and `pollTierReason` itself.
+ */
+export const DEFAULT_POLL_TIER: Record<SourceType, PollTier> = {
+  cert: "P0",
+  advisory: "P0",
+  government: "P0",
+  news: "P1",
+  vendor: "P2",
+  research: "P2",
+};
+
+/** Editorial priority by source type (internal only, D-02): 1 is highest. */
+const PRIORITY_BY_TYPE: Record<SourceType, 1 | 2 | 3> = {
+  cert: 1,
+  advisory: 1,
+  government: 1,
+  research: 2,
+  vendor: 2,
+  news: 3,
+};
+
+type DefaultedKey =
+  | "enabled"
+  | "priority"
+  | "trustWeight"
+  | "licencePolicy"
+  | "redistribution"
+  | "pollTier"
+  | "pollTierReason";
+
+/** A registry entry as authored: the defaulted SRC-09 fields are optional. */
+export type SourceInput = Omit<SourceConfig, DefaultedKey> & Partial<Pick<SourceConfig, DefaultedKey>>;
+
+/**
+ * Builds a complete `SourceConfig`: fills enabled, licence policy,
+ * redistribution, trust weight, priority and poll tier from the entry's tier
+ * and source type, only where the entry does not set them. The return type is
+ * the full `SourceConfig`, so `tsc` rejects an entry missing a required field.
+ */
+export function defineSource(input: SourceInput): SourceConfig {
+  return {
+    enabled: true,
+    licencePolicy: "snippet-and-link",
+    redistribution: true,
+    trustWeight: TIER_WEIGHT[input.tier],
+    priority: PRIORITY_BY_TYPE[input.sourceType],
+    pollTier: DEFAULT_POLL_TIER[input.sourceType],
+    pollTierReason: `Default for ${input.sourceType} sources (D-11)`,
+    ...input,
+  };
+}
 
 /**
  * The complete list of 51 ingestion sources (PROJECT.md's table of 13,
  * 14 live-verified additions, and the two English EU CERT feeds from Phase 5;
  * the Phase 7.1 vendor advisories, threat-research labs, English national
- * CERTs and D-22 trusted additions sit at the end of the array, and the D-23
- * removals and the gaps are recorded after it).
+ * CERTs and D-22 trusted additions sit at the end of the array; the D-23
+ * removals and the coverage gaps are data in `sourceLog.ts`).
  * Phase 1 wired the first entry (Krebs on Security, per CONTEXT.md D-01);
  * Plan 02-01 added the second (CISA Alerts) to prove the multi-source
  * fan-out end to end; Plan 02-02 appended the remaining eleven, completing
@@ -30,12 +87,18 @@ import type { SourceConfig } from "../types.ts";
  * directly.
  */
 export const SOURCES: SourceConfig[] = [
-  {
+  defineSource({
     id: "krebs",
     name: "Krebs on Security",
     tier: "Security Research",
     sourceType: "news",
     lang: "en",
+    publisher: "Krebs on Security",
+    homepage: "https://krebsonsecurity.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-09-18",
+    verifiedAt: "2026-09-27",
     family: "krebs",
     url: "https://krebsonsecurity.com/feed/",
     // Krebs's bare /feed path serves genuinely valid RSS under
@@ -44,7 +107,7 @@ export const SOURCES: SourceConfig[] = [
     // see its comment). This entry never set the flag, so Krebs has been
     // silently dropped by the content-type gate since Phase 2; this fixes it.
     allowHtmlContentType: true,
-  },
+  }),
   // CISA's PROJECT.md URL returns 200 (no redirect) at 427,927 bytes, well
   // under the 2MB body cap — wired in as-is. CISA's <pubDate> uses a
   // 2-digit RFC822 year (e.g. "Fri, 18 Sep 26 12:00:00 +0000"); this was
@@ -52,12 +115,18 @@ export const SOURCES: SourceConfig[] = [
   // the installed rss-parser@3.13.0 for all 30 items, so the known unknown
   // flagged in 01-CONTEXT.md is closed with a no-op — no date-handling
   // code is added for this (RESEARCH.md Pitfall 3).
-  {
+  defineSource({
     id: "cisa",
     name: "CISA Alerts",
     tier: "Government",
     sourceType: "cert",
     lang: "en",
+    publisher: "Cybersecurity and Infrastructure Security Agency (CISA)",
+    homepage: "https://www.cisa.gov/",
+    protocol: "rss",
+    region: "us",
+    addedAt: "2026-09-22",
+    verifiedAt: "2026-10-24",
     family: "cisa",
     url: "https://www.cisa.gov/cybersecurity-advisories/all.xml",
     // Live probe 2026-10-24: 5,696,987 bytes (up to 7,597,640 seen in a
@@ -68,30 +137,42 @@ export const SOURCES: SourceConfig[] = [
     // Next cannot cache the body, so it is downloaded on every crawl
     // (~0.25s from a residential link).
     maxBodyBytes: 10 * 1024 * 1024,
-  },
+  }),
   // PROJECT.md's trailing-slash form (`.../feed/`) 301-redirects to this
   // no-trailing-slash URL. Configured post-redirect for the same reason the
   // Krebs comment above gives: Next's Data Cache only stores 200 responses,
   // so the pre-redirect URL would re-incur an uncached redirect hop on every
   // revalidation cycle forever (RESEARCH.md Pitfall 2).
-  {
+  defineSource({
     id: "recorded-future",
     name: "Recorded Future",
     tier: "Security Research",
     sourceType: "vendor",
     lang: "en",
+    publisher: "Recorded Future",
+    homepage: "https://www.recordedfuture.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-09-22",
+    verifiedAt: "2026-09-22",
     family: "recorded-future",
     url: "https://www.recordedfuture.com/feed",
-  },
-  {
+  }),
+  defineSource({
     id: "microsoft-security",
     name: "Microsoft Security Blog",
     tier: "Security Research",
     sourceType: "vendor",
     lang: "en",
+    publisher: "Microsoft",
+    homepage: "https://www.microsoft.com/en-us/security/blog/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-09-22",
+    verifiedAt: "2026-09-22",
     family: "microsoft",
     url: "https://www.microsoft.com/en-us/security/blog/feed/",
-  },
+  }),
   // PROJECT.md lists SANS ISC's daily-podcast archive feed
   // (`dailypodcast.xml`), which RESEARCH.md Pitfall 1 measured live at
   // 5,721,795 bytes — roughly 2.7x over fetchSource.ts's MAX_BODY_BYTES.
@@ -103,95 +184,256 @@ export const SOURCES: SourceConfig[] = [
   // tracks Vercel's documented Data Cache per-entry item limit, so raising
   // it would move the failure from a clean per-source error to an
   // uncacheable fetch.
-  {
+  defineSource({
     id: "sans-isc",
     name: "SANS ISC",
     tier: "Enterprise Security",
     sourceType: "research",
     lang: "en",
+    publisher: "SANS Internet Storm Center",
+    homepage: "https://isc.sans.edu/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-09-22",
+    verifiedAt: "2026-09-22",
     family: "sans",
     url: "https://isc.sans.edu/rssfeed_full.xml",
-  },
-  {
+  }),
+  defineSource({
     id: "dark-reading",
     name: "Dark Reading",
     tier: "Enterprise Security",
     sourceType: "news",
     lang: "en",
+    publisher: "Dark Reading",
+    homepage: "https://www.darkreading.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-09-22",
+    verifiedAt: "2026-09-22",
     family: "dark-reading",
     url: "https://www.darkreading.com/rss.xml",
-  },
+  }),
   // PROJECT.md's URL redirects twice (trailing slash dropped, then a
   // locale prefix added) before reaching 200. Configured at the final hop,
   // for the same pre-redirect-URL reason as Krebs and Recorded Future above.
-  {
+  defineSource({
     id: "crowdstrike",
     name: "CrowdStrike Blog",
     tier: "Enterprise Security",
     sourceType: "vendor",
     lang: "en",
+    publisher: "CrowdStrike",
+    homepage: "https://www.crowdstrike.com/en-us/blog/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-09-22",
+    verifiedAt: "2026-09-22",
     family: "crowdstrike",
     url: "https://www.crowdstrike.com/en-us/blog/feed",
-  },
-  {
+  }),
+  defineSource({
     id: "bleeping-computer",
     name: "Bleeping Computer",
     tier: "Threat Intelligence",
     sourceType: "news",
     lang: "en",
+    publisher: "Bleeping Computer",
+    homepage: "https://www.bleepingcomputer.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-09-22",
+    verifiedAt: "2026-09-22",
     family: "bleeping-computer",
     url: "https://www.bleepingcomputer.com/feed/",
-  },
-  {
+  }),
+  defineSource({
     id: "hacker-news",
     name: "The Hacker News",
     tier: "Threat Intelligence",
     sourceType: "news",
     lang: "en",
+    publisher: "The Hacker News",
+    homepage: "https://thehackernews.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-09-22",
+    verifiedAt: "2026-09-22",
     family: "hacker-news",
     url: "https://feeds.feedburner.com/TheHackersNews",
-  },
-  {
+  }),
+  defineSource({
     id: "help-net-security",
     name: "Help Net Security",
     tier: "Threat Intelligence",
     sourceType: "news",
     lang: "en",
+    publisher: "Help Net Security",
+    homepage: "https://www.helpnetsecurity.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-09-22",
+    verifiedAt: "2026-09-22",
     family: "help-net-security",
     url: "https://www.helpnetsecurity.com/feed/",
-  },
-  {
+  }),
+  defineSource({
     id: "techcrunch-security",
     name: "TechCrunch Security",
     tier: "Tech & General",
     sourceType: "news",
     lang: "en",
+    publisher: "TechCrunch",
+    homepage: "https://techcrunch.com/category/security/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-09-22",
+    verifiedAt: "2026-09-22",
     family: "techcrunch",
     url: "https://techcrunch.com/category/security/feed/",
-  },
-  {
+  }),
+  defineSource({
     id: "cso-online",
     name: "CSO Online",
     tier: "Executive News",
     sourceType: "news",
     lang: "en",
+    publisher: "CSO Online",
+    homepage: "https://www.csoonline.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-09-22",
+    verifiedAt: "2026-09-22",
     family: "cso-online",
     url: "https://www.csoonline.com/feed/",
-  },
+  }),
   // Sources 14-27 were added 2026-10-02 after a live probe of a candidate
   // list (HavadisBot UA, 8s budget, 2MB cap): each returned 200 with valid
   // XML and published within the prior 24h. URLs are configured at the
   // final redirect hop (Pitfall 2 above); Schneier's legacy `atom.xml`
   // redirects to `/feed/atom/`, and Graham Cluley, Hackread and
   // databreaches.net drop their `www.` prefix.
-  { id: "hackread", name: "Hackread", tier: "Threat Intelligence", sourceType: "news", lang: "en", family: "hackread", url: "https://hackread.com/feed/" },
-  { id: "databreaches", name: "DataBreaches.net", tier: "Threat Intelligence", sourceType: "news", lang: "en", family: "databreaches", url: "https://databreaches.net/feed/" },
-  { id: "cis-advisories", name: "CIS Advisories", tier: "Government", sourceType: "cert", lang: "en", family: "cis", url: "https://www.cisecurity.org/feed/advisories" },
-  { id: "cert-cc", name: "CERT/CC Vulnerability Notes", tier: "Government", sourceType: "cert", lang: "en", family: "cert-cc", url: "https://www.kb.cert.org/vulfeed/" },
-  { id: "graham-cluley", name: "Graham Cluley", tier: "Security Research", sourceType: "research", lang: "en", family: "graham-cluley", url: "https://grahamcluley.com/feed/" },
-  { id: "schneier", name: "Schneier on Security", tier: "Security Research", sourceType: "research", lang: "en", family: "schneier", url: "https://www.schneier.com/feed/atom/" },
-  { id: "reversinglabs", name: "ReversingLabs", tier: "Security Research", sourceType: "vendor", lang: "en", family: "reversinglabs", url: "https://www.reversinglabs.com/blog/rss.xml" },
-  { id: "computer-weekly", name: "Computer Weekly Security", tier: "Executive News", sourceType: "news", lang: "en", family: "computer-weekly", url: "https://www.computerweekly.com/rss/IT-security.xml" },
+  // hackread was flagged borderline in Phase 7.1 D-23 and is kept for now.
+  defineSource({
+    id: "hackread",
+    name: "Hackread",
+    tier: "Threat Intelligence",
+    sourceType: "news",
+    lang: "en",
+    family: "hackread",
+    url: "https://hackread.com/feed/",
+    publisher: "Hackread",
+    homepage: "https://hackread.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-10-02",
+    verifiedAt: "2026-10-02",
+  }),
+  defineSource({
+    id: "databreaches",
+    name: "DataBreaches.net",
+    tier: "Threat Intelligence",
+    sourceType: "news",
+    lang: "en",
+    family: "databreaches",
+    url: "https://databreaches.net/feed/",
+    publisher: "DataBreaches.net",
+    homepage: "https://databreaches.net/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-10-02",
+    verifiedAt: "2026-10-02",
+  }),
+  defineSource({
+    id: "cis-advisories",
+    name: "CIS Advisories",
+    tier: "Government",
+    sourceType: "cert",
+    lang: "en",
+    family: "cis",
+    url: "https://www.cisecurity.org/feed/advisories",
+    publisher: "Center for Internet Security (CIS)",
+    homepage: "https://www.cisecurity.org/",
+    protocol: "rss",
+    region: "us",
+    addedAt: "2026-10-02",
+    verifiedAt: "2026-10-02",
+  }),
+  defineSource({
+    id: "cert-cc",
+    name: "CERT/CC Vulnerability Notes",
+    tier: "Government",
+    sourceType: "cert",
+    lang: "en",
+    family: "cert-cc",
+    url: "https://www.kb.cert.org/vulfeed/",
+    publisher: "CERT Coordination Center (CERT/CC)",
+    homepage: "https://kb.cert.org/vuls/",
+    protocol: "atom",
+    region: "us",
+    addedAt: "2026-10-02",
+    verifiedAt: "2026-10-02",
+  }),
+  defineSource({
+    id: "graham-cluley",
+    name: "Graham Cluley",
+    tier: "Security Research",
+    sourceType: "research",
+    lang: "en",
+    family: "graham-cluley",
+    url: "https://grahamcluley.com/feed/",
+    publisher: "Graham Cluley",
+    homepage: "https://grahamcluley.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-10-02",
+    verifiedAt: "2026-10-02",
+  }),
+  defineSource({
+    id: "schneier",
+    name: "Schneier on Security",
+    tier: "Security Research",
+    sourceType: "research",
+    lang: "en",
+    family: "schneier",
+    url: "https://www.schneier.com/feed/atom/",
+    publisher: "Bruce Schneier",
+    homepage: "https://www.schneier.com/",
+    protocol: "atom",
+    region: "global",
+    addedAt: "2026-10-02",
+    verifiedAt: "2026-10-02",
+  }),
+  defineSource({
+    id: "reversinglabs",
+    name: "ReversingLabs",
+    tier: "Security Research",
+    sourceType: "vendor",
+    lang: "en",
+    family: "reversinglabs",
+    url: "https://www.reversinglabs.com/blog/rss.xml",
+    publisher: "ReversingLabs",
+    homepage: "https://www.reversinglabs.com/blog",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-10-02",
+    verifiedAt: "2026-10-02",
+  }),
+  defineSource({
+    id: "computer-weekly",
+    name: "Computer Weekly Security",
+    tier: "Executive News",
+    sourceType: "news",
+    lang: "en",
+    family: "computer-weekly",
+    url: "https://www.computerweekly.com/rss/IT-security.xml",
+    publisher: "Computer Weekly",
+    homepage: "https://www.computerweekly.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-10-02",
+    verifiedAt: "2026-10-02",
+  }),
   // CERT-EU Security Advisories, probed 2026-10-04 from a laptop: 200,
   // text/xml; charset=utf-8, 9,372 bytes, 10 items. The <pubDate> values use
   // CEST/CET zone abbreviations, so rss-parser yields no isoDate for any item
@@ -204,15 +446,21 @@ export const SOURCES: SourceConfig[] = [
   // text/xml; charset=utf-8, 9,372 bytes, rawItems 10, datedItems 10,
   // newestAgeHours 165.8, inWindow 0. Front-page presence depends on an advisory
   // newer than 72h.
-  {
+  defineSource({
     id: "cert-eu",
     name: "CERT-EU Security Advisories",
     tier: "Government",
     sourceType: "cert",
     lang: "en",
+    publisher: "CERT-EU",
+    homepage: "https://cert.europa.eu/publications/security-advisories/",
+    protocol: "rss",
+    region: "eu",
+    addedAt: "2026-10-04",
+    verifiedAt: "2026-10-04",
     family: "cert-eu",
     url: "https://www.cert.europa.eu/publications/security-advisories-rss",
-  },
+  }),
   // NCSC-UK, probed 2026-10-04 from a laptop: 200, application/rss+xml;
   // charset=utf-8, 11,631 bytes, 20 items, all with isoDate, fixed 12:00 UTC
   // timestamps, roughly one item a week. Local-egress probe through fetchSource
@@ -221,15 +469,21 @@ export const SOURCES: SourceConfig[] = [
   // httpStatus 200, application/rss+xml; charset=utf-8, 11,631 bytes, rawItems
   // 20, datedItems 20, newestAgeHours 147.5, inWindow 0. Front-page presence
   // depends on an advisory newer than 72h.
-  {
+  defineSource({
     id: "ncsc-uk",
     name: "NCSC-UK",
     tier: "Government",
     sourceType: "cert",
     lang: "en",
+    publisher: "National Cyber Security Centre (NCSC-UK)",
+    homepage: "https://www.ncsc.gov.uk/",
+    protocol: "rss",
+    region: "gb",
+    addedAt: "2026-10-04",
+    verifiedAt: "2026-10-04",
     family: "ncsc-uk",
     url: "https://www.ncsc.gov.uk/api/1/services/v1/all-rss-feed.xml",
-  },
+  }),
   // Palo Alto Security Advisories (Phase 7.1 SRC-06), probed 2026-10-31 from a
   // laptop: 200, application/xml, 8,373 bytes, 25 items, newestAgeHours 18.9,
   // inWindow 2. maxItems 5 (D-13): the feed posts in batches, 8 advisories on
@@ -237,16 +491,22 @@ export const SOURCES: SourceConfig[] = [
   // the busiest 72 hours; the cap keeps the newest 5.
   // Laptop probe through the probe harness 2026-11-02: httpStatus 200, application/xml; charset=utf-8, 8,381 bytes, rawItems 25, datedItems 25, normalizedItems 25, newestAgeHours 55.9, inWindow 1, maxPerWindow 14.
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, application/xml; charset=utf-8, 8,381 bytes, rawItems 25, datedItems 25, normalizedItems 25, newestAgeHours 56.8, inWindow 1, maxPerWindow 14.
-  {
+  defineSource({
     id: "paloalto-psirt",
     name: "Palo Alto Security Advisories",
     tier: "Enterprise Security",
     sourceType: "advisory",
     lang: "en",
+    publisher: "Palo Alto Networks",
+    homepage: "https://security.paloaltonetworks.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-11-02",
+    verifiedAt: "2026-11-02",
     family: "palo-alto",
     url: "https://security.paloaltonetworks.com/rss.xml",
     maxItems: 5,
-  },
+  }),
   // Cisco Security Advisories (Phase 7.1 SRC-06), probed 2026-10-31 from a
   // laptop: 200, application/xml, 148,629 bytes, 50 items, newestAgeHours 25.3,
   // inWindow 4. maxItems 5 (D-13): 12 advisories on 2026-10-07, 14 in the
@@ -254,16 +514,22 @@ export const SOURCES: SourceConfig[] = [
   // joins it in Plan 07.1-03.
   // Laptop probe through the probe harness 2026-11-02: httpStatus 200, application/xml;charset=utf-8, 148,629 bytes, rawItems 50, datedItems 50, normalizedItems 50, newestAgeHours 62.3, inWindow 3, maxPerWindow 14.
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, application/xml;charset=utf-8, 148,629 bytes, rawItems 50, datedItems 50, normalizedItems 50, newestAgeHours 62.2, inWindow 3, maxPerWindow 14.
-  {
+  defineSource({
     id: "cisco-psirt",
     name: "Cisco Security Advisories",
     tier: "Enterprise Security",
     sourceType: "advisory",
     lang: "en",
+    publisher: "Cisco",
+    homepage: "https://sec.cloudapps.cisco.com/security/center/publicationListing.x",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-11-02",
+    verifiedAt: "2026-11-02",
     family: "cisco",
     url: "https://sec.cloudapps.cisco.com/security/center/psirtrss20/CiscoSecurityAdvisory.xml",
     maxItems: 5,
-  },
+  }),
   // Fortinet PSIRT (Phase 7.1 SRC-06). The www.fortiguard.com/rss/ir.xml form
   // redirects across hosts to Fortinet's own filestore.fortinet.com, so the final
   // hop is configured (D-09, D-18). Probed 2026-10-31 from a laptop: 200,
@@ -272,16 +538,24 @@ export const SOURCES: SourceConfig[] = [
   // timestamp, 11 in the busiest 72 hours.
   // Laptop probe through the probe harness 2026-11-02: httpStatus 200, text/xml, 47,487 bytes, rawItems 50, datedItems 50, normalizedItems 50, newestAgeHours 172.2, inWindow 0, maxPerWindow 11.
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, text/xml, 47,487 bytes, rawItems 50, datedItems 50, normalizedItems 50, newestAgeHours 173, inWindow 0, maxPerWindow 11.
-  {
+  defineSource({
     id: "fortinet-psirt",
     name: "Fortinet Security Advisories",
     tier: "Enterprise Security",
     sourceType: "advisory",
     lang: "en",
+    publisher: "Fortinet",
+    homepage: "https://fortiguard.fortinet.com/psirt",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-11-02",
+    verifiedAt: "2026-11-02",
+    pollTier: "P1",
+    pollTierReason: "Demoted from P0: median gap about 7.5 days (probe 2026-11-30)",
     family: "fortinet",
     url: "https://filestore.fortinet.com/fortiguard/rss/ir.xml",
     maxItems: 5,
-  },
+  }),
   // Ivanti security advisories (Phase 7.1 SRC-06), probed 2026-10-31 from a
   // laptop: 200, text/xml, 65,596 bytes, 19 items, newestAgeHours 439.6,
   // inWindow 0. The feed is Ivanti's security-advisory blog topic; each item is
@@ -289,15 +563,23 @@ export const SOURCES: SourceConfig[] = [
   // advisory by user confirmation (A-UI-2). No cap: one item per month.
   // Laptop probe through the probe harness 2026-11-02: httpStatus 200, text/xml; charset=utf-8, 65,596 bytes, rawItems 19, datedItems 19, normalizedItems 19, newestAgeHours 476.7, inWindow 0, maxPerWindow 1.
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, text/xml; charset=utf-8, 65,596 bytes, rawItems 19, datedItems 19, normalizedItems 19, newestAgeHours 477.5, inWindow 0, maxPerWindow 1.
-  {
+  defineSource({
     id: "ivanti-security",
     name: "Ivanti Security Advisories",
     tier: "Enterprise Security",
     sourceType: "advisory",
     lang: "en",
+    publisher: "Ivanti",
+    homepage: "https://www.ivanti.com/blog/topics/security-advisory",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-11-02",
+    verifiedAt: "2026-11-02",
+    pollTier: "P2",
+    pollTierReason: "Demoted from P0: median gap about 28 days (probe 2026-11-30)",
     family: "ivanti",
     url: "https://www.ivanti.com/blog/topics/security-advisory/rss",
-  },
+  }),
   // Chrome Releases (Phase 7.1 SRC-06). This Blogger label-intersection feed
   // returns only "Stable Channel Update for Desktop" posts (D-14 first
   // preference: no title pattern needed). The default posts feed redirects to
@@ -308,15 +590,21 @@ export const SOURCES: SourceConfig[] = [
   // D-14 (D-26 deviation): body-based test, 19 of 20 sampled posts list security fixes (2026-11-02); titles carry no security keyword, so the card's section comes from the summary (a Phase 9 note, recorded in 07.1-PROBES.md)
   // Laptop probe through the probe harness 2026-11-02: httpStatus 200, application/atom+xml; charset=UTF-8, 657,648 bytes, rawItems 5, datedItems 5, normalizedItems 5, newestAgeHours 85.8, inWindow 0, maxPerWindow 2.
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, application/atom+xml; charset=UTF-8, 657,648 bytes, rawItems 5, datedItems 5, normalizedItems 5, newestAgeHours 86.6, inWindow 0, maxPerWindow 2.
-  {
+  defineSource({
     id: "chrome-releases",
     name: "Chrome Releases",
     tier: "Enterprise Security",
     sourceType: "advisory",
     lang: "en",
+    publisher: "Google",
+    homepage: "https://chromereleases.googleblog.com/",
+    protocol: "atom",
+    region: "global",
+    addedAt: "2026-11-02",
+    verifiedAt: "2026-11-02",
     family: "google",
     url: "https://chromereleases.googleblog.com/feeds/posts/default/-/Stable%20updates/Desktop%20Update?max-results=5",
-  },
+  }),
   // CCCS Alerts and Advisories (Phase 7.1 SRC-07). The rss/v1 URL redirects on
   // the same host to this Atom URL, so the final hop is configured. Probed
   // 2026-10-31 from a laptop: 200, application/xml, 153,469 bytes, 50 items,
@@ -324,375 +612,517 @@ export const SOURCES: SourceConfig[] = [
   // per vendor, 14 on 2026-10-28 and 27 in the busiest 72 hours.
   // Laptop probe through the probe harness 2026-11-02: httpStatus 200, application/xml, 153,469 bytes, rawItems 50, datedItems 50, normalizedItems 50, newestAgeHours 61.6, inWindow 5, maxPerWindow 27.
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, application/xml, 153,469 bytes, rawItems 50, datedItems 50, normalizedItems 50, newestAgeHours 62.5, inWindow 5, maxPerWindow 27.
-  {
+  defineSource({
     id: "cccs",
     name: "CCCS Alerts and Advisories",
     tier: "Government",
     sourceType: "cert",
     lang: "en",
+    publisher: "Canadian Centre for Cyber Security (CCCS)",
+    homepage: "https://www.cyber.gc.ca/",
+    protocol: "atom",
+    region: "ca",
+    addedAt: "2026-11-02",
+    verifiedAt: "2026-11-02",
     family: "cccs",
     url: "https://www.cyber.gc.ca/api/cccs/atom/v1/get?feed=alerts_advisories&lang=en",
     maxItems: 5,
-  },
+  }),
   // JPCERT/CC English (Phase 7.1 SRC-07), probed 2026-10-31 from a laptop: 200,
   // application/rdf+xml, 3,205 bytes, 6 items, newestAgeHours 427.8, inWindow 0.
   // RSS 1.0 (RDF), which the content-type gate accepts because the type
   // contains xml. No cap: a handful of items a month.
   // Laptop probe through the probe harness 2026-11-02: httpStatus 200, application/rdf+xml, 3,205 bytes, rawItems 6, datedItems 6, normalizedItems 6, newestAgeHours 464.8, inWindow 0, maxPerWindow 2.
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, application/rdf+xml, 3,205 bytes, rawItems 6, datedItems 6, normalizedItems 6, newestAgeHours 465.6, inWindow 0, maxPerWindow 2.
-  {
+  defineSource({
     id: "jpcert-en",
     name: "JPCERT/CC",
     tier: "Government",
     sourceType: "cert",
     lang: "en",
+    publisher: "JPCERT/CC",
+    homepage: "https://www.jpcert.or.jp/english/",
+    protocol: "rdf",
+    region: "jp",
+    addedAt: "2026-11-02",
+    verifiedAt: "2026-11-02",
+    pollTier: "P2",
+    pollTierReason: "Demoted from P0: median gap about 28 days (probe 2026-11-30)",
     family: "jpcert",
     url: "https://www.jpcert.or.jp/english/rss/jpcert-en.rdf",
-  },
+  }),
   // Unit 42 (Phase 7.1 SRC-07), Palo Alto Networks' threat-research lab, so
   // vendor type (D-06) and family palo-alto, shared with paloalto-psirt (D-04).
   // Probed 2026-10-31 from a laptop: 200, 24,210 bytes, 15 items,
   // newestAgeHours 52.2, inWindow 1.
   // Laptop probe through the probe harness 2026-11-02: httpStatus 200, application/rss+xml; charset=UTF-8, 24,210 bytes, rawItems 15, datedItems 15, normalizedItems 15, newestAgeHours 89.3, inWindow 0, maxPerWindow 4.
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, application/rss+xml; charset=UTF-8, 24,210 bytes, rawItems 15, datedItems 15, normalizedItems 15, newestAgeHours 90, inWindow 0, maxPerWindow 4.
-  {
+  defineSource({
     id: "unit42",
     name: "Unit 42",
     tier: "Threat Intelligence",
     sourceType: "vendor",
     lang: "en",
+    publisher: "Palo Alto Networks",
+    homepage: "https://unit42.paloaltonetworks.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-11-02",
+    verifiedAt: "2026-11-02",
     family: "palo-alto",
     url: "https://unit42.paloaltonetworks.com/feed/",
-  },
+  }),
   // Cisco Talos (Phase 7.1 SRC-07), Cisco's threat-research lab, so vendor type (D-06) and family cisco, shared with cisco-psirt (D-04).
   // Probed 2026-10-31 from a laptop: 200, 1,025,702 bytes, 15 items, newestAgeHours 10.2, inWindow 4.
   // About 1.0 MB for 15 items of inline content, about 51% headroom under the 2 MB cap; watch its growth (T-07.1-11).
   // Laptop probe through the probe harness 2026-11-02: httpStatus 200, application/rss+xml; charset=utf-8, 1,025,702 bytes, rawItems 15, datedItems 15, normalizedItems 15, newestAgeHours 47.3, inWindow 1, maxPerWindow 5.
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, application/rss+xml; charset=utf-8, 1,025,702 bytes, rawItems 15, datedItems 15, normalizedItems 15, newestAgeHours 48, inWindow 1, maxPerWindow 5.
-  {
+  defineSource({
     id: "talos",
     name: "Cisco Talos",
     tier: "Threat Intelligence",
     sourceType: "vendor",
     lang: "en",
+    publisher: "Cisco Talos",
+    homepage: "https://blog.talosintelligence.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-11-02",
+    verifiedAt: "2026-11-02",
     family: "cisco",
     url: "https://blog.talosintelligence.com/rss/",
-  },
+  }),
   // Google Threat Intelligence (Phase 7.1 SRC-07), the successor of Mandiant's blog, so family google (D-06). Mandiant's old RSS URL redirects across hosts to an HTML page, so it is
   // not used (D-09). Probed 2026-10-31 from a laptop: 200, application/xml, 1,451,457 bytes, 20 items, newestAgeHours 392, inWindow 0.
   // 1.45 MB, so about 31% headroom under the 2 MB cap; watch its growth (T-07.1-11).
   // Laptop probe through the probe harness 2026-11-02: httpStatus 200, application/xml; charset=utf-8, 1,495,864 bytes, rawItems 20, datedItems 20, normalizedItems 20, newestAgeHours 69.3, inWindow 1, maxPerWindow 2.
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, application/xml; charset=utf-8, 1,495,864 bytes, rawItems 20, datedItems 20, normalizedItems 20, newestAgeHours 70, inWindow 1, maxPerWindow 2.
-  {
+  defineSource({
     id: "google-threat-intel",
     name: "Google Threat Intelligence",
     tier: "Threat Intelligence",
     sourceType: "vendor",
     lang: "en",
+    publisher: "Google Cloud",
+    homepage: "https://cloud.google.com/blog/topics/threat-intelligence/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-11-02",
+    verifiedAt: "2026-11-02",
     family: "google",
     url: "https://cloudblog.withgoogle.com/topics/threat-intelligence/rss/",
-  },
+  }),
   // ESET WeLiveSecurity (Phase 7.1 SRC-07). The feed is the whole blog, including its monthly digest. Probed 2026-10-31 from a laptop: 200, 70,087 bytes,
   // 100 items, newestAgeHours 31.1, inWindow 2.
   // Laptop probe through the probe harness 2026-11-02 (after the title include): httpStatus 200, text/xml; charset=UTF-8, 70,087 bytes, rawItems 100, datedItems 100, normalizedItems 100, newestAgeHours 99.5, inWindow 0, maxPerWindow 3 (counts only titles the pattern keeps).
   // D-14: mixed feed, on-topic 6 of 20 titles (2026-11-02); no category feed on welivesecurity.com (category and rss-configurator paths 404 or return the unfiltered feed); title include, in-sample precision 0.64, recall 0.64 (40 titles, 2026-11-02)
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, text/xml; charset=UTF-8, 70,087 bytes, rawItems 100, datedItems 100, normalizedItems 100, newestAgeHours 100, inWindow 0, maxPerWindow 3.
-  {
+  defineSource({
     id: "eset-research",
     name: "ESET WeLiveSecurity",
     tier: "Threat Intelligence",
     sourceType: "vendor",
     lang: "en",
+    publisher: "ESET",
+    homepage: "https://www.welivesecurity.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-11-02",
+    verifiedAt: "2026-11-02",
     family: "eset",
     url: "https://www.welivesecurity.com/en/rss/feed/",
     titleInclude:
       /^.*?\b(?:attack(?:s|er|ers)?|campaigns?|malware|exploit(?:s|ed|ing)?|compromis(?:e|es|ed)|phishing|ransomware|webshells?|backdoors?|botnets?|threat actors?|vulnerabilit(?:y|ies)|zero-days?|breach(?:es)?|CVE-\d{4}-\d+|infostealers?|trojan(?:s|ised|ized)?|intrusions?|APT\d*|flaws?|hack(?:s|ed)?)\b/i,
-  },
+  }),
   // Securelist (Phase 7.1 SRC-07), Kaspersky's research blog. Probed 2026-10-31 from a laptop: 200, 468,499 bytes, 10 items, newestAgeHours 36.2, inWindow 2.
   // Laptop probe through the probe harness 2026-11-02: httpStatus 200, application/rss+xml; charset=UTF-8, 534,161 bytes, rawItems 10, datedItems 10, normalizedItems 10, newestAgeHours 3.3, inWindow 1, maxPerWindow 4.
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, application/rss+xml; charset=UTF-8, 534,108 bytes, rawItems 10, datedItems 10, normalizedItems 10, newestAgeHours 4, inWindow 1, maxPerWindow 4.
-  {
+  defineSource({
     id: "securelist",
     name: "Securelist",
     tier: "Threat Intelligence",
     sourceType: "vendor",
     lang: "en",
+    publisher: "Kaspersky",
+    homepage: "https://securelist.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-11-02",
+    verifiedAt: "2026-11-02",
     family: "kaspersky",
     url: "https://securelist.com/feed/",
-  },
+  }),
   // SentinelLabs (Phase 7.1 SRC-07), SentinelOne's research lab. Probed 2026-10-31 from a laptop: 200, 192,261 bytes, 10 items, newestAgeHours 81.2, inWindow 0.
   // Laptop probe through the probe harness 2026-11-02: httpStatus 200, application/rss+xml; charset=utf-8, 192,261 bytes, rawItems 10, datedItems 10, normalizedItems 10, newestAgeHours 118.3, inWindow 0, maxPerWindow 2.
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, application/rss+xml; charset=utf-8, 192,261 bytes, rawItems 10, datedItems 10, normalizedItems 10, newestAgeHours 119, inWindow 0, maxPerWindow 2.
-  {
+  defineSource({
     id: "sentinellabs",
     name: "SentinelLabs",
     tier: "Threat Intelligence",
     sourceType: "vendor",
     lang: "en",
+    publisher: "SentinelOne",
+    homepage: "https://www.sentinelone.com/labs/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-11-02",
+    verifiedAt: "2026-11-02",
+    pollTier: "P3",
+    pollTierReason: "Demoted from P2: median gap about 8 days (probe 2026-11-30)",
     family: "sentinelone",
     url: "https://www.sentinelone.com/labs/feed/",
-  },
+  }),
   // Check Point Research (Phase 7.1 SRC-07). Also publishes AI-policy posts and a weekly report (D-14 line below). Probed 2026-10-31 from a laptop: 200,
   // 330,334 bytes, 15 items, newestAgeHours 56.0, inWindow 1.
   // Laptop probe through the probe harness 2026-11-02: httpStatus 200, application/rss+xml; charset=UTF-8, 330,334 bytes, rawItems 15, datedItems 15, normalizedItems 15, newestAgeHours 93.2, inWindow 0, maxPerWindow 3.
   // D-14: not a mixed feed, on-topic 14 of 15 titles (2026-11-02)
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, application/rss+xml; charset=UTF-8, 330,334 bytes, rawItems 15, datedItems 15, normalizedItems 15, newestAgeHours 93.9, inWindow 0, maxPerWindow 3.
-  {
+  defineSource({
     id: "check-point-research",
     name: "Check Point Research",
     tier: "Threat Intelligence",
     sourceType: "vendor",
     lang: "en",
+    publisher: "Check Point Software Technologies",
+    homepage: "https://research.checkpoint.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-11-02",
+    verifiedAt: "2026-11-02",
     family: "check-point",
     url: "https://research.checkpoint.com/feed/",
-  },
+  }),
   // Proofpoint Threat Insight (Phase 7.1 SRC-07). The Threat Insight feed, not /us/rss.xml, which carries press releases. Probed 2026-10-31 from a laptop:
   // 200, 188,634 bytes, 10 items, newestAgeHours 409.8, inWindow 0.
   // Laptop probe through the probe harness 2026-11-02: httpStatus 200, application/rss+xml; charset=utf-8, 188,634 bytes, rawItems 10, datedItems 10, normalizedItems 10, newestAgeHours 446.9, inWindow 0, maxPerWindow 2.
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, application/rss+xml; charset=utf-8, 188,634 bytes, rawItems 10, datedItems 10, normalizedItems 10, newestAgeHours 447.6, inWindow 0, maxPerWindow 2.
-  {
+  defineSource({
     id: "proofpoint-threat-insight",
     name: "Proofpoint Threat Insight",
     tier: "Threat Intelligence",
     sourceType: "vendor",
     lang: "en",
+    publisher: "Proofpoint",
+    homepage: "https://www.proofpoint.com/us/blog",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-11-02",
+    verifiedAt: "2026-11-02",
+    pollTier: "P3",
+    pollTierReason: "Demoted from P2: median gap about 13 days (probe 2026-11-30)",
     family: "proofpoint",
     url: "https://www.proofpoint.com/us/threat-insight-blog.xml",
-  },
+  }),
   // The DFIR Report (Phase 7.1 SRC-07), an independent publisher with nothing to sell, so research type (D-06). About one report every 6 to 8 weeks; with the
   // research type's 24-hour window it rarely shows, which D-06 accepts (Pitfall 5). Probed 2026-10-31 from a laptop: 200, 13,933 bytes, 10 items,
   // newestAgeHours 1639.7, inWindow 0.
   // Laptop probe through the probe harness 2026-11-02: httpStatus 200, application/rss+xml; charset=UTF-8, 13,933 bytes, rawItems 10, datedItems 10, normalizedItems 10, newestAgeHours 1676.8, inWindow 0, maxPerWindow 1.
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, application/rss+xml; charset=UTF-8, 13,933 bytes, rawItems 10, datedItems 10, normalizedItems 10, newestAgeHours 1677.6, inWindow 0, maxPerWindow 1.
-  {
+  defineSource({
     id: "dfir-report",
     name: "The DFIR Report",
     tier: "Security Research",
     sourceType: "research",
     lang: "en",
+    publisher: "The DFIR Report",
+    homepage: "https://thedfirreport.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-11-02",
+    verifiedAt: "2026-11-02",
+    pollTier: "P3",
+    pollTierReason: "Demoted from P2: median gap about 49 days (probe 2026-11-30)",
     family: "dfir-report",
     url: "https://thedfirreport.com/feed/",
-  },
+  }),
   // Citizen Lab (Phase 7.1 SRC-07), an independent research group, so research type (D-06). Probed 2026-10-31 from a laptop: 200, 26,203 bytes, 10 items,
   // newestAgeHours 79.7, inWindow 0.
   // Laptop probe through the probe harness 2026-11-02: httpStatus 200, application/rss+xml; charset=UTF-8, 26,203 bytes, rawItems 10, datedItems 10, normalizedItems 10, newestAgeHours 116.9, inWindow 0, maxPerWindow 2.
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, application/rss+xml; charset=UTF-8, 26,203 bytes, rawItems 10, datedItems 10, normalizedItems 10, newestAgeHours 117.6, inWindow 0, maxPerWindow 2.
-  {
+  defineSource({
     id: "citizen-lab",
     name: "Citizen Lab",
     tier: "Security Research",
     sourceType: "research",
     lang: "en",
+    publisher: "The Citizen Lab",
+    homepage: "https://citizenlab.ca/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-11-02",
+    verifiedAt: "2026-11-02",
     family: "citizen-lab",
     url: "https://citizenlab.ca/feed/",
-  },
+  }),
   // Huntress Blog (Phase 7.1 SRC-07), Huntress's threat-research and product blog, so vendor type (D-06).
   // D-14: no security-only feed; title include evaluated 2026-11-02 on 40 titles, in-sample precision 0.74, recall 0.88.
   // Items carry no category element, so no label feed exists; the pattern keeps research posts and drops product, compliance and trend posts.
   // Probed 2026-11-02 from a laptop: 200, application/xml, 639,464 bytes (about 70% headroom under the 2 MB cap), 746 items of which 745 are dated (some epoch-1970).
   // Laptop probe through the probe harness 2026-11-02: httpStatus 200, application/xml, 639,464 bytes, rawItems 746, datedItems 746, normalizedItems 746, newestAgeHours 115.5, inWindow 0, maxPerWindow 5 (counts only titles the pattern keeps).
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, application/xml, 639,464 bytes, rawItems 746, datedItems 746, normalizedItems 746, newestAgeHours 116, inWindow 0, maxPerWindow 5.
-  {
+  defineSource({
     id: "huntress",
     name: "Huntress Blog",
     tier: "Threat Intelligence",
     sourceType: "vendor",
     lang: "en",
+    publisher: "Huntress",
+    homepage: "https://www.huntress.com/blog",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-11-02",
+    verifiedAt: "2026-11-02",
     family: "huntress",
     url: "https://www.huntress.com/blog/rss.xml",
     titleInclude:
       /^.*?\b(?:attack(?:s|er|ers)?|campaigns?|malware|exploit(?:s|ed|ing)?|compromis(?:e|es|ed)|phishing|ransomware|webshells?|backdoors?|botnets?|threat actors?|vulnerabilit(?:y|ies)|zero-days?|breach(?:es)?|CVE-\d{4}-\d+)\b/i,
-  },
+  }),
   // Sekoia Blog (Phase 7.1 SRC-08, D-22), the blog of the Sekoia SOC platform vendor, so vendor type (D-06). A mixed feed: the blog mixes research with product posts.
   // D-14: no security-only feed; title include evaluated 2026-11-02 on 40 titles, in-sample precision 0.87, recall 0.81. Items carry no category element; the /category pages on sekoia.com have no feed and ?category= returns the unfiltered feed.
   // CONTEXT laptop rate: about 5 posts in 30 days. Plan 07.1-03 eligibility: final URL https://www.sekoia.com/blog/rss.xml, 200, 100 items, own domain (D-09), xml content type.
   // Sekoia publishes in batches (72 of the 100 feed items carry the date 2026-06-11), so maxItems 5 caps a batch day (D-13).
   // Laptop probe through the probe harness 2026-11-02: httpStatus 200, application/rss+xml; charset=utf-8, 83,001 bytes, rawItems 100, datedItems 100, normalizedItems 100, newestAgeHours 145.3, inWindow 0, maxPerWindow 27 (counts only titles the pattern keeps).
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, application/rss+xml; charset=utf-8, 83,001 bytes, rawItems 100, datedItems 100, normalizedItems 100, newestAgeHours 145.8, inWindow 0, maxPerWindow 27.
-  {
+  defineSource({
     id: "sekoia",
     name: "Sekoia Blog",
     tier: "Threat Intelligence",
     sourceType: "vendor",
     lang: "en",
+    publisher: "Sekoia.io",
+    homepage: "https://www.sekoia.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-11-02",
+    verifiedAt: "2026-11-02",
     family: "sekoia",
     url: "https://www.sekoia.com/blog/rss.xml",
     maxItems: 5,
     titleInclude:
       /^.*?\b(?:attack(?:s|er|ers)?|campaigns?|malware|exploit(?:s|ed|ing)?|compromis(?:e|es|ed)|phishing|ransomware|webshells?|backdoors?|botnets?|threat actors?|vulnerabilit(?:y|ies)|zero-days?|breach(?:es)?|CVE-\d{4}-\d+|infostealers?|trojan(?:s|ised|ized)?|intrusions?|APT\d*)\b/i,
-  },
+  }),
   // NVISO Labs (Phase 7.1 SRC-08, D-22), the research blog of the NVISO consultancy, so vendor type (D-06). A mixed feed (4 of 10 titles on-topic in Plan 07.1-03).
   // D-14: security-only label feed, on-topic 5 of 5 titles (2026-11-02): the Incident Response category feed on blog.nviso.eu (WordPress, own host), chosen over the Cyber Threats category feed (7 of 10 on-topic, misses the PHP2Shell post).
   // The label feed carries NVISO's German translations next to the English posts (the Digispark forensic post appears as both), and no English-only feed or ?lang filter exists; a label feed takes no title pattern, so the German twin shows (D-14).
   // CONTEXT laptop rate: about 2 posts in 30 days. Plan 07.1-03 eligibility: main feed https://blog.nviso.eu/feed/, 200, 692,677 bytes, own domain (D-09), xml content type.
   // Laptop probe through the probe harness 2026-11-02: httpStatus 200, application/rss+xml; charset=UTF-8, 26,137 bytes, rawItems 5, datedItems 5, normalizedItems 5, newestAgeHours 236.8, inWindow 0, maxPerWindow 1.
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, application/rss+xml; charset=UTF-8, 26,138 bytes, rawItems 5, datedItems 5, normalizedItems 5, newestAgeHours 237.3, inWindow 0, maxPerWindow 1.
-  {
+  defineSource({
     id: "nviso-labs",
     name: "NVISO Labs",
     tier: "Threat Intelligence",
     sourceType: "vendor",
     lang: "en",
+    publisher: "NVISO",
+    homepage: "https://blog.nviso.eu/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-11-02",
+    verifiedAt: "2026-11-02",
+    pollTier: "P3",
+    pollTierReason: "Demoted from P2: median gap about 43.5 days (probe 2026-11-30)",
     family: "nviso",
     url: "https://blog.nviso.eu/category/incident-response/feed/",
-  },
+  }),
   // The Record (Phase 7.1 SRC-08, D-22), the news site of Recorded Future, so news type with the dedicated-newsroom tier of Bleeping Computer and The Hacker News (Threat Intelligence).
   // D-22 trusted addition (user decision 2026-11-02). CONTEXT laptop rate: about 2 per day.
   // Plan 07.1-03 eligibility: final URL https://therecord.media/feed, 200, text/xml, 5,498 bytes, 5 dated items, own domain (D-09).
   // family recorded-future: The Record is published by Recorded Future and family is the publisher-organisation slug, so it counts with the Recorded Future blog as one publisher, not two for corroboration (D-04, the D-06 parent-company rule by analogy).
   // Laptop probe through the probe harness 2026-11-02: httpStatus 200, text/xml, 5,498 bytes, rawItems 5, datedItems 5, normalizedItems 5, newestAgeHours 11.6, inWindow 1, maxPerWindow 4.
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, text/xml, 5,498 bytes, rawItems 5, datedItems 5, normalizedItems 5, newestAgeHours 12, inWindow 1, maxPerWindow 4.
-  {
+  defineSource({
     id: "the-record",
     name: "The Record",
     tier: "Threat Intelligence",
     sourceType: "news",
     lang: "en",
+    publisher: "The Record by Recorded Future",
+    homepage: "https://therecord.media/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-11-02",
+    verifiedAt: "2026-11-02",
     family: "recorded-future",
     url: "https://therecord.media/feed",
-  },
+  }),
   // SecurityWeek (Phase 7.1 SRC-08, D-22), an enterprise security trade outlet, so news type with the Enterprise Security tier of Dark Reading, its closest comparable.
   // D-22 trusted addition (user decision 2026-11-02). CONTEXT laptop rate: about 3 to 4 per day.
   // Plan 07.1-03 eligibility: final URL https://www.securityweek.com/feed/, 200, application/rss+xml, 12,297 bytes, 10 dated items, own domain (D-09).
   // Laptop probe through the probe harness 2026-11-02: httpStatus 200, application/rss+xml; charset=UTF-8, 12,252 bytes, rawItems 10, datedItems 10, normalizedItems 10, newestAgeHours 0.1, inWindow 5, maxPerWindow 5.
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, application/rss+xml; charset=UTF-8, 12,252 bytes, rawItems 10, datedItems 10, normalizedItems 10, newestAgeHours 0.6, inWindow 5, maxPerWindow 5.
-  {
+  defineSource({
     id: "securityweek",
     name: "SecurityWeek",
     tier: "Enterprise Security",
     sourceType: "news",
     lang: "en",
+    publisher: "SecurityWeek",
+    homepage: "https://www.securityweek.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-11-02",
+    verifiedAt: "2026-11-02",
     family: "securityweek",
     url: "https://www.securityweek.com/feed/",
-  },
+  }),
   // The Register Security (Phase 7.1 SRC-08, D-22), the security section of a general technology publication, so news type with the Tech & General tier of TechCrunch Security.
   // D-22 trusted addition (user decision 2026-11-02). CONTEXT laptop rate: about 5 per day.
   // The www.theregister.com/security/headlines.rss URL answers 302 to api.theregister.com, a cross-host redirect the validated redirect rejects, so the final api.theregister.com hop is configured (D-18). That host is The Register's own domain (D-09).
   // Plan 07.1-03 eligibility: final URL below, 200, application/xml, 285,492 bytes, 50 dated items. Local maxPerWindow is 12, so maxItems 5 caps a busy day (D-13).
   // Laptop probe through the probe harness 2026-11-02: httpStatus 200, application/xml, 285,492 bytes, rawItems 50, datedItems 50, normalizedItems 50, newestAgeHours 64, inWindow 0, maxPerWindow 12.
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, application/xml, 287,113 bytes, rawItems 50, datedItems 50, normalizedItems 50, newestAgeHours 0.3, inWindow 1, maxPerWindow 12.
-  {
+  defineSource({
     id: "the-register-security",
     name: "The Register Security",
     tier: "Tech & General",
     sourceType: "news",
     lang: "en",
+    publisher: "The Register",
+    homepage: "https://www.theregister.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-11-02",
+    verifiedAt: "2026-11-02",
     family: "the-register",
     url: "https://api.theregister.com/api/v1/article?orderBy=published&site_id=2&remapper=rss&query=tag:security",
     maxItems: 5,
-  },
+  }),
   // Google Project Zero (Phase 7.1 SRC-08, D-22), Google's vulnerability research team with nothing to sell, so research type (D-06), grouped with the independent researchers (Security Research).
   // D-22 trusted addition (user decision 2026-11-02). CONTEXT laptop rate: about 2 per month; with the research type's 24-hour window it shows rarely, which D-06 accepts (Pitfall 5).
   // family google (D-22): the same publisher organisation as Google Threat Intelligence and Chrome Releases, so the three do not count as independent corroboration (D-04).
   // Plan 07.1-03 eligibility: final URL https://projectzero.google/feed.xml, 200, text/xml, 901,883 bytes (CONTEXT said about 880 KB; about 56% of the 2 MiB cap, so no maxBodyBytes), 10 dated items, own domain (D-09).
   // Laptop probe through the probe harness 2026-11-02: httpStatus 200, text/xml, 901,883 bytes, rawItems 10, datedItems 10, normalizedItems 10, newestAgeHours 148.6, inWindow 0, maxPerWindow 1.
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, text/xml, 901,883 bytes, rawItems 10, datedItems 10, normalizedItems 10, newestAgeHours 149, inWindow 0, maxPerWindow 1.
-  {
+  defineSource({
     id: "project-zero",
     name: "Google Project Zero",
     tier: "Security Research",
     sourceType: "research",
     lang: "en",
+    publisher: "Google",
+    homepage: "https://projectzero.google/",
+    protocol: "atom",
+    region: "global",
+    addedAt: "2026-11-02",
+    verifiedAt: "2026-11-02",
+    pollTier: "P3",
+    pollTierReason: "Demoted from P2: median gap about 17 days (probe 2026-11-30)",
     family: "google",
     url: "https://projectzero.google/feed.xml",
-  },
+  }),
   // Sophos X-Ops (Phase 7.1 SRC-08, D-22), the threat-research category feed of the Sophos X-Ops team, so vendor type (D-06).
   // D-22 trusted addition (user decision 2026-11-02). CONTEXT laptop rate: about 2 per week.
   // Plan 07.1-03 eligibility: final URL https://www.sophos.com/en-us/category/threat-research/feed, 200, application/rss+xml, 8,823 bytes, 15 dated items, own domain (D-09).
   // D-14: not a mixed feed, on-topic 13 of 15 titles (2026-11-02)
   // Laptop probe through the probe harness 2026-11-02: httpStatus 200, application/rss+xml; charset=utf-8, 8,823 bytes, rawItems 15, datedItems 15, normalizedItems 15, newestAgeHours 83.6, inWindow 0, maxPerWindow 4.
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, application/rss+xml; charset=utf-8, 8,823 bytes, rawItems 15, datedItems 15, normalizedItems 15, newestAgeHours 84, inWindow 0, maxPerWindow 4.
-  {
+  defineSource({
     id: "sophos-xops",
     name: "Sophos X-Ops",
     tier: "Threat Intelligence",
     sourceType: "vendor",
     lang: "en",
+    publisher: "Sophos",
+    homepage: "https://www.sophos.com/en-us/blog/category/threat-research",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-11-02",
+    verifiedAt: "2026-11-02",
     family: "sophos",
     url: "https://www.sophos.com/en-us/category/threat-research/feed",
-  },
+  }),
   // Zscaler ThreatLabz (Phase 7.1 SRC-08, D-22), the security-research blog feed of the Zscaler ThreatLabz team, so vendor type (D-06).
   // D-22 trusted addition (user decision 2026-11-02). CONTEXT laptop rate: about 2 per week.
   // Plan 07.1-03 eligibility: final URL https://www.zscaler.com/blogs/feeds/security-research, 200, text/xml, 846,880 bytes (about 40% of the 2 MiB cap, so no maxBodyBytes), 50 dated items, own domain (D-09).
   // D-14: not a mixed feed, on-topic 19 of 20 titles (2026-11-02)
   // Laptop probe through the probe harness 2026-11-02: httpStatus 200, text/xml, 846,880 bytes, rawItems 50, datedItems 50, normalizedItems 50, newestAgeHours 115.5, inWindow 0, maxPerWindow 3.
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, text/xml, 846,880 bytes, rawItems 50, datedItems 50, normalizedItems 50, newestAgeHours 115.9, inWindow 0, maxPerWindow 3.
-  {
+  defineSource({
     id: "zscaler-threatlabz",
     name: "Zscaler ThreatLabz",
     tier: "Threat Intelligence",
     sourceType: "vendor",
     lang: "en",
+    publisher: "Zscaler",
+    homepage: "https://www.zscaler.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-11-02",
+    verifiedAt: "2026-11-02",
     family: "zscaler",
     url: "https://www.zscaler.com/blogs/feeds/security-research",
-  },
+  }),
   // Volexity (Phase 7.1 SRC-08, D-22), the blog of the Volexity threat-intelligence firm, so vendor type (D-06).
   // D-22 trusted addition (user decision 2026-11-02). CONTEXT laptop rate: about 2 per month.
   // Plan 07.1-03 eligibility: final URL https://www.volexity.com/feed/, 200, application/rss+xml, 410,876 bytes, 10 dated items, own domain (D-09).
   // D-14: not a mixed feed, on-topic 9 of 10 titles (2026-11-02)
   // Laptop probe through the probe harness 2026-11-02: httpStatus 200, application/rss+xml; charset=UTF-8, 410,876 bytes, rawItems 10, datedItems 10, normalizedItems 10, newestAgeHours 401.2, inWindow 0, maxPerWindow 1.
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, application/rss+xml; charset=UTF-8, 410,876 bytes, rawItems 10, datedItems 10, normalizedItems 10, newestAgeHours 401.6, inWindow 0, maxPerWindow 1.
-  {
+  defineSource({
     id: "volexity",
     name: "Volexity",
     tier: "Threat Intelligence",
     sourceType: "vendor",
     lang: "en",
+    publisher: "Volexity",
+    homepage: "https://www.volexity.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-11-02",
+    verifiedAt: "2026-11-02",
+    pollTier: "P3",
+    pollTierReason: "Demoted from P2: median gap about 22 days (probe 2026-11-30)",
     family: "volexity",
     url: "https://www.volexity.com/feed/",
-  },
+  }),
   // watchTowr Labs (Phase 7.1 SRC-08, D-22), the research blog of watchTowr, so vendor type (D-06).
   // D-22 trusted addition (user decision 2026-11-02). CONTEXT laptop rate: about 2 per month.
   // Plan 07.1-03 eligibility: final URL https://labs.watchtowr.com/rss/, 200, application/rss+xml, 516,052 bytes, 15 dated items, own domain (D-09).
   // D-14: not a mixed feed, on-topic 15 of 15 titles (2026-11-02)
   // Laptop probe through the probe harness 2026-11-02: httpStatus 200, application/rss+xml; charset=utf-8, 516,052 bytes, rawItems 15, datedItems 15, normalizedItems 15, newestAgeHours 570.1, inWindow 0, maxPerWindow 3.
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, application/rss+xml; charset=utf-8, 516,052 bytes, rawItems 15, datedItems 15, normalizedItems 15, newestAgeHours 570.5, inWindow 0, maxPerWindow 3.
-  {
+  defineSource({
     id: "watchtowr-labs",
     name: "watchTowr Labs",
     tier: "Threat Intelligence",
     sourceType: "vendor",
     lang: "en",
+    publisher: "watchTowr",
+    homepage: "https://labs.watchtowr.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-11-02",
+    verifiedAt: "2026-11-02",
+    pollTier: "P3",
+    pollTierReason: "Demoted from P2: median gap about 7 days (probe 2026-11-30)",
     family: "watchtowr",
     url: "https://labs.watchtowr.com/rss/",
-  },
+  }),
   // PortSwigger Research (Phase 7.1 SRC-08, D-22), the research feed of the PortSwigger Burp Suite vendor, so vendor type (D-06).
   // D-22 trusted addition (user decision 2026-11-02). CONTEXT laptop rate: about 3 per month.
   // Plan 07.1-03 eligibility: final URL https://portswigger.net/research/rss, 200, text/xml, 28,535 bytes, 40 dated items, own domain (D-09).
   // D-14: not a mixed feed, on-topic 14 of 20 titles (2026-11-02)
   // Laptop probe through the probe harness 2026-11-02: httpStatus 200, text/xml; charset=utf-8, 28,535 bytes, rawItems 40, datedItems 40, normalizedItems 40, newestAgeHours 141.1, inWindow 0, maxPerWindow 3.
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, text/xml; charset=utf-8, 28,535 bytes, rawItems 40, datedItems 40, normalizedItems 40, newestAgeHours 141.6, inWindow 0, maxPerWindow 3.
-  {
+  defineSource({
     id: "portswigger-research",
     name: "PortSwigger Research",
     tier: "Threat Intelligence",
     sourceType: "vendor",
     lang: "en",
+    publisher: "PortSwigger",
+    homepage: "https://portswigger.net/research",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-11-02",
+    verifiedAt: "2026-11-02",
+    pollTier: "P3",
+    pollTierReason: "Demoted from P2: median gap about 13 days (probe 2026-11-30)",
     family: "portswigger",
     url: "https://portswigger.net/research/rss",
-  },
+  }),
 ];
 
-// Removed (Phase 7.1 D-23, user decision 2026-11-02; the evidence is the decision plus these measurements, with no item audit):
-//   - ars-technica (Ars Technica): an all-content technology feed with low security signal (the "brain worm" classifier fix in sections.ts is one symptom); its security-category feed is not added either.
-//   - heimdal (Heimdal Security): a preliminary hand classification put about 1 in 15 items on-topic; the rest were listicles, awards, partnerships and essays.
-//   - gbhackers (GBHackers): floods with about 10 or more rewrites per day, and served text/html to cloud egress in Phase 5 research.
-//   - upguard-breaches (UpGuard Breaches): a company marketing blog.
-//   - bishop-fox (Bishop Fox): a company marketing blog.
-//   - eff (EFF Updates): policy, not security news.
-//   - nist-cybersecurity (NIST Cybersecurity Insights): policy, not security news; it was the only government-type source, so that type is unused for now (UNUSED_SOURCE_TYPES in sources.test.ts).
-// hackread was flagged borderline and is kept for now.
-//
-// Not configured (Phase 7.1, SRC-06 and SRC-07; D-08 to D-10, D-22): never scraped.
-// Reason codes: no feed, non-English only, JSON/CSAF/HTML only, mixed feed with no usable filter, probe failure from Netlify, volume.
-//   - MSRC (api.msrc.microsoft.com update-guide RSS): volume. Per-CVE only, 3,014,250 bytes against the 2 MB cap, 1,411 items on Patch Tuesday 2026-10-13, no per-release feed (D-11; user decision in Plan 07.1-01).
-//   - Citrix/NetScaler (support.citrix.com security-bulletin feed paths): no feed. Every path serves the same HTML app shell.
-//   - Broadcom/VMware (support.broadcom.com security-advisory RSS, 404): JSON/CSAF/HTML only. A JSON feed exists; JSON readers are a deferred idea.
-//   - Android Security Bulletin (source.android.com bulletin feed paths, 404): no feed. None found; the bulletin is HTML only.
-//   - hibp-breaches (Have I Been Pwned latest breaches, https://feeds.feedburner.com/HaveIBeenPwnedLatestBreaches): no feed. The FeedBurner feed answers 200 (19,924 bytes, 20 items) but haveibeenpwned.com does not link it; the site advertises its own /feed/breaches/ instead, so D-09 fails and no substitute is added (D-22)
-//   - akamai (Akamai blog, http://feeds.feedburner.com/akamai/blog, https form tried): no feed. The FeedBurner feed answers 200 (599,379 bytes, 1,179 items) but akamai.com answers 403 to the crawler's User-Agent, so no first-party page linking that feed could be found and D-09 is not established (D-22)
-//   - Apple Security Releases (support.apple.com security-updates RSS): probe failure from Netlify. HTTP 429 (text/html) from Netlify egress on 2026-11-02, no first-party feed body seen; the laptop also got 429 on three attempts, so the feed's existence is unconfirmed (RESEARCH A3). The developer.apple.com releases feed is OS release notes, not security advisories, and is not used.
-//   - ACSC (cyber.gov.au alerts and advisories RSS, three URLs): probe failure from Netlify. All three candidates (/about-us/view-all-content/alerts-and-advisories/rss, /rss/advisories, /rss/alerts) timed out at the 8 s per-source budget with no response from Netlify egress on 2026-11-02; the laptop connection also failed (RESEARCH A4). No dates were seen, so no AEST/AEDT parsing was added.
 // Rejected URLs (vendor configured through another feed, not gaps):
 //   - Mandiant blog RSS: a cross-host redirect to an HTML page; Google Threat Intelligence covers Mandiant (Plan 07.1-03).
 //   - Proofpoint /us/rss.xml: press releases; the Threat Insight feed covers Proofpoint (Plan 07.1-03).

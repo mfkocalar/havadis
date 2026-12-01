@@ -26,6 +26,7 @@ export function makeArticle(overrides: Partial<Article> = {}): Article {
     sourceType: "news",
     publishedAt: "2026-01-01T00:00:00.000Z",
     summary: "A fixture summary.",
+    mentionedCves: [],
     ...overrides,
   };
 }
@@ -41,6 +42,19 @@ export function makeSource(overrides: Partial<SourceConfig> = {}): SourceConfig 
     lang: "en",
     family: `fixture-${n}`,
     url: `https://fixture.test/feed-${n}.xml`,
+    publisher: `Fixture Publisher ${n}`,
+    homepage: "https://fixture.test/",
+    protocol: "rss",
+    region: "global",
+    pollTier: "P1",
+    pollTierReason: "Fixture default",
+    enabled: true,
+    priority: 3,
+    trustWeight: 1,
+    licencePolicy: "snippet-and-link",
+    redistribution: true,
+    verifiedAt: "2026-01-01",
+    addedAt: "2026-01-01",
     ...overrides,
   };
 }

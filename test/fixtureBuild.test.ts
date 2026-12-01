@@ -114,3 +114,40 @@ test("the story with an empty summary renders no summary paragraph", (t) => {
   assert.ok(chunk, "empty-summary story is not rendered");
   assert.ok(!chunk.includes("line-clamp-2"), "the summary paragraph rendered for an empty summary");
 });
+
+/** The text of the "Also mentions" line in one article chunk, or null (ENR-09). */
+function mentionedLine(chunk: string): string | null {
+  const m = chunk.match(/<p\b[^>]*\sdata-mentioned-cves[^>]*>([\s\S]*?)<\/p>/);
+  return m ? m[1]!.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]*>/g, "") : null;
+}
+
+test("the Also mentions line shows 3 plain IDs and a count, or 1 ID with no count, and never repeats a subject ID", (t) => {
+  if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
+  const articles = articleChunks(mainHtml(html));
+
+  const twelve = articles.find((c) => c.includes(`>${FIXTURE_TWELVE_CVE_TITLE}<`));
+  assert.ok(twelve, "twelve-CVE story is not rendered");
+  const twelveLine = mentionedLine(twelve);
+  assert.ok(twelveLine, "twelve-CVE story has no Also mentions line");
+  for (const part of ["Also mentions", "CVE-2099-40001", "CVE-2099-40002", "CVE-2099-40003", "and 7 more"]) {
+    assert.ok(twelveLine.includes(part), `line lacks ${part}: ${twelveLine}`);
+  }
+  assert.ok(!twelveLine.includes("CVE-2099-40004"), "only 3 IDs print");
+  const twelveTag = twelve.match(/<p\b[^>]*\sdata-mentioned-cves[^>]*>[\s\S]*?<\/p>/)![0];
+  assert.ok(!twelveTag.includes("<a"), "the line carries no link");
+
+  const login = articles.find((c) => c.includes(">Fixture Labs explains a fictional vulnerability in a sample login library<"));
+  assert.ok(login, "login-library story is not rendered");
+  const loginLine = mentionedLine(login);
+  assert.ok(loginLine, "login-library story has no Also mentions line");
+  assert.ok(loginLine.includes("CVE-2099-40011"), "login-library line lacks its ID");
+  assert.ok(!loginLine.includes("more"), "a single ID prints with no count");
+
+  for (const chunk of articles) {
+    const line = mentionedLine(chunk);
+    if (line === null) continue;
+    for (const [, id] of chunk.matchAll(/nvd\.nist\.gov\/vuln\/detail\/(CVE-\d{4}-\d{4,7})/g)) {
+      assert.ok(!line.includes(id!), `the line repeats the subject ${id}`);
+    }
+  }
+});

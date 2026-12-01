@@ -83,6 +83,11 @@ export function truncateSummary(text: string): string {
   const minBoundary = Math.floor(budget * 0.6);
   if (lastWhitespace >= minBoundary) {
     cut = cut.slice(0, lastWhitespace);
+  } else if (/[0-9]/.test(codePoints[budget] ?? "")) {
+    // Hard cut: never end inside a CVE ID. A cut ID such as CVE-2026-1234 (of
+    // CVE-2026-123456) would read as a valid but wrong ID (ENR-09, T-23-08);
+    // the full ID is still found in the full text as a mentioned CVE.
+    cut = cut.replace(/CVE-\d{4}-\d+$/i, "");
   }
 
   cut = cut.trimEnd();

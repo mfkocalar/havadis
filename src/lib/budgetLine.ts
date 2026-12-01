@@ -21,8 +21,8 @@ import type { EnrichmentHealth } from "./types.ts";
  *   rcW    Runtime Cache writes (exact for the three unstable_cache producers,
  *          an upper bound for epss, where `fetch` cache hits are not observable)
  *   rcR    Runtime Cache reads, modelled; only the render line carries a value
- *   kvCmd  Upstash commands; always 0 in Phase 21 (D-07), the key keeps the
- *          schema stable for Phase 23
+ *   kvCmd  Upstash commands issued by the producer, from the store's own counter
+ *          (0 for producers with no store, and in Phase 21, D-07)
  *   st     ssvc only: assessed, not-assessed or failed
  *
  * ms and cpuMs are UPPER BOUNDS (D-13): Fluid Compute can run concurrent work
@@ -78,6 +78,7 @@ export type BudgetCounts = {
   bytes: number;
   rcW: number;
   rcR?: number;
+  kvCmd?: number;
   ok?: 0 | 1;
   st?: SsvcBudgetState;
 };
@@ -182,14 +183,17 @@ export function parseBudgetLine(message: string): BudgetLine | null {
  * producer must still throw so the last good entry is kept (`snapshot.ts`
  * header item 7). Elapsed time and CPU are sampled right after `run` settles
  * and before `describe`, so any serialisation inside `describe` stays outside
- * the measurement. `describe`, formatting and `emit` run inside a swallowing
- * try/catch: logging can never change a producer's outcome.
+ * the measurement. `describe`, `describeFailure`, formatting and `emit` run
+ * inside a swallowing try/catch: logging can never change a producer's outcome.
+ * `describeFailure` lets a producer with a store report the commands it spent
+ * before it failed.
  */
 export async function withBudgetLine<T>(
   p: BudgetProducer,
   run: () => Promise<T>,
   describe: (value: T) => BudgetCounts,
-  emit: (line: string) => void = (line) => console.info(line)
+  emit: (line: string) => void = (line) => console.info(line),
+  describeFailure?: () => { kvCmd?: number }
 ): Promise<T> {
   const t0 = performance.now();
   const c0 = process.cpuUsage();
@@ -210,7 +214,7 @@ export async function withBudgetLine<T>(
           bytes: 0,
           rcW: 0,
           rcR: 0,
-          kvCmd: 0,
+          kvCmd: describeFailure?.().kvCmd ?? 0,
           st: p === "ssvc" ? "failed" : undefined,
         })
       );
@@ -233,7 +237,7 @@ export async function withBudgetLine<T>(
         bytes: counts.bytes,
         rcW: counts.rcW,
         rcR: counts.rcR ?? 0,
-        kvCmd: 0,
+        kvCmd: counts.kvCmd ?? 0,
         st: counts.st,
       })
     );

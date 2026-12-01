@@ -70,6 +70,10 @@ export async function fetchWithValidatedRedirect(
           : controller.signal,
       });
 
+      // A 304 carries no Location and is the answer to a conditional request
+      // (Phase 21 S3): return it, never follow it.
+      if (res.status === 304) return res;
+
       if (res.status >= 300 && res.status < 400) {
         const location = res.headers.get("location");
         if (!location) {

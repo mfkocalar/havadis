@@ -48,6 +48,7 @@ test("a well-formed item normalizes to an Article with every field populated and
     sourceType: "news",
     publishedAt: "2026-09-08T21:44:22.000Z",
     summary: "Microsoft Corp. today issued updates to plug at least 974 security holes.",
+    mentionedCves: [],
   });
 });
 
@@ -214,4 +215,28 @@ test("an over-cap summary arrives on the Article at no more than SUMMARY_MAX_CHA
     Array.from(article!.summary).length <= SUMMARY_MAX_CHARS,
     `expected capped summary, got ${Array.from(article!.summary).length} code points`
   );
+});
+
+test("mentionedCves holds IDs from content:encodedSnippet that are not subject CVEs (ENR-09)", () => {
+  const article = normalize(
+    item({
+      contentSnippet: "Patch CVE-2026-0001 now.",
+      ...({ "content:encodedSnippet": "Patch CVE-2026-0001 now. Also CVE-2026-0002." } as object),
+    }),
+    source
+  );
+  assert.deepEqual(article?.mentionedCves, ["CVE-2026-0002"]);
+});
+
+test("without content:encodedSnippet, contentSnippet is scanned past the summary cap (ENR-09)", () => {
+  const article = normalize(
+    item({ contentSnippet: `${"word ".repeat(300)}CVE-2026-7777` }),
+    source
+  );
+  assert.deepEqual(article?.mentionedCves, ["CVE-2026-7777"]);
+  assert.ok(!article?.summary.includes("CVE-2026-7777"));
+});
+
+test("an item that names no CVE has mentionedCves [] (ENR-09)", () => {
+  assert.deepEqual(normalize(item({ contentSnippet: "plain text" }), source)?.mentionedCves, []);
 });

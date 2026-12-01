@@ -55,3 +55,25 @@ export function extractCves(article: Pick<Article, "title" | "summary">): string
   }
   return result;
 }
+
+/** At most this many mentioned CVE IDs are kept per article (ENR-09, T-23-07). */
+export const MENTIONED_CVE_CAP = 10;
+
+/**
+ * CVE IDs from an article's full feed text that are not subject CVEs
+ * (ENR-09): uppercase, de-duplicated, first-appearance order, capped at
+ * `MENTIONED_CVE_CAP`. Reuses `CVE_PATTERN`; the full text is only scanned,
+ * never kept. Pure; never throws.
+ */
+export function extractMentionedCves(fullText: string, subject: readonly string[]): string[] {
+  const seen = new Set<string>(subject);
+  const result: string[] = [];
+  for (const raw of fullText.match(CVE_PATTERN) ?? []) {
+    const id = raw.toUpperCase();
+    if (seen.has(id)) continue;
+    seen.add(id);
+    result.push(id);
+    if (result.length === MENTIONED_CVE_CAP) break;
+  }
+  return result;
+}

@@ -59,6 +59,16 @@ const INTEL: FixtureSource = { host: "intel", source: "Fixture Intel Brief", sou
 const DIGEST: FixtureSource = { host: "digest", source: "Fixture Executive Digest", sourceTier: "Executive News", sourceType: "news" };
 
 /**
+ * Fictional mentioned CVEs by story slug (ENR-09): ten for the twelve-CVE
+ * story (shows 3 and "and 7 more"), one for the login-library story. They are
+ * absent from every title and summary, so they can never become chips.
+ */
+export const FIXTURE_MENTIONED_CVES: Record<string, string[]> = {
+  "twelve-cves": Array.from({ length: 10 }, (_, i) => `CVE-2099-${String(40001 + i)}`),
+  "login-library": ["CVE-2099-40011"],
+};
+
+/**
  * The committed, hand-written stories a fixture build renders instead of the
  * 51 live feeds (D-03). Never a live capture, and consumed only behind the
  * fixture switch (`src/lib/config/fixtureMode.ts`). Every name, host and CVE ID
@@ -90,6 +100,7 @@ export function fixtureArticles(now: number): Article[] {
     sourceType: s.sourceType,
     publishedAt: new Date(now - minutesAgo * 60_000).toISOString(),
     summary,
+    mentionedCves: FIXTURE_MENTIONED_CVES[slug] ?? [],
   });
 
   return [

@@ -1,11 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { makeArticle } from "../../test/fixtures/makeArticle.ts";
-import { EDITION_CACHE_KEY, produceEdition } from "./edition.ts";
+import { EDITION_SCHEMA_KEY, editionCacheKey, produceEdition } from "./edition.ts";
+import { unknownSourceView } from "./ingest/health.ts";
 import { parseBudgetLine } from "./budgetLine.ts";
 import { SECTION_DISPLAY_ORDER } from "./config/sections.ts";
 import { composeFrontPage } from "./pipeline/getFrontPage.ts";
 import type { Article, SectionedFrontPageResult } from "./types.ts";
+
+/** composeFrontPage output with the sources view the loader attaches. */
+function compose(articles: Article[], now: number) {
+  return { ...composeFrontPage(articles, now), sources: [unknownSourceView("pin")] };
+}
 
 /**
  * Hermetic tests of the pure edition policy (D-05): every call injects a
@@ -21,12 +27,12 @@ test("an errored load is rejected with its reason", async () => {
 });
 
 test("a load with zero articles is rejected", async () => {
-  const load = async (now: number): Promise<SectionedFrontPageResult> => composeFrontPage([], now);
+  const load = async (now: number): Promise<SectionedFrontPageResult> => compose([], now);
   await assert.rejects(produceEdition(NOW, load), /edition rejected: zero articles/);
 });
 
 test("a partial edition with at least one article is published unchanged", async () => {
-  const composed = composeFrontPage(
+  const composed = compose(
     [makeArticle({ publishedAt: new Date(NOW - HOUR).toISOString() })],
     NOW
   );
@@ -40,7 +46,7 @@ test("the loader is called once, with exactly the now it was given", async () =>
   const seen: number[] = [];
   const load = async (now: number): Promise<SectionedFrontPageResult> => {
     seen.push(now);
-    return composeFrontPage([makeArticle({ publishedAt: new Date(NOW).toISOString() })], now);
+    return compose([makeArticle({ publishedAt: new Date(NOW).toISOString() })], now);
   };
   await produceEdition(NOW, load);
   assert.deepEqual(seen, [NOW]);
@@ -133,9 +139,9 @@ function viaJson<T>(value: T): T {
 
 test("golden: the cached read path shows the same edition as the existing composition (D-04)", async () => {
   const articles = goldenFixture();
-  const direct = composeFrontPage(structuredClone(articles), NOW);
+  const direct = compose(structuredClone(articles), NOW);
   const cached = viaJson(
-    await produceEdition(NOW, async (now) => composeFrontPage(structuredClone(articles), now))
+    await produceEdition(NOW, async (now) => compose(structuredClone(articles), now))
   );
 
   assert.deepStrictEqual(cached, direct);
@@ -173,7 +179,7 @@ test("golden: the cached read path shows the same edition as the existing compos
 test("the edition survives a JSON round trip unchanged (D-02)", async () => {
   const articles = goldenFixture();
   const edition = await produceEdition(NOW, async (now) =>
-    composeFrontPage(structuredClone(articles), now)
+    compose(structuredClone(articles), now)
   );
   assert.deepStrictEqual(viaJson(edition), edition);
 
@@ -187,11 +193,14 @@ test("the edition survives a JSON round trip unchanged (D-02)", async () => {
 /**
  * Key sets of the cached edition, per snapshot cache-key version. NEVER edit
  * an existing entry: a shape change adds a new entry under the next version
- * (havadis-snapshot-v2) and bumps EDITION_CACHE_KEY in src/lib/edition.ts in
+ * (havadis-snapshot-v3) and bumps EDITION_SCHEMA_KEY in src/lib/edition.ts in
  * the same commit, because Vercel's Data Cache persists across deployments
  * and an unchanged key would serve old-shape JSON to new code.
  */
-const PINNED_SHAPES: Record<string, { edition: string[]; group: string[]; article: string[] }> = {
+const PINNED_SHAPES: Record<
+  string,
+  { edition: string[]; group: string[]; article: string[]; source?: string[] }
+> = {
   "havadis-snapshot-v1": {
     edition: ["articles", "generatedAt", "sections", "status"],
     group: ["articles", "section"],
@@ -202,19 +211,29 @@ const PINNED_SHAPES: Record<string, { edition: string[]; group: string[]; articl
     group: ["articles", "section"],
     article: ["cves", "id", "importance", "importanceReason", "publishedAt", "section", "source", "sourceTier", "sourceType", "summary", "title", "url"],
   },
+  "havadis-snapshot-v3": {
+    edition: ["articles", "generatedAt", "sections", "sources", "status"],
+    group: ["articles", "section"],
+    article: ["cves", "id", "importance", "importanceReason", "mentionedCves", "publishedAt", "section", "source", "sourceTier", "sourceType", "summary", "title", "url"],
+    source: ["id", "lastNewItemAt", "lastSuccessAt", "nextTryAt", "reason", "status"],
+  },
 };
 
 test("schema pin: a shape change must ship with a new snapshot key (Pitfall 5)", async () => {
-  const pinned = PINNED_SHAPES[EDITION_CACHE_KEY];
-  assert.ok(pinned, `no pinned shape for ${EDITION_CACHE_KEY}: add one when bumping the key`);
+  const pinned = PINNED_SHAPES[EDITION_SCHEMA_KEY];
+  assert.ok(pinned, `no pinned shape for ${EDITION_SCHEMA_KEY}: add one when bumping the key`);
 
   const articles = goldenFixture();
   const edition = await produceEdition(NOW, async (now) =>
-    composeFrontPage(structuredClone(articles), now)
+    compose(structuredClone(articles), now)
   );
   const keys = (o: object): string[] => Object.keys(o).sort();
 
   assert.deepStrictEqual(keys(edition), pinned.edition);
+  assert.ok(edition.sources.length > 0);
+  for (const source of edition.sources) {
+    assert.deepStrictEqual(keys(source), pinned.source);
+  }
   assert.ok(edition.sections.length > 0);
   for (const group of edition.sections) {
     assert.deepStrictEqual(keys(group), pinned.group);
@@ -235,7 +254,7 @@ function budgetLinesOf(info: { mock: { calls: Array<{ arguments: unknown[] }> } 
 
 test("an ok load logs exactly one edition budget line with the edition's own counts", async (t) => {
   const info = t.mock.method(console, "info", () => {});
-  const composed = composeFrontPage(
+  const composed = compose(
     [
       makeArticle({ publishedAt: new Date(NOW - HOUR).toISOString() }),
       makeArticle({ publishedAt: new Date(NOW - 2 * HOUR).toISOString() }),
@@ -269,11 +288,59 @@ test("an errored load logs one budget line with ok 0 and rcW 0 and still rejects
 
 test("a zero-article load logs one budget line with ok 0 and rcW 0 and still rejects", async (t) => {
   const info = t.mock.method(console, "info", () => {});
-  const load = async (now: number): Promise<SectionedFrontPageResult> => composeFrontPage([], now);
+  const load = async (now: number): Promise<SectionedFrontPageResult> => compose([], now);
   await assert.rejects(produceEdition(NOW, load), /edition rejected: zero articles/);
 
   const lines = budgetLinesOf(info);
   assert.equal(lines.length, 1);
   assert.equal(lines[0]?.ok, 0);
   assert.equal(lines[0]?.rcW, 0);
+});
+
+test("produceEdition passes its own store to the loader and logs the store's command count as kvCmd", async (t) => {
+  const info = t.mock.method(console, "info", () => {});
+  const store = { load: async () => null, save: async () => {}, commands: () => 3, writable: false };
+  let seen: unknown;
+  await produceEdition(
+    NOW,
+    async (now, s) => {
+      seen = s;
+      return compose([makeArticle({ publishedAt: new Date(NOW - HOUR).toISOString() })], now);
+    },
+    store
+  );
+  assert.equal(seen, store);
+  const lines = budgetLinesOf(info);
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0]?.kvCmd, 3);
+});
+
+test("a loader that throws after the store counted 2 commands logs ok 0 and kvCmd 2", async (t) => {
+  const info = t.mock.method(console, "info", () => {});
+  let commands = 0;
+  const store = { load: async () => null, save: async () => {}, commands: () => commands, writable: false };
+  const load = async (): Promise<SectionedFrontPageResult> => {
+    commands = 2;
+    throw new Error("kv exploded");
+  };
+  await assert.rejects(produceEdition(NOW, load, store), /kv exploded/);
+  const lines = budgetLinesOf(info);
+  assert.equal(lines[0]?.ok, 0);
+  assert.equal(lines[0]?.kvCmd, 2);
+});
+
+test("with the default store the edition line carries kvCmd 0", async (t) => {
+  const info = t.mock.method(console, "info", () => {});
+  await produceEdition(NOW, async (now) => compose([makeArticle({ publishedAt: new Date(NOW - HOUR).toISOString() })], now));
+  assert.equal(budgetLinesOf(info)[0]?.kvCmd, 0);
+});
+
+test("editionCacheKey: production is the bare schema key, every other environment is suffixed (D-09)", () => {
+  const table: Array<[Record<string, string | undefined>, string]> = [
+    [{ VERCEL_ENV: "production" }, "havadis-snapshot-v3"],
+    [{ VERCEL_ENV: "preview" }, "havadis-snapshot-v3-preview"],
+    [{ VERCEL_ENV: "development" }, "havadis-snapshot-v3-development"],
+    [{}, "havadis-snapshot-v3-local"],
+  ];
+  for (const [env, expected] of table) assert.equal(editionCacheKey(env), expected);
 });

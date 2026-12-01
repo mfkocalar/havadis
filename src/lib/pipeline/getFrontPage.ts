@@ -2,14 +2,14 @@ import { createHash } from "node:crypto";
 import { fixtureEditionEnabled } from "../config/fixtureMode.ts";
 import { SOURCES } from "../config/sources.ts";
 import { fixtureArticles } from "../fixture/edition.ts";
-import type { Article, SectionedFrontPageResult } from "../types.ts";
+import { fixtureSourceViews } from "../fixture/health.ts";
+import { runIngest } from "../ingest/runIngest.ts";
+import { NULL_STORE, type Store } from "../state/store.ts";
+import type { Article, ComposedFrontPage, SectionedFrontPageResult } from "../types.ts";
 import { classify } from "./classify.ts";
 import { dedupe } from "./dedupe.ts";
 import { extractCves } from "./extractCves.ts";
-import { fanOut } from "./fanOut.ts";
-import { fetchSource } from "./fetchSource.ts";
 import { groupBySection } from "./groupBySection.ts";
-import { withSourceWindow } from "./applySourceWindow.ts";
 import { scoreImportance } from "./importance.ts";
 
 /**
@@ -49,7 +49,7 @@ function articleId(url: string): string {
 export function composeFrontPage(
   articles: Article[],
   now: number
-): Extract<SectionedFrontPageResult, { status: "ok" }> {
+): ComposedFrontPage {
   const deduped = dedupe(articles);
   const classified = deduped.map((article) => {
     const section = classify(article);
@@ -74,16 +74,16 @@ export function composeFrontPage(
 }
 
 /**
- * The single orchestrator: fans `SOURCES` out concurrently via `fanOut`
- * (a `Promise.allSettled` fan-out over the never-throwing `fetchSource`),
- * applies each source's type-based lookback window (`LOOKBACK_HOURS`) per
- * source through `withSourceWindow`, then composes the classify/rank/group
- * stages via `composeFrontPage`, and returns the discriminated result.
+ * The single orchestrator: runs every enabled source through `runIngest`
+ * (one structured fetch outcome per source, each source's type-based lookback
+ * window (`LOOKBACK_HOURS`) applied per source), then composes the
+ * classify/rank/group stages via `composeFrontPage`, and returns the
+ * discriminated result.
  * Never throws. `now` defaults to `Date.now()`, sampled once per render
  * (D-09) — never read again inside the composed pipeline.
  *
- * A per-source failure is swallowed inside `fanOut` rather than
- * propagated here — a failure yields zero articles for that source and
+ * A per-source failure is recorded by `runIngest` as an error outcome rather
+ * than propagated here — a failure yields zero articles for that source and
  * the page renders CONTEXT.md D-03's quiet empty-state message, the same
  * treatment as a genuinely empty lookback window.
  *
@@ -92,10 +92,18 @@ export function composeFrontPage(
  * try, so a disallowed switch throws out of here instead of becoming an error
  * result.
  */
-export async function getFrontPage(now: number = Date.now()): Promise<SectionedFrontPageResult> {
-  if (fixtureEditionEnabled()) return composeFrontPage(fixtureArticles(now), now);
+export async function getFrontPage(
+  now: number = Date.now(),
+  store: Store = NULL_STORE
+): Promise<SectionedFrontPageResult> {
+  const enabled = SOURCES.filter((s) => s.enabled);
+  if (fixtureEditionEnabled()) {
+    return { ...composeFrontPage(fixtureArticles(now), now), sources: fixtureSourceViews(enabled, now) };
+  }
   try {
-    return composeFrontPage(await fanOut(SOURCES, withSourceWindow(fetchSource, now)), now);
+    // With no store (the KV-down path) every status is unknown (SRC-14).
+    const ingest = await runIngest(enabled, now, { store });
+    return { ...composeFrontPage(ingest.articles, now), sources: ingest.views };
   } catch (err) {
     // WR-03: page.tsx discards `reason` and renders the same quiet empty
     // state as a genuinely empty lookback window (D-03), so this log line is the

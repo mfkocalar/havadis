@@ -27,6 +27,7 @@ function article(overrides: Partial<ClassifiedArticle>): ClassifiedArticle {
     sourceType: "news",
     publishedAt: "2026-10-22T08:00:00.000Z",
     summary: "Summary",
+    mentionedCves: [],
     section: "Industry/Policy",
     cves: [],
     importance: "normal",
@@ -54,6 +55,7 @@ const RESULT: SectionedFrontPageResult = {
   articles: [CRIT, HIGH, NORMAL],
   sections: [],
   generatedAt: "2026-10-22T09:30:00.000Z",
+  sources: [],
 };
 
 function ctx(slug: string, articles: ClassifiedArticle[]): FeedContext {

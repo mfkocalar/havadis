@@ -159,3 +159,24 @@ export function planCveChips(
 export function formatEpss(score: number): string {
   return score < 0.01 ? "<0.01" : score.toFixed(2);
 }
+
+/** ENR-09: the "Also mentions" line prints at most this many IDs before "and n more". */
+export const MAX_VISIBLE_MENTIONED_CVES = 3;
+
+/**
+ * Plans the "Also mentions" line (ENR-09): plain IDs, no link, no enrichment.
+ * IDs that fail `CVE_ID_SHAPE` or already appear in the subject list are
+ * dropped before counting, so `more` counts only valid remaining IDs. `null`
+ * when nothing valid remains, so the row renders nothing.
+ */
+export function planMentionedCves(
+  mentioned: readonly string[],
+  subject: readonly string[]
+): { shown: string[]; more: number } | null {
+  const valid = mentioned.filter((id) => CVE_ID_SHAPE.test(id) && !subject.includes(id));
+  if (valid.length === 0) return null;
+  return {
+    shown: valid.slice(0, MAX_VISIBLE_MENTIONED_CVES),
+    more: Math.max(0, valid.length - MAX_VISIBLE_MENTIONED_CVES),
+  };
+}

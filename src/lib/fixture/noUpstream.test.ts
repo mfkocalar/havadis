@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { fetchEpss } from "../enrichment/epss.ts";
 import { produceKev } from "../enrichment/kev.ts";
 import { produceSsvc } from "../enrichment/ssvc.ts";
+import { produceEdition } from "../edition.ts";
 import { getFrontPage } from "../pipeline/getFrontPage.ts";
 import { FIXTURE_MARKER_TITLE } from "./edition.ts";
 
@@ -71,6 +72,12 @@ test("produceSsvc answers from the fixture with no request, and still rejects an
   assert.equal(state.state, "assessed");
   assert.ok(state.state === "assessed" && state.exploitation === "active");
   await assert.rejects(produceSsvc("not-a-cve"), /ssvc: invalid id/);
+  assert.equal(fetchCalls.length, 0);
+});
+
+test("produceEdition with the default store resolves in fixture mode with zero KV or other requests", async () => {
+  const edition = await produceEdition(NOW);
+  assert.ok(edition.articles.length > 0);
   assert.equal(fetchCalls.length, 0);
 });
 
