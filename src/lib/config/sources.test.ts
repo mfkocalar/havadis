@@ -31,8 +31,8 @@ const ALL_TIERS: SourceTier[] = [
   "Executive News",
 ];
 
-test("SOURCES has exactly 51 entries", () => {
-  assert.equal(SOURCES.length, 51);
+test("SOURCES has exactly 52 entries (51 plus the wave A tracer)", () => {
+  assert.equal(SOURCES.length, 52);
 });
 
 test("every id is unique and matches /^[a-z0-9-]+$/", () => {
@@ -186,11 +186,13 @@ const EXPECTED_SOURCE_TYPE: Record<string, SourceType> = {
   volexity: "vendor",
   "watchtowr-labs": "vendor",
   "portswigger-research": "vendor",
+  // Phase 24 wave A (SRC-16)
+  "aws-security-bulletins": "advisory",
 };
 
 // Feeds whose live probe showed a batch-day flood and so carry maxItems (D-13).
 // Plans 07.1-03 and 07.1-06 extend this list as flood feeds are configured.
-const FLOOD_FEEDS: string[] = ["paloalto-psirt", "cisco-psirt", "fortinet-psirt", "cccs", "sekoia", "the-register-security"];
+const FLOOD_FEEDS: string[] = ["paloalto-psirt", "cisco-psirt", "fortinet-psirt", "cccs", "sekoia", "the-register-security", "aws-security-bulletins"];
 
 test("D-03 mapping: every source carries exactly the type the table assigns it", () => {
   assert.deepEqual(

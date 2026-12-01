@@ -1124,6 +1124,28 @@ export const SOURCES: SourceConfig[] = [
     family: "portswigger",
     url: "https://portswigger.net/research/rss",
   }),
+  // ---- Phase 24 wave A (SRC-16): Vercel-egress-verified additions ----
+  // AWS Security Bulletins (Phase 24 SRC-16 wave A): advisory type (advisory convention), Enterprise Security tier.
+  // Vercel-egress probe 2026-12-01 (preview, fetchWithValidatedRedirect): final URL https://aws.amazon.com/security/security-bulletins/rss/feed/, 200, application/rss+xml;charset=utf-8, 45,996 bytes, 32 items, 32 dated, newestAgeHours 23.6, medianGapDays 0, maxPerWindow 10.
+  // Robots 2026-12-01: allowed, no rule for the feed path (200 robots.txt). Terms 2026-12-01: personal-use licence; generic ban on "data mining, robots, or similar data gathering" tools; no aggregation, syndication or feed ban.
+  // Cap: maxPerWindow 10, so maxItems 5 caps a busy day (D-13).
+  defineSource({
+    id: "aws-security-bulletins",
+    name: "AWS Security Bulletins",
+    tier: "Enterprise Security",
+    sourceType: "advisory",
+    lang: "en",
+    publisher: "Amazon Web Services",
+    homepage: "https://aws.amazon.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-12-01",
+    verifiedAt: "2026-12-01",
+    termsCheckedAt: "2026-12-01",
+    family: "aws",
+    url: "https://aws.amazon.com/security/security-bulletins/rss/feed/",
+    maxItems: 5,
+  }),
 ];
 
 // Rejected URLs (vendor configured through another feed, not gaps):
