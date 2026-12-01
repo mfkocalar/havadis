@@ -132,6 +132,8 @@ export async function fetchFeed(
     const articles = items
       .map((item) => normalize(item, source))
       .filter((article) => article !== null);
+    // The feed delivered items and none normalised: format drift, not an empty feed (WR-02).
+    if (items.length > 0 && articles.length === 0) return fail("invalid-feed", res.status);
     const times = articles.map((a) => Date.parse(a.publishedAt)).filter((t) => Number.isFinite(t));
 
     return {

@@ -163,7 +163,7 @@ export function parseItemsRecord(raw: string): ItemsRecord | null {
   return { v: 1, etag, lastModified, fetchedAt: o.fetchedAt, items };
 }
 
-/** Serializes a record, dropping its oldest items until it fits in `ITEMS_RECORD_MAX_BYTES` (A6). */
+/** Serializes a record, writing only items `parseItem` accepts, then dropping the oldest until it fits in `ITEMS_RECORD_MAX_BYTES` (A6). */
 export function serializeItemsRecord(rec: ItemsRecord): string {
   const encode = (items: StoredItem[]) =>
     JSON.stringify({
@@ -179,7 +179,7 @@ export function serializeItemsRecord(rec: ItemsRecord): string {
         mentionedCves: i.mentionedCves,
       })),
     });
-  let items = rec.items;
+  let items = rec.items.filter((i) => parseItem(i) !== null);
   let json = encode(items);
   const oldestFirst = [...items].sort((a, b) => Date.parse(a.publishedAt) - Date.parse(b.publishedAt));
   for (const oldest of oldestFirst) {
