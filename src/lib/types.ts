@@ -131,6 +131,15 @@ export type SourceConfig = {
    * is never built from feed text.
    */
   titleInclude?: RegExp;
+  /**
+   * A config-only deny pattern (Phase 24 D-07), used only where a deny-list
+   * is the right shape (Risky Business "Sponsored:"): articles whose title
+   * matches are dropped before the lookback and the cap. Same rules as
+   * `titleInclude`: starts with `^`, carries neither the `g` nor the `y`
+   * flag, never built from feed text. A title that matches both patterns is
+   * dropped: the exclude wins.
+   */
+  titleExclude?: RegExp;
 };
 
 /** The common shape every feed item is normalized into. */

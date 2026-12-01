@@ -118,6 +118,15 @@ test("filter or cap vocabulary", () => {
     filterOrCapText(makeSource({ maxItems: 5, titleInclude: /malware/i })),
     "Capped at 5 items. Filtered by title.",
   );
+  assert.equal(filterOrCapText(makeSource({ titleExclude: /^Sponsored:/ })), "Filtered by title");
+  assert.equal(
+    filterOrCapText(makeSource({ maxItems: 5, titleExclude: /^Sponsored:/ })),
+    "Capped at 5 items. Filtered by title.",
+  );
+  assert.equal(
+    filterOrCapText(makeSource({ titleInclude: /malware/i, titleExclude: /^Sponsored:/ })),
+    "Filtered by title",
+  );
 });
 
 test("detail line only for backing-off and degraded", () => {
