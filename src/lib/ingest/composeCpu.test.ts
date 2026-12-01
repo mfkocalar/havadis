@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { makeSource } from "../../../test/fixtures/makeArticle.ts";
 import { SOURCES } from "../config/sources.ts";
 import { LOOKBACK_HOURS } from "../config/sourceTypes.ts";
 import { parseBudgetLine, type BudgetLine } from "../budgetLine.ts";
@@ -24,6 +26,10 @@ import { runIngest } from "./runIngest.ts";
  * fixture switch (set only on the build step, never on npm test) cannot swap
  * the pipeline for the committed fixture edition. "Runs in CI" means the
  * existing npm test step.
+ *
+ * Precision: the compared value is the budget line's integer cpuMs, rounded
+ * once by formatBudgetLine with Math.round from (user + system) / 1000, the
+ * number production logs. No other rounding and no tolerance is applied.
  */
 
 const COMPOSE_CPU_LIMIT_MS = 1500;
@@ -193,4 +199,46 @@ test("a regeneration over at least 120 fixture sources stays within 1,500 ms of 
   assert.ok(edition.articles.length > 0, "the edition has articles");
   t.diagnostic(`cpuMs ${line?.cpuMs} ms ${line?.ms} sources ${sources.length} bytes ${totalBytes} articles ${edition.articles.length}`);
   assert.equal(checkComposeCpu(line), null);
+});
+
+const edLine = (over: Partial<BudgetLine>): BudgetLine => ({
+  p: "edition", ok: 1, ms: 0, cpuMs: 0, n: 1, bytes: 1, rcW: 1, rcR: 0, kvCmd: 0, ...over,
+});
+
+test("checkComposeCpu passes 1500, fails 1501, and fails a rejected or missing edition line", () => {
+  assert.equal(checkComposeCpu(edLine({ cpuMs: 1500 })), null);
+  assert.match(checkComposeCpu(edLine({ cpuMs: 1501 })) ?? "", /1501/);
+  assert.equal(checkComposeCpu(edLine({ ok: 0, cpuMs: 10 })), "edition rejected");
+  assert.equal(checkComposeCpu(null), "no edition budget line");
+});
+
+test("buildFixtureSources never returns fewer than 120 sources nor fewer than the enabled registry", () => {
+  const big = buildFixtureSources(Array.from({ length: 130 }, () => makeSource()));
+  assert.equal(big.length, 130);
+  const small = buildFixtureSources(Array.from({ length: 3 }, () => makeSource()));
+  assert.equal(small.length, 120);
+  for (const list of [big, small]) {
+    for (const key of ["id", "url"] as const) assert.equal(new Set(list.map((s) => s[key])).size, list.length);
+    assert.equal(new Set(list.map((s) => new URL(s.url).host)).size, list.length);
+  }
+});
+
+test("buildFixtureBodies throws on a body above its source's cap and not on the real registry shape", () => {
+  // A lone source has the largest cap (2 MiB), so it gets the 6 MiB profile.
+  assert.throws(() => buildFixtureBodies([makeSource()], SEED), /is \d+ bytes, over its 2097152 byte cap/);
+  const sources = buildFixtureSources(SOURCES);
+  assert.equal(buildFixtureBodies(sources, SEED).size, sources.length);
+});
+
+test("buildFixtureBodies is deterministic for a seed and differs for another", () => {
+  const sources = buildFixtureSources(Array.from({ length: 3 }, () => makeSource({ maxBodyBytes: 10 * MiB })));
+  const digest = (seed: number): string => {
+    const h = createHash("sha256");
+    for (const [url, body] of [...buildFixtureBodies(sources, seed)].sort(([a], [b]) => (a < b ? -1 : 1))) {
+      h.update(url).update(body);
+    }
+    return h.digest("hex");
+  };
+  assert.equal(digest(SEED), digest(SEED));
+  assert.notEqual(digest(SEED), digest(SEED + 1));
 });
