@@ -4,6 +4,7 @@ import { DEFAULT_POLL_TIER, SOURCES } from "./sources.ts";
 import { COVERAGE_GAPS, GAP_REASON_LABEL, REMOVED_SOURCES } from "./sourceLog.ts";
 import { SOURCE_TYPES } from "./sourceTypes.ts";
 import { TIER_WEIGHT } from "./ranking.ts";
+import { makeSource } from "../../../test/fixtures/makeArticle.ts";
 import type { FeedProtocol, LicencePolicy, PollTier, SourceTier, SourceType } from "../types.ts";
 
 /**
@@ -414,6 +415,40 @@ test("every titleInclude keeps its on-topic sample titles and drops its marketin
   }
 });
 
+// Phase 24 D-07: titleExclude cases; plan 24-05 adds Risky Business ("Sponsored:") with its keep and drop titles.
+const TITLE_EXCLUDE_CASES: Record<string, { keep: string[]; drop: string[] }> = {};
+
+test("every titleExclude is anchored, stateless and linear (Phase 24 D-07)", () => {
+  const hostile = "a ".repeat(50_000) + "x";
+  assert.equal(hostile.length, 100_001);
+  for (const source of SOURCES) {
+    if (source.titleExclude === undefined) continue;
+    const re = source.titleExclude;
+    assert.ok(re instanceof RegExp, `${source.id}: titleExclude must be a RegExp`);
+    assert.ok(re.source.startsWith("^"), `${source.id}: titleExclude must start with ^`);
+    assert.equal(re.global, false, `${source.id}: titleExclude must not carry the g flag`);
+    assert.equal(re.sticky, false, `${source.id}: titleExclude must not carry the y flag`);
+    const t0 = performance.now();
+    re.test(hostile);
+    const ms = performance.now() - t0;
+    assert.ok(ms < 500, `${source.id}: titleExclude took ${ms} ms on a 100,001-character title`);
+  }
+});
+
+test("every titleExclude drops its sample titles and keeps its other sample titles (Phase 24 D-07)", () => {
+  assert.deepEqual(
+    SOURCES.filter((s) => s.titleExclude !== undefined).map((s) => s.id).sort(),
+    Object.keys(TITLE_EXCLUDE_CASES).sort(),
+    "the ids that set titleExclude must equal the TITLE_EXCLUDE_CASES keys"
+  );
+  for (const [id, cases] of Object.entries(TITLE_EXCLUDE_CASES)) {
+    const re = SOURCES.find((s) => s.id === id)?.titleExclude;
+    assert.ok(re, `${id}: titleExclude must be configured`);
+    for (const title of cases.keep) assert.ok(!re.test(title), `${id}: must keep "${title}"`);
+    for (const title of cases.drop) assert.ok(re.test(title), `${id}: must drop "${title}"`);
+  }
+});
+
 // Phase 23 SRC-09: the full registry model.
 
 const POLL_TIERS: readonly PollTier[] = ["P0", "P1", "P2", "P3"];
@@ -509,6 +544,45 @@ test("verifiedAt and addedAt are real calendar dates and addedAt is not after ve
   }
 });
 
+// Phase 24 D-09, D-16: outlets whose items mostly re-report others' disclosures.
+const EXPECTED_RELATIONS: Record<string, "rewriter"> = {
+  hackread: "rewriter",
+  "hacker-news": "rewriter",
+  "help-net-security": "rewriter",
+};
+
+test("exactly the D-16 sources carry relation rewriter", () => {
+  assert.deepEqual(
+    SOURCES.filter((s) => s.relation !== undefined).map((s) => s.id).sort(),
+    Object.keys(EXPECTED_RELATIONS).sort()
+  );
+  for (const [id, relation] of Object.entries(EXPECTED_RELATIONS)) {
+    assert.equal(SOURCES.find((s) => s.id === id)?.relation, relation, id);
+  }
+});
+
+// Phase 24 D-04: a source added from 2026-12-01 on needs a real robots and terms review date.
+const TERMS_FROM = "2026-12-01";
+const needsTerms = (s: { addedAt: string }): boolean => s.addedAt >= TERMS_FROM;
+const termsOk = (s: { termsCheckedAt?: string }): boolean =>
+  typeof s.termsCheckedAt === "string" && isCalendarDate(s.termsCheckedAt) && s.termsCheckedAt >= TERMS_FROM;
+/** The invariant: a source that needs a terms review has a valid one. */
+const termsInvariantHolds = (s: { addedAt: string; termsCheckedAt?: string }): boolean => !needsTerms(s) || termsOk(s);
+
+test("every source added from 2026-12-01 carries a real termsCheckedAt on or after that date (D-04)", () => {
+  assert.equal(termsInvariantHolds(makeSource({ addedAt: "2026-12-01" })), false, "a missing termsCheckedAt must fail");
+  assert.equal(termsInvariantHolds(makeSource({ addedAt: "2026-12-01", termsCheckedAt: "2026-02-30" })), false, "a rollover date must fail");
+  assert.equal(termsInvariantHolds(makeSource({ addedAt: "2026-12-01", termsCheckedAt: "2026-11-30" })), false, "a date before the rule must fail");
+  assert.equal(termsInvariantHolds(makeSource({ addedAt: "2026-12-01", termsCheckedAt: "2026-12-01" })), true);
+  assert.equal(termsInvariantHolds(makeSource({ addedAt: "2026-11-30" })), true, "an older source is exempt");
+  for (const source of SOURCES) {
+    assert.ok(termsInvariantHolds(source), `${source.id}: addedAt ${source.addedAt} needs a termsCheckedAt of ${TERMS_FROM} or later`);
+    if (source.termsCheckedAt !== undefined) {
+      assert.ok(isCalendarDate(source.termsCheckedAt), `${source.id}: termsCheckedAt "${source.termsCheckedAt}"`);
+    }
+  }
+});
+
 test("the removed-source log has 7 entries and the gap list 8, with ids unique across both and SOURCES", () => {
   assert.equal(REMOVED_SOURCES.length, 7);
   assert.equal(COVERAGE_GAPS.length, 8);
@@ -532,10 +606,10 @@ test("every removed reason and gap label is non-empty and at most 110 code point
   for (const removed of REMOVED_SOURCES) assert.ok(removed.name.trim().length > 0, `${removed.id}: name`);
 });
 
-test("GAP_REASON_LABEL has exactly the six reason codes, and every gap uses one", () => {
+test("GAP_REASON_LABEL has exactly the seven reason codes, and every gap uses one", () => {
   assert.deepEqual(
     Object.keys(GAP_REASON_LABEL).sort(),
-    ["format-only", "mixed-feed", "no-feed", "non-english", "unreachable", "volume"]
+    ["format-only", "mixed-feed", "no-feed", "non-english", "not-permitted", "unreachable", "volume"]
   );
   for (const gap of COVERAGE_GAPS) {
     assert.ok(gap.reason in GAP_REASON_LABEL, `${gap.id}: reason "${gap.reason}" has no label`);

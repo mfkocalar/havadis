@@ -100,6 +100,18 @@ export type SourceConfig = {
    * keep families separate: over-splitting only under-counts corroboration.
    */
   family: string;
+  /**
+   * Phase 24 D-09: marks an outlet whose items are mostly re-reports of other
+   * outlets' or vendors' disclosures, with little original reporting. Internal
+   * only, never rendered; Phase 25 SRC-17 consumes it.
+   */
+  relation?: "rewriter";
+  /**
+   * `YYYY-MM-DD` of the Phase 24 D-04 robots and terms review of this feed.
+   * Internal only, never rendered; required for every source added from
+   * Phase 24 on.
+   */
+  termsCheckedAt?: string;
   url: string;
   /**
    * Per-source escape hatch, set only on live-probe evidence: admits one

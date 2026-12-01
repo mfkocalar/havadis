@@ -261,6 +261,7 @@ export const SOURCES: SourceConfig[] = [
     verifiedAt: "2026-09-22",
     family: "hacker-news",
     url: "https://feeds.feedburner.com/TheHackersNews",
+    relation: "rewriter", // D-16: a high share of items re-report vendor disclosures and other outlets' stories (borderline mark, D-16)
   }),
   defineSource({
     id: "help-net-security",
@@ -276,6 +277,7 @@ export const SOURCES: SourceConfig[] = [
     verifiedAt: "2026-09-22",
     family: "help-net-security",
     url: "https://www.helpnetsecurity.com/feed/",
+    relation: "rewriter", // D-16: most items are summaries of vendor reports, releases and other outlets' news
   }),
   defineSource({
     id: "techcrunch-security",
@@ -328,6 +330,7 @@ export const SOURCES: SourceConfig[] = [
     region: "global",
     addedAt: "2026-10-02",
     verifiedAt: "2026-10-02",
+    relation: "rewriter", // D-16: most items re-report other outlets' and vendors' disclosures
   }),
   defineSource({
     id: "databreaches",

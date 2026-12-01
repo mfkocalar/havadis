@@ -75,7 +75,7 @@ export const REMOVED_SOURCES: readonly RemovedSource[] = [
 ];
 
 /** Why a feed is not configured; the page prints `GAP_REASON_LABEL[code]`. */
-export type GapReason = "no-feed" | "format-only" | "volume" | "unreachable" | "non-english" | "mixed-feed";
+export type GapReason = "no-feed" | "format-only" | "volume" | "unreachable" | "non-english" | "mixed-feed" | "not-permitted";
 
 /** A source Havadis wants to cover and could not (Phase 7.1 SRC-06, SRC-07; D-08 to D-10, D-22): never scraped. */
 export type CoverageGap = {
@@ -95,6 +95,7 @@ export const GAP_REASON_LABEL: Record<GapReason, string> = {
   unreachable: "The feed could not be reached reliably from Havadis servers.",
   "non-english": "No English feed.",
   "mixed-feed": "Mixed feed with no way to keep only security items.",
+  "not-permitted": "The publisher's robots rules or terms do not allow reading its feed.",
 };
 
 export const COVERAGE_GAPS: readonly CoverageGap[] = [
