@@ -79,6 +79,18 @@ test("parseHealthRecord: malformed JSON, bad fails, unknown reason, non-finite o
   for (const b of bad) assert.equal(parseHealthRecord(b), null, b);
 });
 
+test("parseHealthRecord and parseItemsRecord: times outside the Date range give null; the range ends are kept", () => {
+  const fields = ["okAt", "newestItemAt", "gapMs", "firstFailAt", "fullAt", "nextAt", "checkedAt"] as const;
+  for (const f of fields) {
+    for (const v of [1e300, -1e300, 8.64e15 + 1]) {
+      assert.equal(parseHealthRecord(raw({ ...health, [f]: v })), null, `${f} ${v}`);
+    }
+  }
+  const ends = { ...health, nextAt: 8.64e15, okAt: -8.64e15 };
+  assert.deepEqual(parseHealthRecord(serializeHealthRecord(ends)), ends);
+  assert.equal(parseItemsRecord(raw({ ...record([]), fetchedAt: 1e300 })), null);
+});
+
 test("parseHealthRecord drops unknown extra fields", () => {
   const parsed = parseHealthRecord(raw({ ...health, enabled: false, extra: "x" }));
   assert.deepEqual(parsed, health);

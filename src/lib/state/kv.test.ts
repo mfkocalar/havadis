@@ -15,7 +15,7 @@ import {
 import { runIngest } from "../ingest/runIngest.ts";
 import type { FetchOutcome } from "../ingest/outcome.ts";
 import type { HealthRecord } from "../ingest/health.ts";
-import { serializeHealthRecord, serializeItemsRecord, type ItemsRecord } from "./store.ts";
+import { parseHealthRecord, serializeHealthRecord, serializeItemsRecord, type ItemsRecord, type Store } from "./store.ts";
 import { makeArticle, makeSource } from "../../../test/fixtures/makeArticle.ts";
 import type { SourceConfig } from "../types.ts";
 
@@ -78,6 +78,7 @@ type FakeOpts = {
   failHgetall?: unknown;
   failMget?: unknown;
   failWrite?: unknown;
+  failMset?: unknown;
   hgetallResult?: unknown;
   mgetResult?: unknown;
 };
@@ -112,6 +113,7 @@ function fakeKv(opts: FakeOpts = {}) {
     async mset(entries) {
       calls.push("mset");
       if (opts.failWrite) throw opts.failWrite;
+      if (opts.failMset) throw opts.failMset;
       for (const [k, v] of Object.entries(entries)) strings.set(k, v);
       return "OK";
     },
@@ -281,7 +283,7 @@ test("repeated KV-down regenerations write nothing; when KV returns the next run
   const healthy = fakeKv();
   const back = createStore(PROD, () => healthy.client);
   await runIngest(sources, NOW + 3 * HOUR, { fetchFeed, store: back, emit: () => {} });
-  assert.deepEqual(healthy.calls, ["hgetall", "mget", "hset", "mset"]);
+  assert.deepEqual(healthy.calls, ["hgetall", "mget", "mset", "hset"]);
 });
 
 test("a failed write is logged as the write class and the run still returns", async () => {
@@ -340,6 +342,117 @@ test("fields for ids outside the requested set are ignored", async () => {
   const fake = fakeKv({ hgetallResult: ["gone", serializeHealthRecord(REC), "a", serializeHealthRecord(REC)], mgetResult: [null] });
   const snap = await createStore(PROD, () => fake.client).load(["a"]);
   assert.deepEqual([...(snap?.health.keys() ?? [])], ["a"]);
+});
+
+// ---- read boundary (CR-01, WR-04, WR-06) ----
+
+const oneArticle = () => makeArticle({ title: "fresh", url: "https://fixture.test/fresh", publishedAt: hoursAgo(1) });
+
+test("CR-01: a stored health record with times of 1e300 is no state, so the source is fetched, healthy, and its record is overwritten", async () => {
+  const source = makeSource({ id: "a", pollTier: "P3" });
+  const fake = fakeKv();
+  fake.hash.set("a", serializeHealthRecord({ ...REC, okAt: 1e300, nextAt: 1e300 }));
+  fake.strings.set(kvItemsKey("a"), serializeItemsRecord(ITEMS));
+  const store = createStore(PROD, () => fake.client);
+  const validators: unknown[] = [];
+  const fetchFeed = async (_s: SourceConfig, v: unknown) => {
+    validators.push(v);
+    return okOutcome([oneArticle()]);
+  };
+  const r = await runIngest([source], NOW, { fetchFeed: fetchFeed as never, store, emit: () => {} });
+  assert.deepEqual(validators, [null], "fetched once, unconditionally");
+  assert.deepEqual(r.articles.map((a) => a.title), ["fresh"]);
+  assert.equal(r.views[0].status, "healthy");
+  assert.deepEqual(r.counts, { ok: 1, notModified: 0, skipped: 0, error: 0 });
+  assert.equal(parseHealthRecord(fake.hash.get("a") ?? "")?.okAt, NOW, "the bad record is overwritten");
+});
+
+test("WR-06: an HGETALL reply that is a plain object takes the KV-down path with one fixed line and no writes", async () => {
+  const warn = mock.method(console, "warn", () => {});
+  const sources = manySources(3, () => "P0");
+  const fake = fakeKv({ hgetallResult: { [sources[0].id]: serializeHealthRecord(REC) } });
+  const store = createStore(PROD, () => fake.client);
+  let fetched = 0;
+  const fetchFeed = async (s: SourceConfig) => {
+    fetched++;
+    return okOutcome([makeArticle({ title: `t ${s.id}`, url: `https://fixture.test/${s.id}`, publishedAt: hoursAgo(1) })]);
+  };
+  const r = await runIngest(sources, NOW, { fetchFeed: fetchFeed as never, store, emit: () => {} });
+  assert.equal(fetched, 3);
+  assert.deepEqual(new Set(r.views.map((v) => v.status)), new Set(["unknown"]));
+  assert.equal(fake.calls.filter((c) => c === "hset" || c === "mset").length, 0);
+  assert.deepEqual(warn.mock.calls.map((c) => c.arguments), [['kv {"op":"read","class":"other"}']]);
+});
+
+test("WR-04: a client that cannot be built is the KV-down store with one fixed config line; the sentinel never reaches the console", async () => {
+  const sinks = (["warn", "info", "error", "log"] as const).map((m) => mock.method(console, m, () => {}));
+  const makeClient = () => {
+    throw Object.assign(new Error("Invalid URL SENTINEL-URL-https://secret.test/x"), { name: "UrlError" });
+  };
+  let store!: Store;
+  assert.doesNotThrow(() => {
+    store = createStore(PROD, makeClient);
+  });
+  assert.equal(store.writable, false);
+  assert.equal(await store.load(["a"]), null);
+  assert.equal(store.commands(), 0);
+  const sources = manySources(3, () => "P0");
+  let fetched = 0;
+  const fetchFeed = async (s: SourceConfig) => {
+    fetched++;
+    return okOutcome([makeArticle({ title: `t ${s.id}`, url: `https://fixture.test/${s.id}`, publishedAt: hoursAgo(1) })]);
+  };
+  const r = await runIngest(sources, NOW, { fetchFeed: fetchFeed as never, store, emit: () => {} });
+  assert.equal(fetched, 3);
+  assert.deepEqual(new Set(r.views.map((v) => v.status)), new Set(["unknown"]));
+  const printed = sinks.flatMap((s) => s.mock.calls.map((c) => c.arguments));
+  assert.ok(printed.every((args) => args.every((a) => !String(a).includes("SENTINEL-URL"))));
+  assert.deepEqual(printed, [['kv {"op":"config","class":"other"}']]);
+});
+
+test("save writes items first and health second, so health never lands without its items", async () => {
+  const fake = fakeKv();
+  const store = createStore(PROD, () => fake.client);
+  await store.save({ health: new Map([["a", REC]]), items: new Map([["a", ITEMS]]) });
+  assert.deepEqual(fake.calls, ["mset", "hset"]);
+});
+
+test("a failed items write sends no health write, logs one write line, and the run still returns every view", async () => {
+  const warn = mock.method(console, "warn", () => {});
+  const sources = manySources(3, () => "P0");
+  const fake = fakeKv({ failMset: new TypeError("fetch failed") });
+  const store = createStore(PROD, () => fake.client);
+  const result = await runIngest(sources, NOW, { fetchFeed: scriptedFetch(sources, () => 1) as never, store, emit: () => {} });
+  assert.equal(result.views.length, 3);
+  assert.deepEqual(fake.calls, ["hgetall", "mget", "mset"], "hset never follows a failed mset");
+  assert.equal(fake.hash.size, 0);
+  assert.deepEqual(warn.mock.calls.map((c) => c.arguments), [['kv {"op":"write","class":"network"}']]);
+});
+
+test("a health-only save sends hset alone", async () => {
+  const fake = fakeKv();
+  const store = createStore(PROD, () => fake.client);
+  await store.save({ health: new Map([["a", REC]]), items: new Map() });
+  assert.deepEqual(fake.calls, ["hset"]);
+});
+
+test("SDK pin: the real 1.41.0 client with automaticDeserialization false returns HGETALL as a flat array and MGET as an array", async () => {
+  const sent: string[] = [];
+  mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+    const body = JSON.parse(String(init.body)) as unknown[];
+    // The SDK sends HGETALL on its own and auto-pipelines MGET as a one-command pipeline.
+    const piped = Array.isArray(body[0]);
+    const cmd = String(piped ? (body[0] as unknown[])[0] : body[0]).toLowerCase();
+    sent.push(cmd);
+    const result = cmd === "hgetall" ? ["a", serializeHealthRecord(REC)] : [serializeItemsRecord(ITEMS)];
+    return new Response(JSON.stringify(piped ? [{ result }] : { result }), { status: 200, headers: { "content-type": "application/json" } });
+  });
+  const store = createStore(PROD);
+  const snap = await store.load(["a"]);
+  assert.ok(snap);
+  assert.deepEqual(snap.health.get("a"), REC);
+  assert.deepEqual(snap.items.get("a"), ITEMS);
+  assert.deepEqual(sent.sort(), ["hgetall", "mget"], "exactly two requests");
 });
 
 // ---- no-leak (T-23-24) ----
