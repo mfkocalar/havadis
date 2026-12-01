@@ -64,7 +64,11 @@ const OTHER_ERROR: FetchOutcome = {
  * AR-03 step 2). With a snapshot, `decide` picks who is fetched; a source that
  * is skipped, answers 304 or fails still contributes its stored last-good
  * items, re-windowed at `now`; health changes only for sources fetched this
- * run and items only for sources that answered 200. The store is saved at most
+ * run and items only for sources that answered 200. With a store, a 304 for a
+ * source with no stored items is an invalid-feed failure with backoff, a
+ * zero-failure health record without readable items counts as no state, and a
+ * stored record whose view cannot be built counts as no state, so stored data
+ * can never drop a source. The store is saved at most
  * once, only when something changed, and a failed save changes nothing. At most
  * `PER_HOST_LIMIT` fetches run at once per host. Never throws; never reads the
  * wall clock (`now` is passed).
@@ -89,13 +93,25 @@ export async function runIngest(
   }
 
   const runOne = async (source: SourceConfig): Promise<SourceResult> => {
-    const rec = snapshot?.health.get(source.id) ?? null;
+    let rec = snapshot?.health.get(source.id) ?? null;
     const stored = snapshot?.items.get(source.id) ?? null;
+    // A zero-failure record without readable items is not usable state: cold start (WR-01, user decision 2026-12-01).
+    // A failing record without items stays, so its backoff and Retry-After still win (D-10).
+    if (rec !== null && rec.fails === 0 && stored === null) rec = null;
+    // Stored data can never drop a source: a record whose view cannot be built is no state (CR-01).
+    let storedView = unknownSourceView(source.id);
+    if (rec !== null) {
+      try {
+        storedView = toSourceView(source.id, rec, now);
+      } catch {
+        rec = null;
+      }
+    }
     const lastGood = (): Article[] =>
       stored ? applySourceWindow(articlesFromRecord(stored, source), source, now) : [];
     const decision = snapshot ? decide(rec, stored !== null, now) : { fetch: true as const, conditional: false };
     if (!decision.fetch) {
-      return { articles: lastGood(), view: toSourceView(source.id, rec, now), count: "skipped" };
+      return { articles: lastGood(), view: storedView, count: "skipped" };
     }
 
     const fetchOnce = async (validators: Parameters<typeof fetchFeed>[1]): Promise<FetchOutcome> => {
@@ -114,6 +130,10 @@ export async function runIngest(
       // A 304 with nothing stored to serve: one unconditional refetch, the first outcome is discarded.
       conditional = false;
       outcome = await fetchOnce(null);
+      // Still 304 with nothing to serve and a record to back off: not a usable feed response (WR-01).
+      if (outcome.kind === "not-modified" && snapshot !== null) {
+        outcome = { kind: "error", reason: "invalid-feed", status: 304, retryAfterMs: null, durationMs: outcome.durationMs };
+      }
     }
 
     const count = outcome.kind === "ok" ? "ok" : outcome.kind === "error" ? "error" : "notModified";
@@ -121,7 +141,13 @@ export async function runIngest(
     if (snapshot === null) return { articles, view: unknownSourceView(source.id), count };
 
     const health = applyOutcome(rec, outcome, source, conditional, now);
-    const result: SourceResult = { articles, view: toSourceView(source.id, health, now), count, health };
+    let view = unknownSourceView(source.id);
+    try {
+      view = toSourceView(source.id, health, now);
+    } catch {
+      // The record and items are still written; only the view falls back.
+    }
+    const result: SourceResult = { articles, view, count, health };
     if (outcome.kind === "ok") {
       result.items = {
         v: 1,

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   HEALTH_POLICY,
+  MAX_WAIT_MS,
   applyOutcome,
   backoffMs,
   decide,
@@ -12,7 +13,7 @@ import {
   unknownSourceView,
   type HealthRecord,
 } from "./health.ts";
-import type { FetchOutcome } from "./outcome.ts";
+import { RETRY_AFTER_CAP_MS, type FetchOutcome } from "./outcome.ts";
 import { makeArticle, makeSource } from "../../../test/fixtures/makeArticle.ts";
 import type { ErrorReason } from "../types.ts";
 
@@ -231,6 +232,28 @@ test("a success after a failure keeps a legitimate Retry-After of 2 h (guard)", 
   const failed = rec({ fails: 1, firstFailAt: NOW - HOUR, reason: "rate-limited", nextAt: NOW + 2 * HOUR });
   assert.equal(applyOutcome(failed, ok([]), src, false, NOW).nextAt, NOW + 2 * HOUR);
   assert.equal(applyOutcome(failed, notModified, src, true, NOW).nextAt, NOW + 2 * HOUR);
+});
+
+test("MAX_WAIT_MS is 24 h and no nextAt applyOutcome writes is ever beyond now plus that (guard)", () => {
+  assert.equal(MAX_WAIT_MS, 24 * HOUR);
+  const reasons = Object.keys(HEALTH_POLICY.backoffCapMs) as ErrorReason[];
+  for (const reason of reasons) {
+    for (let fails = 1; fails <= 40; fails++) {
+      for (const retryAfterMs of [null, RETRY_AFTER_CAP_MS]) {
+        let r: HealthRecord | null = rec({ fails: fails - 1, firstFailAt: NOW - HOUR, reason });
+        r = applyOutcome(r, err(reason, retryAfterMs), src, false, NOW);
+        assert.ok(r.nextAt - NOW <= MAX_WAIT_MS, `${reason} fails ${fails} retryAfter ${retryAfterMs}`);
+      }
+    }
+  }
+  const poisoned = rec({ fails: 1, firstFailAt: NOW - HOUR, reason: "other", nextAt: NOW + 1e12 });
+  for (const tier of Object.keys(HEALTH_POLICY.tierIntervalMs) as Array<keyof typeof HEALTH_POLICY.tierIntervalMs>) {
+    const source = makeSource({ id: "tier", pollTier: tier });
+    for (const prior of [null, rec(), poisoned]) {
+      assert.ok(applyOutcome(prior, ok([]), source, false, NOW).nextAt - NOW <= MAX_WAIT_MS, `ok ${tier}`);
+      assert.ok(applyOutcome(prior, notModified, source, true, NOW).nextAt - NOW <= MAX_WAIT_MS, `304 ${tier}`);
+    }
+  }
 });
 
 // ---- deriveStatus ----

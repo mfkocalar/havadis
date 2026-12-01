@@ -30,6 +30,9 @@ export const HEALTH_POLICY = {
   cadenceMinDates: 3,
 };
 
+/** The longest wait any writer schedules: the backoff caps, the 12 h Retry-After cap and the P3 interval plus jitter all fit under it. */
+export const MAX_WAIT_MS = Math.max(...Object.values(HEALTH_POLICY.backoffCapMs));
+
 /** What the store keeps per source about its health. Times are epoch milliseconds. */
 export type HealthRecord = {
   okAt: number | null;
@@ -106,14 +109,16 @@ export function medianGap(dates: readonly number[], now: number): number | null 
 /**
  * Whether to fetch a source now, and whether conditionally. No record: fetch.
  * `now` at or past `nextAt` fetches, earlier skips (never before the tier, the
- * backoff or a Retry-After). A fetch is conditional only when a stored items
- * record exists and a full fetch happened within `forcedFullMs`, so a stuck
- * validator cannot freeze a source (T-23-19).
+ * backoff or a Retry-After). Stored records are untrusted (T-23-29), so a
+ * `nextAt` more than `MAX_WAIT_MS` ahead is not believed and fetches. A fetch
+ * is conditional only when a stored items record exists and a full fetch
+ * happened within `forcedFullMs` and not in the future, so a stuck validator
+ * cannot freeze a source (T-23-19). There is no other override of the tier.
  */
 export function decide(rec: HealthRecord | null, hasItems: boolean, now: number): FetchDecision {
   if (rec === null) return { fetch: true, conditional: false };
-  if (now < rec.nextAt) return { fetch: false };
-  const fresh = rec.fullAt !== null && now - rec.fullAt <= HEALTH_POLICY.forcedFullMs;
+  if (now < rec.nextAt && rec.nextAt - now <= MAX_WAIT_MS) return { fetch: false };
+  const fresh = rec.fullAt !== null && rec.fullAt <= now && now - rec.fullAt <= HEALTH_POLICY.forcedFullMs;
   return { fetch: true, conditional: hasItems && fresh };
 }
 
@@ -142,7 +147,8 @@ export function applyOutcome(
   const tier = HEALTH_POLICY.tierIntervalMs[source.pollTier];
   const computed = now + tier + jitterMs(source.id, Object.keys(HEALTH_POLICY.tierIntervalMs).indexOf(source.pollTier), tier);
   // A Retry-After still in force from a failure before this success is honoured.
-  const nextAt = rec !== null && rec.fails > 0 ? Math.max(computed, rec.nextAt) : computed;
+  const nextAt = rec !== null && rec.fails > 0 ? Math.max(computed, Math.min(rec.nextAt, now + MAX_WAIT_MS)) : computed;
+  const priorNewest = rec?.newestItemAt == null ? null : Math.min(rec.newestItemAt, now);
   const base = {
     okAt: now,
     fails: 0,
@@ -154,7 +160,7 @@ export function applyOutcome(
   if (outcome.kind === "not-modified") {
     return {
       ...base,
-      newestItemAt: rec?.newestItemAt ?? null,
+      newestItemAt: priorNewest,
       gapMs: rec?.gapMs ?? null,
       fullAt: rec?.fullAt ?? null,
     };
@@ -163,7 +169,7 @@ export function applyOutcome(
   const dates = outcome.articles.map((a) => Date.parse(a.publishedAt));
   return {
     ...base,
-    newestItemAt: seen === null ? (rec?.newestItemAt ?? null) : Math.max(rec?.newestItemAt ?? seen, seen),
+    newestItemAt: seen === null ? priorNewest : Math.max(priorNewest ?? seen, seen),
     gapMs: medianGap(dates, now) ?? rec?.gapMs ?? null,
     fullAt: conditional ? (rec?.fullAt ?? null) : now,
   };
