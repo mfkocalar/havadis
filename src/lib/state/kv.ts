@@ -18,8 +18,9 @@ import {
  *
  * Layout: one hash `prod:v1:health` (a field per source id) and one string
  * `prod:v1:items:<id>` per source. A regeneration reads with one HGETALL and
- * one MGET in parallel and writes with one HSET and one MSET: at most 4
- * commands at any source count. Never `pipeline` or `multi`: each counts one
+ * one MGET in parallel and writes with one MSET and then, only when that
+ * succeeded, one HSET: at most 4 commands at any source count, and health
+ * never lands without its items. Never `pipeline` or `multi`: each counts one
  * extra command (Phase 21).
  *
  * Mode gate: only a production deployment writes. Previews, CI, fixture builds
@@ -28,7 +29,9 @@ import {
  * token.
  *
  * Fail open (SRC-14): any KV problem logs one fixed line and takes the KV-down
- * path (null snapshot, nothing saved, every status Unknown). The log carries
+ * path (null snapshot, nothing saved, every status Unknown). A client that
+ * cannot be built, and an HGETALL reply that is not an array, are the same
+ * path. The log carries
  * the operation and an error class only: an SDK error embeds the command body,
  * which for MSET holds feed titles, so no error text and no env value is ever
  * printed.
@@ -102,10 +105,17 @@ export function createStore(
     return NULL_STORE;
   }
   const writable = mode === "read-write";
-  const client = makeClient({
-    url: env.KV_REST_API_URL ?? "",
-    token: (writable ? env.KV_REST_API_TOKEN : env.KV_REST_API_READ_ONLY_TOKEN) ?? "",
-  });
+  let client: KvClient;
+  try {
+    client = makeClient({
+      url: env.KV_REST_API_URL ?? "",
+      token: (writable ? env.KV_REST_API_TOKEN : env.KV_REST_API_READ_ONLY_TOKEN) ?? "",
+    });
+  } catch {
+    // The caught error can carry the URL: it is never read or printed (T-23-24).
+    logKv("config", "other");
+    return NULL_STORE;
+  }
 
   let commands = 0;
   // `async` turns a synchronous throw into a rejection, so Promise.all always sees it.
@@ -124,13 +134,14 @@ export function createStore(
           issue(() => client.hgetall(KV_HEALTH_KEY)),
           ids.length > 0 ? issue(() => client.mget(...ids.map(kvItemsKey))) : Promise.resolve([]),
         ]);
-        if (!Array.isArray(values)) {
+        // null or undefined is an absent hash ("no state"); any other non-array reply is KV-down (WR-06).
+        const pairs = flat === null || flat === undefined ? [] : flat;
+        if (!Array.isArray(values) || !Array.isArray(pairs)) {
           logKv("read", "other");
           return null;
         }
         const wanted = new Set(ids);
         const snapshot: StateSnapshot = { health: new Map(), items: new Map() };
-        const pairs = Array.isArray(flat) ? flat : [];
         for (let i = 0; i + 1 < pairs.length; i += 2) {
           const [field, value] = [pairs[i], pairs[i + 1]];
           if (typeof field !== "string" || typeof value !== "string" || !wanted.has(field)) continue;
@@ -156,10 +167,9 @@ export function createStore(
         for (const [id, rec] of writes.health as Map<string, HealthRecord>) health[id] = serializeHealthRecord(rec);
         const items: Record<string, string> = {};
         for (const [id, rec] of writes.items as Map<string, ItemsRecord>) items[kvItemsKey(id)] = serializeItemsRecord(rec);
-        const sent: Promise<unknown>[] = [];
-        if (Object.keys(health).length > 0) sent.push(issue(() => client.hset(KV_HEALTH_KEY, health)));
-        if (Object.keys(items).length > 0) sent.push(issue(() => client.mset(items)));
-        await Promise.all(sent);
+        // Sequential: a failed items write throws before the health write is sent (WR-01).
+        if (Object.keys(items).length > 0) await issue(() => client.mset(items));
+        if (Object.keys(health).length > 0) await issue(() => client.hset(KV_HEALTH_KEY, health));
       } catch (err) {
         logKv("write", classifyKvError(err));
       }

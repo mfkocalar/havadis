@@ -67,7 +67,9 @@ const TITLE_MAX_CHARS = 1000;
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
-const isTime = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+// The ECMAScript Date range: a parsed time is always one `toSourceView` can format (CR-01).
+const MAX_DATE_MS = 8.64e15;
+const isTime = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= MAX_DATE_MS;
 const timeOrNull = (v: unknown): number | null | undefined =>
   v === null ? null : isTime(v) ? v : undefined;
 const codePoints = (s: string): number => [...s].length;
