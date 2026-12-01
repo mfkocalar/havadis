@@ -1,0 +1,196 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { SOURCES } from "../config/sources.ts";
+import { LOOKBACK_HOURS } from "../config/sourceTypes.ts";
+import { parseBudgetLine, type BudgetLine } from "../budgetLine.ts";
+import { produceEdition } from "../edition.ts";
+import { composeFrontPage } from "../pipeline/getFrontPage.ts";
+import { NULL_STORE } from "../state/store.ts";
+import type { SourceConfig } from "../types.ts";
+import { runIngest } from "./runIngest.ts";
+
+/**
+ * SRC-18 (D-13): compose CPU gate. One full edition regeneration over at
+ * least 120 synthetic sources is run through the real pipeline (runIngest, then
+ * composeFrontPage, wrapped by produceEdition), and the CPU is read from the
+ * `budget` line produceEdition logs: the same number production logs. It
+ * covers the whole regeneration (fetch handling, XML parse, compose), so it is
+ * an upper bound on compose CPU, and it fails above 1,500 ms.
+ *
+ * Hermetic: fetch is stubbed (only fixture.test urls answer), the store is
+ * NULL_STORE, and nothing here reads the wall clock or the global random
+ * source: the fixture is built from a seeded generator and a fixed NOW.
+ * The loader calls runIngest directly instead of getFrontPage, so the CI
+ * fixture switch (set only on the build step, never on npm test) cannot swap
+ * the pipeline for the committed fixture edition. "Runs in CI" means the
+ * existing npm test step.
+ */
+
+const COMPOSE_CPU_LIMIT_MS = 1500;
+const FIXTURE_MIN_SOURCES = 120;
+const NOW = Date.parse("2026-12-01T12:00:00.000Z");
+const SEED = 24;
+const MiB = 1024 * 1024;
+/** The fetch path's default body cap: MAX_BODY_BYTES at src/lib/pipeline/fetchSource.ts:27 (not exported). */
+const SHARED_CAP = 2 * MiB;
+/** The D-06 ceiling a fixture-only override may use. */
+const D06_CAP = 4 * MiB;
+
+const VOCAB = [
+  "exploited", "vulnerability", "ransomware", "malware", "breach",
+  "patch", "advisory", "zero-day", "botnet", "phishing",
+];
+
+/** Small seeded generator (mulberry32): deterministic, no global state. */
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const between = (rnd: () => number, lo: number, hi: number): number => lo + Math.floor(rnd() * (hi - lo + 1));
+const pick = <T,>(rnd: () => number, xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)] as T;
+const cveId = (rnd: () => number): string => `CVE-2026-${String(between(rnd, 1000, 99999)).padStart(5, "0")}`;
+const esc = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+const capOf = (s: SourceConfig): number => s.maxBodyBytes ?? SHARED_CAP;
+
+/**
+ * The big-body source (largest effective cap, lowest index on a tie) and the
+ * next three indices after it. shortcut: recomputed from the list it is given,
+ * so it is stable only when the registry holds a cap of at least 4 MiB (CISA's
+ * 10 MiB does); upgrade if the registry ever loses its large-cap source.
+ */
+function profileIndices(sources: readonly SourceConfig[]): { big: number; mids: number[] } {
+  let big = 0;
+  sources.forEach((s, i) => {
+    if (capOf(s) > capOf(sources[big] as SourceConfig)) big = i;
+  });
+  const mids: number[] = [];
+  for (let k = 1; mids.length < 3 && k < sources.length; k++) mids.push((big + k) % sources.length);
+  return { big, mids };
+}
+
+/**
+ * The enabled registry, padded by clones of its entries (modulo the enabled
+ * count) up to max(min, enabled count). Every source is an object spread of its
+ * registry entry with its own fixture host, so section, keyword, lookback, cap
+ * and filter config is the real one, including fields later plans add.
+ */
+function buildFixtureSources(registry: readonly SourceConfig[], min = FIXTURE_MIN_SOURCES): SourceConfig[] {
+  const enabled = registry.filter((s) => s.enabled);
+  const total = Math.max(min, enabled.length);
+  const out: SourceConfig[] = [];
+  for (let i = 0; i < total; i++) {
+    const base = enabled[i % enabled.length] as SourceConfig;
+    const url = `https://src${i}.fixture.test/feed.xml`;
+    out.push(
+      i < enabled.length
+        ? { ...base, url }
+        : { ...base, id: `${base.id}-fx${i}`, name: `${base.name} fx${i}`, family: `${base.family}-fx${i}`, url }
+    );
+  }
+  // Fixture-only override (the way CISA's own override admits its multi-MB body).
+  for (const m of profileIndices(out).mids) {
+    const s = out[m] as SourceConfig;
+    if (capOf(s) < D06_CAP) out[m] = { ...s, maxBodyBytes: D06_CAP };
+  }
+  return out;
+}
+
+/** One RSS 2.0 document per source url, sized by profile, deterministic for a seed. */
+function buildFixtureBodies(sources: readonly SourceConfig[], seed: number): Map<string, string> {
+  const { big, mids } = profileIndices(sources);
+  const bodies = new Map<string, string>();
+  sources.forEach((s, i) => {
+    const rnd = mulberry32(seed * 1_000_003 + i);
+    const target =
+      i === big ? 6 * MiB : mids.includes(i) ? 3 * MiB : 20 * 1024 + between(rnd, 0, 380 * 1024);
+    const items = Math.max(between(rnd, 10, 100), (s.maxItems ?? 0) + 5);
+    const lookbackMs = LOOKBACK_HOURS[s.sourceType] * 3_600_000;
+    const host = new URL(s.url).origin;
+
+    const heads: string[] = [];
+    for (let j = 0; j < items; j++) {
+      const goal = between(rnd, 180, 220);
+      const parts: string[] = [];
+      for (let c = between(rnd, 5, 10); c > 0; c--) parts.push(cveId(rnd));
+      let title = parts.join(" ");
+      for (let w = pick(rnd, VOCAB); title.length + w.length + 1 <= goal; w = pick(rnd, VOCAB)) title += ` ${w}`;
+      const pub = new Date(NOW - Math.floor(rnd() * 0.9 * lookbackMs)).toUTCString();
+      heads.push(
+        `<title>${esc(title)}</title><link>${host}/item-${j}</link><pubDate>${pub}</pubDate>`
+      );
+    }
+    const overhead = `<?xml version="1.0"?><rss version="2.0"><channel><title>${esc(s.name)}</title><link>${host}/</link><description>fixture</description></channel></rss>`.length;
+    const base = heads.reduce((n, h) => n + h.length + "<item><description></description></item>".length, overhead);
+    const perItem = Math.max(0, Math.floor((target - base) / items));
+
+    const docs: string[] = [];
+    heads.forEach((h) => {
+      let desc = "";
+      while (desc.length < perItem) {
+        desc += `${pick(rnd, VOCAB)} ${cveId(rnd)} allows remote code execution in the affected product, apply the vendor patch. `;
+      }
+      docs.push(`<item>${h}<description>${desc.slice(0, perItem)}</description></item>`);
+    });
+    const body =
+      `<?xml version="1.0"?><rss version="2.0"><channel><title>${esc(s.name)}</title>` +
+      `<link>${host}/</link><description>fixture</description>${docs.join("")}</channel></rss>`;
+    const bytes = Buffer.byteLength(body);
+    if (bytes > capOf(s)) throw new Error(`fixture body for ${s.id} is ${bytes} bytes, over its ${capOf(s)} byte cap`);
+    bodies.set(s.url, body);
+  });
+  return bodies;
+}
+
+/** Null when the edition line is within the limit, else the reason it is not. */
+function checkComposeCpu(line: BudgetLine | null, limit = COMPOSE_CPU_LIMIT_MS): string | null {
+  if (line === null) return "no edition budget line";
+  if (line.ok !== 1) return "edition rejected";
+  if (line.cpuMs > limit) return `cpuMs ${line.cpuMs} is over the ${limit} ms SRC-18 limit`;
+  return null;
+}
+
+test("a regeneration over at least 120 fixture sources stays within 1,500 ms of compose CPU (SRC-18)", async (t) => {
+  const sources = buildFixtureSources(SOURCES);
+  const bodies = buildFixtureBodies(sources, SEED);
+  assert.ok(sources.length >= FIXTURE_MIN_SOURCES, `fixture has ${sources.length} sources`);
+  const totalBytes = [...bodies.values()].reduce((n, b) => n + Buffer.byteLength(b), 0);
+  assert.ok(totalBytes >= 30 * MiB && totalBytes <= 60 * MiB, `fixture bodies total ${totalBytes} bytes`);
+
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const body = bodies.get(url);
+    if (body === undefined) throw new Error(`unexpected fetch ${url}`);
+    return new Response(body, { status: 200, headers: { "content-type": "application/rss+xml; charset=utf-8" } });
+  });
+  const logged: string[] = [];
+  t.mock.method(console, "info", (...args: unknown[]) => {
+    logged.push(String(args[0]));
+  });
+
+  let counts: { ok: number; notModified: number; skipped: number; error: number } | undefined;
+  const edition = await produceEdition(
+    NOW,
+    async (now, store) => {
+      const ingest = await runIngest(sources, now, { store });
+      counts = ingest.counts;
+      return { ...composeFrontPage(ingest.articles, now), sources: ingest.views };
+    },
+    NULL_STORE
+  );
+
+  const lines = logged.map(parseBudgetLine).filter((l) => l !== null && l.p === "edition");
+  assert.equal(lines.length, 1, "exactly one edition budget line");
+  const line = lines[0] ?? null;
+  assert.equal(counts?.ok, sources.length, `every fixture source parses ok: ${JSON.stringify(counts)}`);
+  assert.ok(edition.articles.length > 0, "the edition has articles");
+  t.diagnostic(`cpuMs ${line?.cpuMs} ms ${line?.ms} sources ${sources.length} bytes ${totalBytes} articles ${edition.articles.length}`);
+  assert.equal(checkComposeCpu(line), null);
+});
