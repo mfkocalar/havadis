@@ -107,9 +107,10 @@ export type SourceConfig = {
    * feed whose server mislabels a valid RSS/Atom body. Omitting it (the
    * default) rejects such a response before the body is read. The XML parse
    * remains the authority, so a non-feed body is still invalid-feed. Krebs
-   * uses "html".
+   * uses "html"; Siemens ProductCERT (Phase 24 wave B, D-06) serves a valid
+   * Atom feed as binary/octet-stream and will use "octet-stream".
    */
-  allowContentType?: "html";
+  allowContentType?: "html" | "octet-stream";
   /**
    * Positive-integer cap on how many articles this source may contribute
    * (Phase 5 D-07). Applied after the lookback window, keeping the newest.

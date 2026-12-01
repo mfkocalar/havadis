@@ -151,6 +151,68 @@ test("the same text/html body without an opt-in is invalid-feed", async () => {
   );
 });
 
+const ATOM =
+  '<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>t</title><entry><title>Entry 1</title>' +
+  '<link href="https://fixture.test/a1"/><id>urn:a1</id><updated>2026-10-04T10:00:00Z</updated></entry></feed>';
+const octetSource = makeSource({ id: "fx", url: "https://fixture.test/feed.xml", allowContentType: "octet-stream" });
+
+test("a valid Atom body labelled binary/octet-stream is invalid-feed without an opt-in", async () => {
+  await withFetch(
+    () => xml(ATOM, { "content-type": "binary/octet-stream" }),
+    async () => {
+      const out = await fetchFeed(source, null, NOW);
+      assert.equal(out.kind, "error");
+      if (out.kind === "error") assert.equal(out.reason, "invalid-feed");
+    }
+  );
+});
+
+test("the same body is ok for allowContentType octet-stream (Siemens ProductCERT)", async () => {
+  await withFetch(
+    () => xml(ATOM, { "content-type": "binary/octet-stream" }),
+    async () => {
+      const out = await fetchFeed(octetSource, null, NOW);
+      assert.equal(out.kind, "ok");
+      if (out.kind === "ok") assert.equal(out.articles.length, 1);
+    }
+  );
+});
+
+test("application/octet-stream is ok for allowContentType octet-stream", async () => {
+  await withFetch(
+    () => xml(ATOM, { "content-type": "application/octet-stream" }),
+    async () => {
+      const out = await fetchFeed(octetSource, null, NOW);
+      assert.equal(out.kind, "ok");
+    }
+  );
+});
+
+test("an HTML challenge body labelled binary/octet-stream is invalid-feed and plants no validator", async () => {
+  await withFetch(
+    () => xml("<html>Just a moment...</html>", { "content-type": "binary/octet-stream", etag: '"planted"' }),
+    async () => {
+      const out = await fetchFeed(octetSource, null, NOW);
+      assert.equal(out.kind, "error");
+      if (out.kind !== "error") return;
+      assert.equal(out.reason, "invalid-feed");
+      assert.equal(out.status, 200);
+      assert.ok(!("etag" in out), "an error outcome carries no validator");
+    }
+  );
+});
+
+test("one value admits exactly one extra family: text/html is invalid-feed for octet-stream", async () => {
+  await withFetch(
+    () => xml(TWO_ITEMS, { "content-type": "text/html" }),
+    async () => {
+      const out = await fetchFeed(octetSource, null, NOW);
+      assert.equal(out.kind, "error");
+      if (out.kind === "error") assert.equal(out.reason, "invalid-feed");
+    }
+  );
+});
+
 test("an unparseable 200 xml body is invalid-feed and plants no validator", async () => {
   await withFetch(
     () => xml("<rss><channel><title>broken", { etag: '"planted"' }),
