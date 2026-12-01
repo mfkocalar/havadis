@@ -71,6 +71,34 @@ test("a 200 feed with no items is ok with itemCount 0 and newestItemAt null", as
   );
 });
 
+const NO_LINK = (n: number) =>
+  `<item><title>No link ${n}</title><pubDate>Sun, 04 Oct 2026 09:00:00 GMT</pubDate></item>`;
+
+test("a 200 feed whose items all fail normalisation is invalid-feed with the 200 status (WR-02)", async () => {
+  await withFetch(
+    () => xml(RSS(NO_LINK(1) + NO_LINK(2))),
+    async () => {
+      const out = await fetchFeed(source, null, NOW);
+      assert.equal(out.kind, "error");
+      if (out.kind !== "error") return;
+      assert.equal(out.reason, "invalid-feed");
+      assert.equal(out.status, 200);
+    }
+  );
+});
+
+test("a 200 feed that drops some items but keeps one stays ok with that one article", async () => {
+  await withFetch(
+    () => xml(RSS(ITEM(1, "Sun, 04 Oct 2026 10:00:00 GMT") + NO_LINK(2))),
+    async () => {
+      const out = await fetchFeed(source, null, NOW);
+      assert.equal(out.kind, "ok");
+      if (out.kind !== "ok") return;
+      assert.equal(out.articles.length, 1);
+    }
+  );
+});
+
 test("an empty body is invalid-feed", async () => {
   await withFetch(
     () => xml(""),

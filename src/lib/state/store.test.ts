@@ -184,6 +184,21 @@ test("serializeItemsRecord counts UTF-8 bytes, not characters", () => {
   assert.ok(json.length < Buffer.byteLength(json, "utf-8"));
 });
 
+test("serializeItemsRecord writes only items the reader accepts: an item over 1000 code points is not written", () => {
+  const rec = record([item({ title: "kept" }), item({ title: "x".repeat(1001), url: "https://example.test/long" })]);
+  const written = serializeItemsRecord(rec);
+  const stored = (JSON.parse(written) as { items: StoredItem[] }).items;
+  assert.equal(stored.length, 1);
+  assert.deepEqual(stored, parseItemsRecord(written)?.items);
+  assert.equal(stored[0].title, "kept");
+});
+
+test("serializeItemsRecord keeps a title of exactly 1000 code points verbatim", () => {
+  const title = "😀".repeat(1000);
+  const written = serializeItemsRecord(record([item({ title })]));
+  assert.equal(parseItemsRecord(written)?.items[0].title, title);
+});
+
 test("a small record is serialized unchanged", () => {
   const rec = record([item(), item({ url: "https://example.test/2" })]);
   assert.deepEqual(parseItemsRecord(serializeItemsRecord(rec)), rec);
