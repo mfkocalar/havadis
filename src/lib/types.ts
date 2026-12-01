@@ -100,16 +100,29 @@ export type SourceConfig = {
    * keep families separate: over-splitting only under-counts corroboration.
    */
   family: string;
+  /**
+   * Phase 24 D-09: marks an outlet whose items are mostly re-reports of other
+   * outlets' or vendors' disclosures, with little original reporting. Internal
+   * only, never rendered; Phase 25 SRC-17 consumes it.
+   */
+  relation?: "rewriter";
+  /**
+   * `YYYY-MM-DD` of the Phase 24 D-04 robots and terms review of this feed.
+   * Internal only, never rendered; required for every source added from
+   * Phase 24 on.
+   */
+  termsCheckedAt?: string;
   url: string;
   /**
-   * This source is known to serve a genuinely valid RSS/Atom body under a
-   * `text/html` content-type, verified by live probe. Omitting this field
-   * (the default) means an HTML response is rejected before the body is
-   * read. Kept as a documented per-source escape hatch: if a source later
-   * starts serving valid RSS under `text/html`, opt in that one entry
-   * rather than re-loosening the content-type gate for all sources.
+   * Per-source escape hatch, set only on live-probe evidence: admits one
+   * extra content-type family (the header must contain the value) for a
+   * feed whose server mislabels a valid RSS/Atom body. Omitting it (the
+   * default) rejects such a response before the body is read. The XML parse
+   * remains the authority, so a non-feed body is still invalid-feed. Krebs
+   * uses "html"; Siemens ProductCERT (Phase 24 wave B, D-06) serves a valid
+   * Atom feed as binary/octet-stream and will use "octet-stream".
    */
-  allowHtmlContentType?: boolean;
+  allowContentType?: "html" | "octet-stream";
   /**
    * Positive-integer cap on how many articles this source may contribute
    * (Phase 5 D-07). Applied after the lookback window, keeping the newest.
@@ -130,6 +143,15 @@ export type SourceConfig = {
    * is never built from feed text.
    */
   titleInclude?: RegExp;
+  /**
+   * A config-only deny pattern (Phase 24 D-07), used only where a deny-list
+   * is the right shape (Risky Business "Sponsored:"): articles whose title
+   * matches are dropped before the lookback and the cap. Same rules as
+   * `titleInclude`: starts with `^`, carries neither the `g` nor the `y`
+   * flag, never built from feed text. A title that matches both patterns is
+   * dropped: the exclude wins.
+   */
+  titleExclude?: RegExp;
 };
 
 /** The common shape every feed item is normalized into. */

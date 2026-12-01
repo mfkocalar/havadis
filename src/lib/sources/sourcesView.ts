@@ -70,7 +70,7 @@ export function introText(n: number): string {
 export function filterOrCapText(source: SourceConfig): string {
   const cap =
     source.maxItems === undefined ? null : `Capped at ${source.maxItems} ${source.maxItems === 1 ? "item" : "items"}`;
-  const filter = source.titleInclude ? "Filtered by title" : null;
+  const filter = source.titleInclude || source.titleExclude ? "Filtered by title" : null;
   if (cap && filter) return `${cap}. ${filter}.`;
   return cap ?? filter ?? "None";
 }

@@ -161,8 +161,8 @@ test("a store whose load rejects gives the no-store result and saves nothing", a
 const MINUTE = 60_000;
 
 /** One P1 source with a scripted fetcher over a fake store; `at` advances the regeneration time. */
-function harness(script: (call: number, validators: unknown) => FetchOutcome | "throw", over: { writable?: boolean; failSave?: boolean } = {}) {
-  const source = makeSource({ id: "p1", name: "Registry One", tier: "Security Research", sourceType: "news", pollTier: "P1" });
+function harness(script: (call: number, validators: unknown) => FetchOutcome | "throw", over: { writable?: boolean; failSave?: boolean; titleExclude?: RegExp } = {}) {
+  const source = makeSource({ id: "p1", name: "Registry One", tier: "Security Research", sourceType: "news", pollTier: "P1", titleExclude: over.titleExclude });
   const fs = fakeStore();
   if (over.writable === false) fs.store.writable = false;
   if (over.failSave) fs.store.save = async () => { throw new Error("save failed"); };
@@ -186,6 +186,37 @@ const ok200 = (articles: ReturnType<typeof makeArticle>[], etag: string | null =
   ({ ...okOutcome(articles), newestItemAt: NOW - HOUR, etag } as FetchOutcome);
 const e503: FetchOutcome = { kind: "error", reason: "server-error", status: 503, retryAfterMs: null, durationMs: 1 };
 const nm: FetchOutcome = { kind: "not-modified", status: 304, durationMs: 1 };
+
+// ---- titleExclude (Phase 24 D-07) ----
+const SPONSORED = /^Sponsored:/;
+const sponsoredAndReal = () => [
+  makeArticle({ ...asRegistry, title: "Sponsored: Vendor interview", url: "https://fixture.test/sp-1", publishedAt: hoursAgo(1) }),
+  makeArticle({ ...asRegistry, title: "Risky Bulletin: a real story", url: "https://fixture.test/sp-2", publishedAt: hoursAgo(2) }),
+];
+
+test("a titleExclude source contributes no matching title, and the composed page has the rest", async () => {
+  const h = harness(() => ok200(sponsoredAndReal()), { titleExclude: SPONSORED });
+  const r = await h.run(NOW);
+  assert.deepEqual(r.articles.map((a) => a.title), ["Risky Bulletin: a real story"]);
+  assert.equal(r.counts.ok, 1);
+  assert.equal(composeFrontPage(r.articles, NOW).articles.length, 1);
+});
+
+test("the stored last-good path applies titleExclude too", async () => {
+  const h = harness((n) => (n === 1 ? ok200(sponsoredAndReal()) : e503), { titleExclude: SPONSORED });
+  await h.run(NOW);
+  const r2 = await h.run(NOW + 70 * MINUTE);
+  assert.deepEqual(r2.articles.map((a) => a.title), ["Risky Bulletin: a real story"]);
+  assert.deepEqual(r2.counts, { ok: 0, notModified: 0, skipped: 0, error: 1 });
+});
+
+test("a batch whose every title is excluded is an ok fetch with zero articles, not invalid-feed", async () => {
+  const all = sponsoredAndReal().map((a) => ({ ...a, title: `Sponsored: ${a.title}` }));
+  const h = harness(() => ok200(all), { titleExclude: SPONSORED });
+  const r = await h.run(NOW);
+  assert.deepEqual(r.articles, []);
+  assert.deepEqual(r.counts, { ok: 1, notModified: 0, skipped: 0, error: 0 });
+});
 
 test("a 304 with no stored items record triggers exactly one unconditional refetch and one outcome", async () => {
   const h = harness((n) => (n === 1 ? nm : ok200(twoArticles())));

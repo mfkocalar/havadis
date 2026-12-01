@@ -4,6 +4,7 @@ import { DEFAULT_POLL_TIER, SOURCES } from "./sources.ts";
 import { COVERAGE_GAPS, GAP_REASON_LABEL, REMOVED_SOURCES } from "./sourceLog.ts";
 import { SOURCE_TYPES } from "./sourceTypes.ts";
 import { TIER_WEIGHT } from "./ranking.ts";
+import { makeSource } from "../../../test/fixtures/makeArticle.ts";
 import type { FeedProtocol, LicencePolicy, PollTier, SourceTier, SourceType } from "../types.ts";
 
 /**
@@ -30,8 +31,8 @@ const ALL_TIERS: SourceTier[] = [
   "Executive News",
 ];
 
-test("SOURCES has exactly 51 entries", () => {
-  assert.equal(SOURCES.length, 51);
+test("SOURCES has exactly 68 entries (51 - 5 D-15 removals + 22 wave A)", () => {
+  assert.equal(SOURCES.length, 68);
 });
 
 test("every id is unique and matches /^[a-z0-9-]+$/", () => {
@@ -103,8 +104,9 @@ test("every sourceType is a SOURCE_TYPES member, and every SOURCE_TYPES value ou
 
 // Phase 7.1 D-23: seven sources removed by user decision 2026-11-02, with the
 // URLs they had at HEAD, plus the Ars Technica security-category feed that is
-// deliberately not added. The ids come from the removed-source log.
-const D23_REMOVED_IDS: readonly string[] = REMOVED_SOURCES.map((r) => r.id);
+// deliberately not added. The ids come from the removed-source log rows dated
+// 2026-11-02, so later removals (Phase 24 D-15) do not disturb this pin.
+const D23_REMOVED_IDS: readonly string[] = REMOVED_SOURCES.filter((r) => r.removedAt === "2026-11-02").map((r) => r.id);
 const D23_FORBIDDEN_URLS: readonly string[] = [
   "https://feeds.arstechnica.com/arstechnica/index",
   "https://heimdalsecurity.com/blog/feed/",
@@ -143,12 +145,9 @@ const EXPECTED_SOURCE_TYPE: Record<string, SourceType> = {
   "hacker-news": "news",
   "help-net-security": "news",
   "techcrunch-security": "news",
-  "cso-online": "news",
-  hackread: "news",
   databreaches: "news",
   "cis-advisories": "cert",
   "cert-cc": "cert",
-  "graham-cluley": "research",
   schneier: "research",
   reversinglabs: "vendor",
   "computer-weekly": "news",
@@ -166,7 +165,6 @@ const EXPECTED_SOURCE_TYPE: Record<string, SourceType> = {
   talos: "vendor",
   "google-threat-intel": "vendor",
   "eset-research": "vendor",
-  securelist: "vendor",
   sentinellabs: "vendor",
   "check-point-research": "vendor",
   "proofpoint-threat-insight": "vendor",
@@ -178,18 +176,44 @@ const EXPECTED_SOURCE_TYPE: Record<string, SourceType> = {
   // Phase 7.1 D-22 trusted additions (SRC-08)
   "the-record": "news",
   securityweek: "news",
-  "the-register-security": "news",
   "project-zero": "research",
   "sophos-xops": "vendor",
   "zscaler-threatlabz": "vendor",
   volexity: "vendor",
   "watchtowr-labs": "vendor",
   "portswigger-research": "vendor",
+  // Phase 24 wave A (SRC-16)
+  "aws-security-bulletins": "advisory",
+  "hkcert": "cert",
+  "zdi-advisories": "advisory",
+  "nodejs-security": "advisory",
+  "splunk-security": "advisory",
+  "jenkins-advisories": "advisory",
+  "mozilla-security-blog": "vendor",
+  "datadog-security-labs": "vendor",
+  "trail-of-bits": "research",
+  "socket": "vendor",
+  "troy-hunt": "research",
+  "risky-business": "news",
+  "cyberscoop": "news",
+  "cybersecurity-dive": "news",
+  "industrial-cyber": "news",
+  "decipher": "news",
+  "bitdefender-labs": "vendor",
+  "hudson-rock": "vendor",
+  "binarly": "vendor",
+  "rapid7-emergent-threats": "vendor",
+  "trustedsec": "vendor",
+  "quarkslab": "vendor",
 };
 
 // Feeds whose live probe showed a batch-day flood and so carry maxItems (D-13).
 // Plans 07.1-03 and 07.1-06 extend this list as flood feeds are configured.
-const FLOOD_FEEDS: string[] = ["paloalto-psirt", "cisco-psirt", "fortinet-psirt", "cccs", "sekoia", "the-register-security"];
+const FLOOD_FEEDS: string[] = [
+  "paloalto-psirt", "cisco-psirt", "fortinet-psirt", "cccs", "sekoia",
+  // Phase 24 wave A (SRC-16)
+  "aws-security-bulletins", "hkcert", "zdi-advisories", "splunk-security", "cyberscoop", "industrial-cyber",
+];
 
 test("D-03 mapping: every source carries exactly the type the table assigns it", () => {
   assert.deepEqual(
@@ -381,6 +405,66 @@ const TITLE_INCLUDE_CASES: Record<string, { keep: string[]; drop: string[] }> = 
       "Is the ad a scam? How to tell before you click",
     ],
   },
+  // Phase 24 wave A (SRC-16), probe sample of 2026-12-01
+  socket: {
+    keep: [
+      "Risky Biz Podcast: Eliminating Vulnerabilities Without Upgrading Dependencies",
+      "13 Malicious NuGet Packages Target .NET Developers With Fake Job Assessments",
+      "Optimizely Supply Chain Attack Distributes Malware Across Global Brands",
+    ],
+    drop: [
+      "Introducing Function-Level Reachability for Rust",
+      "Introducing Socket Calm: A Syntax Highlighting Theme for VS Code, Vim, and Neovim",
+      "Socket Firewall Protection for VS Code and Open VSX Extensions Is Now Generally Available",
+    ],
+  },
+  "troy-hunt": {
+    keep: [
+      "Weekly Update 532: The HIBP CLI, MZK9-GH0, AI Breach Disclosure Analysis",
+      "Here's Why Data Breach Disclosure is so Hard: Lessons from Hundreds of Emails with Hacked Companies",
+      "Weekly Update 525: AI Data Breach Hyperbole",
+    ],
+    drop: [
+      "Weekly Update 524: Live From Copenhagen",
+      "Weekly Update 523: Live From a Norwegian Fjord",
+      "Finally, Payment by Bank Transfer Comes to Have I Been Pwned",
+    ],
+  },
+  "industrial-cyber": {
+    keep: [
+      "Peninsula Energy cyber incident disrupts Wyoming uranium operations as Osaki Electric prepares staged production restart",
+      "ARTEX AI framework automates cyberattacks from reconnaissance to privileged access, Microsoft warns",
+      "Booba ransomware spreads from US water treatment plant to local government network, exposing IT/OT network security gap",
+    ],
+    drop: [
+      "ThreatLocker secures FedRAMP Moderate certification for zero trust platform targeting federal agencies",
+      "Waterfall, Cloudcomputing and MSF join forces to protect European industrial and critical infrastructure",
+      "Marlink names Greg Hyttenrauch CEO, with Erik Ceuppens becoming Chairman of the Board",
+    ],
+  },
+  binarly: {
+    keep: [
+      "Pre-Auth RCE in Zyxel GS1900 Exploited in the Wild as a Zero-Day",
+      "Hidden beneFITs: Bypassing Signature Verification in U-Boot SPL",
+      "Binarly Risk Score: A New Approach to Vulnerability Prioritization",
+    ],
+    drop: [
+      "Binarly Transparency Platform v2.8 Features Advanced Image Diffing",
+      "Binarly Transparency Platform: A Next-Generation Approach to Reachability Analysis",
+      "Cryptographic Algorithms Identification in Java Bytecode",
+    ],
+  },
+  trustedsec: {
+    keep: [
+      "FastX in a Box: Using Docker to Find Where a Pre-Auth RCE Lived (and How It Died)",
+      "Hacking the My Arcade Contra Pocket Player - Part II",
+    ],
+    drop: [
+      "CUI and Export Controls",
+      "Trimarc, 18 Months Later at TrustedSec",
+      "Accuracy Through Volume of Fire",
+    ],
+  },
 };
 
 test("every titleInclude is anchored, stateless and linear (Phase 7.1 D-14)", () => {
@@ -411,6 +495,53 @@ test("every titleInclude keeps its on-topic sample titles and drops its marketin
     assert.ok(re, `${id}: titleInclude must be configured`);
     for (const title of cases.keep) assert.ok(re.test(title), `${id}: must keep "${title}"`);
     for (const title of cases.drop) assert.ok(!re.test(title), `${id}: must drop "${title}"`);
+  }
+});
+
+// Phase 24 D-07: titleExclude cases, copied verbatim from the probe sample of 2026-12-01. Delete a row with the titleExclude it covers.
+const TITLE_EXCLUDE_CASES: Record<string, { keep: string[]; drop: string[] }> = {
+  "risky-business": {
+    keep: [
+      "Risky Bulletin: Hackers breach CIA OSINT system",
+      "Between Two Nerds: Learning to love China's hackers",
+      "Srsly Risky Biz: America needs homegrown open-weight models",
+    ],
+    drop: [
+      "Sponsored: Using ARTEX to pentest your own infrastructure",
+      "Sponsored: ENT on AI agents, the new type of insiders",
+      "Sponsored: The evolution of ASD's Essential Eight",
+    ],
+  },
+};
+
+test("every titleExclude is anchored, stateless and linear (Phase 24 D-07)", () => {
+  const hostile = "a ".repeat(50_000) + "x";
+  assert.equal(hostile.length, 100_001);
+  for (const source of SOURCES) {
+    if (source.titleExclude === undefined) continue;
+    const re = source.titleExclude;
+    assert.ok(re instanceof RegExp, `${source.id}: titleExclude must be a RegExp`);
+    assert.ok(re.source.startsWith("^"), `${source.id}: titleExclude must start with ^`);
+    assert.equal(re.global, false, `${source.id}: titleExclude must not carry the g flag`);
+    assert.equal(re.sticky, false, `${source.id}: titleExclude must not carry the y flag`);
+    const t0 = performance.now();
+    re.test(hostile);
+    const ms = performance.now() - t0;
+    assert.ok(ms < 500, `${source.id}: titleExclude took ${ms} ms on a 100,001-character title`);
+  }
+});
+
+test("every titleExclude drops its sample titles and keeps its other sample titles (Phase 24 D-07)", () => {
+  assert.deepEqual(
+    SOURCES.filter((s) => s.titleExclude !== undefined).map((s) => s.id).sort(),
+    Object.keys(TITLE_EXCLUDE_CASES).sort(),
+    "the ids that set titleExclude must equal the TITLE_EXCLUDE_CASES keys"
+  );
+  for (const [id, cases] of Object.entries(TITLE_EXCLUDE_CASES)) {
+    const re = SOURCES.find((s) => s.id === id)?.titleExclude;
+    assert.ok(re, `${id}: titleExclude must be configured`);
+    for (const title of cases.keep) assert.ok(!re.test(title), `${id}: must keep "${title}"`);
+    for (const title of cases.drop) assert.ok(re.test(title), `${id}: must drop "${title}"`);
   }
 });
 
@@ -509,9 +640,48 @@ test("verifiedAt and addedAt are real calendar dates and addedAt is not after ve
   }
 });
 
-test("the removed-source log has 7 entries and the gap list 8, with ids unique across both and SOURCES", () => {
-  assert.equal(REMOVED_SOURCES.length, 7);
-  assert.equal(COVERAGE_GAPS.length, 8);
+// Phase 24 D-09, D-16: outlets whose items mostly re-report others' disclosures.
+const EXPECTED_RELATIONS: Record<string, "rewriter"> = {
+  "hacker-news": "rewriter",
+  "help-net-security": "rewriter",
+  "risky-business": "rewriter",
+};
+
+test("exactly the D-16 sources carry relation rewriter", () => {
+  assert.deepEqual(
+    SOURCES.filter((s) => s.relation !== undefined).map((s) => s.id).sort(),
+    Object.keys(EXPECTED_RELATIONS).sort()
+  );
+  for (const [id, relation] of Object.entries(EXPECTED_RELATIONS)) {
+    assert.equal(SOURCES.find((s) => s.id === id)?.relation, relation, id);
+  }
+});
+
+// Phase 24 D-04: a source added from 2026-12-01 on needs a real robots and terms review date.
+const TERMS_FROM = "2026-12-01";
+const needsTerms = (s: { addedAt: string }): boolean => s.addedAt >= TERMS_FROM;
+const termsOk = (s: { termsCheckedAt?: string }): boolean =>
+  typeof s.termsCheckedAt === "string" && isCalendarDate(s.termsCheckedAt) && s.termsCheckedAt >= TERMS_FROM;
+/** The invariant: a source that needs a terms review has a valid one. */
+const termsInvariantHolds = (s: { addedAt: string; termsCheckedAt?: string }): boolean => !needsTerms(s) || termsOk(s);
+
+test("every source added from 2026-12-01 carries a real termsCheckedAt on or after that date (D-04)", () => {
+  assert.equal(termsInvariantHolds(makeSource({ addedAt: "2026-12-01" })), false, "a missing termsCheckedAt must fail");
+  assert.equal(termsInvariantHolds(makeSource({ addedAt: "2026-12-01", termsCheckedAt: "2026-02-30" })), false, "a rollover date must fail");
+  assert.equal(termsInvariantHolds(makeSource({ addedAt: "2026-12-01", termsCheckedAt: "2026-11-30" })), false, "a date before the rule must fail");
+  assert.equal(termsInvariantHolds(makeSource({ addedAt: "2026-12-01", termsCheckedAt: "2026-12-01" })), true);
+  assert.equal(termsInvariantHolds(makeSource({ addedAt: "2026-11-30" })), true, "an older source is exempt");
+  for (const source of SOURCES) {
+    assert.ok(termsInvariantHolds(source), `${source.id}: addedAt ${source.addedAt} needs a termsCheckedAt of ${TERMS_FROM} or later`);
+    if (source.termsCheckedAt !== undefined) {
+      assert.ok(isCalendarDate(source.termsCheckedAt), `${source.id}: termsCheckedAt "${source.termsCheckedAt}"`);
+    }
+  }
+});
+
+test("the removed-source log has 12 entries and the gap list 13, with ids unique across both and SOURCES", () => {
+  assert.equal(REMOVED_SOURCES.length, 12);
+  assert.equal(COVERAGE_GAPS.length, 13);
   const ids = [...SOURCES.map((s) => s.id), ...REMOVED_SOURCES.map((r) => r.id), ...COVERAGE_GAPS.map((g) => g.id)];
   assert.equal(new Set(ids).size, ids.length, "a log id equals a live source id or another log id");
   for (const removed of REMOVED_SOURCES) {
@@ -532,13 +702,75 @@ test("every removed reason and gap label is non-empty and at most 110 code point
   for (const removed of REMOVED_SOURCES) assert.ok(removed.name.trim().length > 0, `${removed.id}: name`);
 });
 
-test("GAP_REASON_LABEL has exactly the six reason codes, and every gap uses one", () => {
+test("GAP_REASON_LABEL has exactly the seven reason codes, and every gap uses one", () => {
   assert.deepEqual(
     Object.keys(GAP_REASON_LABEL).sort(),
-    ["format-only", "mixed-feed", "no-feed", "non-english", "unreachable", "volume"]
+    ["format-only", "mixed-feed", "no-feed", "non-english", "not-permitted", "unreachable", "volume"]
   );
   for (const gap of COVERAGE_GAPS) {
     assert.ok(gap.reason in GAP_REASON_LABEL, `${gap.id}: reason "${gap.reason}" has no label`);
+  }
+});
+
+// Phase 24 wave A (SRC-16): the 27 candidates of the plan 24-04 ledger. Each is
+// added, a gap, or awaiting its one later-day re-probe (D-03, D-17, D-19).
+const WAVE_A_IDS: readonly string[] = [
+  "aws-security-bulletins",
+  "hkcert",
+  "zdi-advisories",
+  "nodejs-security",
+  "splunk-security",
+  "kaspersky-ics-cert",
+  "elastic-security-announcements",
+  "jenkins-advisories",
+  "github-security-blog",
+  "mozilla-security-blog",
+  "datadog-security-labs",
+  "trail-of-bits",
+  "socket",
+  "troy-hunt",
+  "risky-business",
+  "cyberscoop",
+  "cybersecurity-dive",
+  "infosecurity-magazine",
+  "industrial-cyber",
+  "decipher",
+  "bitdefender-labs",
+  "hudson-rock",
+  "binarly",
+  "malware-traffic-analysis",
+  "rapid7-emergent-threats",
+  "trustedsec",
+  "quarkslab",
+];
+
+// Wave A ids whose Vercel probe was inconclusive and wait for the one re-probe
+// on a later day (D-03). Empty: every wave A candidate was decided on 2026-12-01.
+// Plan 24-06 deletes this constant after the later-day re-probe.
+const PENDING_REPROBE: readonly string[] = [];
+
+// Phase 24 D-15: existing sources whose robots rules might disallow their feed.
+const D15_IDS: readonly string[] = ["cso-online", "graham-cluley", "hackread", "securelist", "the-register-security"];
+
+test("every wave A candidate is added, a gap or a removal, or awaits its one re-probe (D-03, D-17, D-19)", () => {
+  assert.equal(WAVE_A_IDS.length, 27);
+  assert.equal(new Set(WAVE_A_IDS).size, WAVE_A_IDS.length, "WAVE_A_IDS has a duplicate");
+  for (const id of PENDING_REPROBE) assert.ok(WAVE_A_IDS.includes(id), `${id}: pending id is not a wave A id`);
+  for (const id of WAVE_A_IDS) {
+    const lists =
+      Number(SOURCES.some((s) => s.id === id)) +
+      Number(REMOVED_SOURCES.some((r) => r.id === id)) +
+      Number(COVERAGE_GAPS.some((g) => g.id === id));
+    assert.equal(lists, PENDING_REPROBE.includes(id) ? 0 : 1, `${id}: must be in exactly one of SOURCES, REMOVED_SOURCES, COVERAGE_GAPS (or pending)`);
+  }
+});
+
+test("each D-15 source is kept, or removed with the not-permitted reason (D-15)", () => {
+  for (const id of D15_IDS) {
+    const kept = SOURCES.some((s) => s.id === id);
+    const removed = REMOVED_SOURCES.find((r) => r.id === id);
+    assert.ok(kept !== (removed !== undefined), `${id}: must be in SOURCES or REMOVED_SOURCES, not both and not neither`);
+    if (removed) assert.equal(removed.reason, GAP_REASON_LABEL["not-permitted"], `${id}: removal reason`);
   }
 });
 
@@ -562,6 +794,13 @@ const EXPECTED_DEMOTIONS: Record<string, { to: PollTier; gapDays: number }> = {
   volexity: { to: "P3", gapDays: 22 },
   "watchtowr-labs": { to: "P3", gapDays: 7 },
   "portswigger-research": { to: "P3", gapDays: 13 },
+  // Phase 24 wave A (SRC-16), probe 2026-12-01
+  "nodejs-security": { to: "P2", gapDays: 47 },
+  "splunk-security": { to: "P1", gapDays: 7 },
+  "jenkins-advisories": { to: "P2", gapDays: 28 },
+  "mozilla-security-blog": { to: "P3", gapDays: 61.5 },
+  "bitdefender-labs": { to: "P3", gapDays: 7.5 },
+  "binarly": { to: "P3", gapDays: 16.5 },
 };
 const DEMOTED_REASON = /^Demoted from (P[0-3]): median gap about (\d+(?:\.\d+)?) days \(probe (\d{4}-\d{2}-\d{2})\)$/;
 

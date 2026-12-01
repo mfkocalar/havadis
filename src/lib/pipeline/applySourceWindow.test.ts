@@ -165,3 +165,53 @@ test("the title include and the lookback both apply", () => {
   const freshOther = articleFor(source, hoursAgo(1), "Fresh product story");
   assert.deepEqual(applySourceWindow([oldMatch, freshOther, fresh], source, NOW), [fresh]);
 });
+
+// ---- titleExclude (Phase 24 D-07) ----
+
+const EXCLUDE = /^Sponsored:/;
+
+test("without titleExclude every in-window title is kept", () => {
+  const source = makeSource({ sourceType: "news" });
+  const input = [articleFor(source, hoursAgo(1), "Sponsored: ad"), articleFor(source, hoursAgo(2), "Real story")];
+  assert.deepEqual(applySourceWindow(input, source, NOW), input);
+});
+
+test("titleExclude drops only matching titles and keeps the rest in input order", () => {
+  const source = makeSource({ sourceType: "news", titleExclude: EXCLUDE });
+  const a = articleFor(source, hoursAgo(3), "Story A");
+  const ad = articleFor(source, hoursAgo(1), "Sponsored: ad");
+  const b = articleFor(source, hoursAgo(2), "Story B");
+  assert.deepEqual(applySourceWindow([a, ad, b], source, NOW), [a, b]);
+});
+
+test("the cap counts only items titleExclude kept", () => {
+  const source = makeSource({ sourceType: "news", maxItems: 2, titleExclude: EXCLUDE });
+  const ads = [1, 2].map((h) => articleFor(source, hoursAgo(h), `Sponsored: ad ${h}`));
+  const real = [3, 4, 5].map((h) => articleFor(source, hoursAgo(h), `Story ${h}`));
+  assert.deepEqual(applySourceWindow([...ads, ...real], source, NOW), real.slice(0, 2));
+});
+
+test("the cap keeps the first of a same-timestamp tie in input order after titleExclude", () => {
+  const source = makeSource({ sourceType: "news", maxItems: 2, titleExclude: EXCLUDE });
+  const at = hoursAgo(1);
+  const input = [
+    articleFor(source, at, "Tie one"),
+    articleFor(source, at, "Sponsored: ad"),
+    articleFor(source, at, "Tie two"),
+    articleFor(source, at, "Tie three"),
+  ];
+  assert.deepEqual(applySourceWindow(input, source, NOW).map((a) => a.title), ["Tie one", "Tie two"]);
+});
+
+test("a title matching both titleInclude and titleExclude is dropped: the exclude wins", () => {
+  const source = makeSource({ sourceType: "news", titleInclude: /^Sponsored:/, titleExclude: /^Sponsored: Ad/ });
+  const keep = articleFor(source, hoursAgo(1), "Sponsored: Interview");
+  const drop = articleFor(source, hoursAgo(1), "Sponsored: Ad block");
+  assert.deepEqual(applySourceWindow([drop, keep], source, NOW), [keep]);
+});
+
+test("titleExclude on no input, or on a batch it excludes entirely, gives []", () => {
+  const source = makeSource({ sourceType: "news", titleExclude: EXCLUDE });
+  assert.deepEqual(applySourceWindow([], source, NOW), []);
+  assert.deepEqual(applySourceWindow([articleFor(source, hoursAgo(1), "Sponsored: a")], source, NOW), []);
+});

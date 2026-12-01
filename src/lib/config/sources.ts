@@ -58,7 +58,7 @@ export function defineSource(input: SourceInput): SourceConfig {
 }
 
 /**
- * The complete list of 51 ingestion sources (PROJECT.md's table of 13,
+ * The complete list of ingestion sources (PROJECT.md's table of 13,
  * 14 live-verified additions, and the two English EU CERT feeds from Phase 5;
  * the Phase 7.1 vendor advisories, threat-research labs, English national
  * CERTs and D-22 trusted additions sit at the end of the array; the D-23
@@ -103,10 +103,10 @@ export const SOURCES: SourceConfig[] = [
     url: "https://krebsonsecurity.com/feed/",
     // Krebs's bare /feed path serves genuinely valid RSS under
     // `text/html; charset=UTF-8` (confirmed live 2026-09-27, and the exact
-    // case `fetchSource.ts`'s `allowHtmlContentType` opt-in was built for —
+    // case `fetchSource.ts`'s `allowContentType` opt-in was built for —
     // see its comment). This entry never set the flag, so Krebs has been
     // silently dropped by the content-type gate since Phase 2; this fixes it.
-    allowHtmlContentType: true,
+    allowContentType: "html",
   }),
   // CISA's PROJECT.md URL returns 200 (no redirect) at 427,927 bytes, well
   // under the 2MB body cap — wired in as-is. CISA's <pubDate> uses a
@@ -261,6 +261,7 @@ export const SOURCES: SourceConfig[] = [
     verifiedAt: "2026-09-22",
     family: "hacker-news",
     url: "https://feeds.feedburner.com/TheHackersNews",
+    relation: "rewriter", // D-16: a high share of items re-report vendor disclosures and other outlets' stories (borderline mark, D-16)
   }),
   defineSource({
     id: "help-net-security",
@@ -276,6 +277,7 @@ export const SOURCES: SourceConfig[] = [
     verifiedAt: "2026-09-22",
     family: "help-net-security",
     url: "https://www.helpnetsecurity.com/feed/",
+    relation: "rewriter", // D-16: most items are summaries of vendor reports, releases and other outlets' news
   }),
   defineSource({
     id: "techcrunch-security",
@@ -292,43 +294,12 @@ export const SOURCES: SourceConfig[] = [
     family: "techcrunch",
     url: "https://techcrunch.com/category/security/feed/",
   }),
-  defineSource({
-    id: "cso-online",
-    name: "CSO Online",
-    tier: "Executive News",
-    sourceType: "news",
-    lang: "en",
-    publisher: "CSO Online",
-    homepage: "https://www.csoonline.com/",
-    protocol: "rss",
-    region: "global",
-    addedAt: "2026-09-22",
-    verifiedAt: "2026-09-22",
-    family: "cso-online",
-    url: "https://www.csoonline.com/feed/",
-  }),
   // Sources 14-27 were added 2026-10-02 after a live probe of a candidate
   // list (HavadisBot UA, 8s budget, 2MB cap): each returned 200 with valid
   // XML and published within the prior 24h. URLs are configured at the
   // final redirect hop (Pitfall 2 above); Schneier's legacy `atom.xml`
   // redirects to `/feed/atom/`, and Graham Cluley, Hackread and
   // databreaches.net drop their `www.` prefix.
-  // hackread was flagged borderline in Phase 7.1 D-23 and is kept for now.
-  defineSource({
-    id: "hackread",
-    name: "Hackread",
-    tier: "Threat Intelligence",
-    sourceType: "news",
-    lang: "en",
-    family: "hackread",
-    url: "https://hackread.com/feed/",
-    publisher: "Hackread",
-    homepage: "https://hackread.com/",
-    protocol: "rss",
-    region: "global",
-    addedAt: "2026-10-02",
-    verifiedAt: "2026-10-02",
-  }),
   defineSource({
     id: "databreaches",
     name: "DataBreaches.net",
@@ -371,21 +342,6 @@ export const SOURCES: SourceConfig[] = [
     homepage: "https://kb.cert.org/vuls/",
     protocol: "atom",
     region: "us",
-    addedAt: "2026-10-02",
-    verifiedAt: "2026-10-02",
-  }),
-  defineSource({
-    id: "graham-cluley",
-    name: "Graham Cluley",
-    tier: "Security Research",
-    sourceType: "research",
-    lang: "en",
-    family: "graham-cluley",
-    url: "https://grahamcluley.com/feed/",
-    publisher: "Graham Cluley",
-    homepage: "https://grahamcluley.com/",
-    protocol: "rss",
-    region: "global",
     addedAt: "2026-10-02",
     verifiedAt: "2026-10-02",
   }),
@@ -734,24 +690,6 @@ export const SOURCES: SourceConfig[] = [
     titleInclude:
       /^.*?\b(?:attack(?:s|er|ers)?|campaigns?|malware|exploit(?:s|ed|ing)?|compromis(?:e|es|ed)|phishing|ransomware|webshells?|backdoors?|botnets?|threat actors?|vulnerabilit(?:y|ies)|zero-days?|breach(?:es)?|CVE-\d{4}-\d+|infostealers?|trojan(?:s|ised|ized)?|intrusions?|APT\d*|flaws?|hack(?:s|ed)?)\b/i,
   }),
-  // Securelist (Phase 7.1 SRC-07), Kaspersky's research blog. Probed 2026-10-31 from a laptop: 200, 468,499 bytes, 10 items, newestAgeHours 36.2, inWindow 2.
-  // Laptop probe through the probe harness 2026-11-02: httpStatus 200, application/rss+xml; charset=UTF-8, 534,161 bytes, rawItems 10, datedItems 10, normalizedItems 10, newestAgeHours 3.3, inWindow 1, maxPerWindow 4.
-  // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, application/rss+xml; charset=UTF-8, 534,108 bytes, rawItems 10, datedItems 10, normalizedItems 10, newestAgeHours 4, inWindow 1, maxPerWindow 4.
-  defineSource({
-    id: "securelist",
-    name: "Securelist",
-    tier: "Threat Intelligence",
-    sourceType: "vendor",
-    lang: "en",
-    publisher: "Kaspersky",
-    homepage: "https://securelist.com/",
-    protocol: "rss",
-    region: "global",
-    addedAt: "2026-11-02",
-    verifiedAt: "2026-11-02",
-    family: "kaspersky",
-    url: "https://securelist.com/feed/",
-  }),
   // SentinelLabs (Phase 7.1 SRC-07), SentinelOne's research lab. Probed 2026-10-31 from a laptop: 200, 192,261 bytes, 10 items, newestAgeHours 81.2, inWindow 0.
   // Laptop probe through the probe harness 2026-11-02: httpStatus 200, application/rss+xml; charset=utf-8, 192,261 bytes, rawItems 10, datedItems 10, normalizedItems 10, newestAgeHours 118.3, inWindow 0, maxPerWindow 2.
   // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, application/rss+xml; charset=utf-8, 192,261 bytes, rawItems 10, datedItems 10, normalizedItems 10, newestAgeHours 119, inWindow 0, maxPerWindow 2.
@@ -965,28 +903,6 @@ export const SOURCES: SourceConfig[] = [
     family: "securityweek",
     url: "https://www.securityweek.com/feed/",
   }),
-  // The Register Security (Phase 7.1 SRC-08, D-22), the security section of a general technology publication, so news type with the Tech & General tier of TechCrunch Security.
-  // D-22 trusted addition (user decision 2026-11-02). CONTEXT laptop rate: about 5 per day.
-  // The www.theregister.com/security/headlines.rss URL answers 302 to api.theregister.com, a cross-host redirect the validated redirect rejects, so the final api.theregister.com hop is configured (D-18). That host is The Register's own domain (D-09).
-  // Plan 07.1-03 eligibility: final URL below, 200, application/xml, 285,492 bytes, 50 dated items. Local maxPerWindow is 12, so maxItems 5 caps a busy day (D-13).
-  // Laptop probe through the probe harness 2026-11-02: httpStatus 200, application/xml, 285,492 bytes, rawItems 50, datedItems 50, normalizedItems 50, newestAgeHours 64, inWindow 0, maxPerWindow 12.
-  // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, application/xml, 287,113 bytes, rawItems 50, datedItems 50, normalizedItems 50, newestAgeHours 0.3, inWindow 1, maxPerWindow 12.
-  defineSource({
-    id: "the-register-security",
-    name: "The Register Security",
-    tier: "Tech & General",
-    sourceType: "news",
-    lang: "en",
-    publisher: "The Register",
-    homepage: "https://www.theregister.com/",
-    protocol: "rss",
-    region: "global",
-    addedAt: "2026-11-02",
-    verifiedAt: "2026-11-02",
-    family: "the-register",
-    url: "https://api.theregister.com/api/v1/article?orderBy=published&site_id=2&remapper=rss&query=tag:security",
-    maxItems: 5,
-  }),
   // Google Project Zero (Phase 7.1 SRC-08, D-22), Google's vulnerability research team with nothing to sell, so research type (D-06), grouped with the independent researchers (Security Research).
   // D-22 trusted addition (user decision 2026-11-02). CONTEXT laptop rate: about 2 per month; with the research type's 24-hour window it shows rarely, which D-06 accepts (Pitfall 5).
   // family google (D-22): the same publisher organisation as Google Threat Intelligence and Chrome Releases, so the three do not count as independent corroboration (D-04).
@@ -1120,6 +1036,470 @@ export const SOURCES: SourceConfig[] = [
     pollTierReason: "Demoted from P2: median gap about 13 days (probe 2026-11-30)",
     family: "portswigger",
     url: "https://portswigger.net/research/rss",
+  }),
+  // ---- Phase 24 wave A (SRC-16): Vercel-egress-verified additions ----
+  // AWS Security Bulletins (Phase 24 SRC-16 wave A): advisory type (advisory convention), Enterprise Security tier.
+  // Vercel-egress probe 2026-12-01 (preview, fetchWithValidatedRedirect): final URL https://aws.amazon.com/security/security-bulletins/rss/feed/, 200, application/rss+xml;charset=utf-8, 45,996 bytes, 32 items, 32 dated, newestAgeHours 23.6, medianGapDays 0, maxPerWindow 10.
+  // Robots 2026-12-01: allowed, no rule for the feed path (200 robots.txt). Terms 2026-12-01: personal-use licence; generic ban on "data mining, robots, or similar data gathering" tools; no aggregation, syndication or feed ban.
+  // Cap: maxPerWindow 10, so maxItems 5 caps a busy day (D-13).
+  defineSource({
+    id: "aws-security-bulletins",
+    name: "AWS Security Bulletins",
+    tier: "Enterprise Security",
+    sourceType: "advisory",
+    lang: "en",
+    publisher: "Amazon Web Services",
+    homepage: "https://aws.amazon.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-12-01",
+    verifiedAt: "2026-12-01",
+    termsCheckedAt: "2026-12-01",
+    family: "aws",
+    url: "https://aws.amazon.com/security/security-bulletins/rss/feed/",
+    maxItems: 5,
+  }),
+  // HKCERT Security Bulletins (Phase 24 SRC-16 wave A): cert type (cert convention), Government tier.
+  // Vercel-egress probe 2026-12-01 (preview, fetchWithValidatedRedirect): final URL https://www.hkcert.org/getrss/security-bulletin, 200, application/rss+xml;charset=utf-8;, 52,101 bytes, 20 items, 20 dated, newestAgeHours 16.8, medianGapDays 1, maxPerWindow 8.
+  // Robots 2026-12-01: allowed, Allow: /. Terms 2026-12-01: HKCERT-created work under Creative Commons 3.0; no aggregation ban.
+  // Cap: maxPerWindow 8, so maxItems 5 caps a busy day (D-13).
+  defineSource({
+    id: "hkcert",
+    name: "HKCERT Security Bulletins",
+    tier: "Government",
+    sourceType: "cert",
+    lang: "en",
+    publisher: "Hong Kong Computer Emergency Response Team Coordination Centre",
+    homepage: "https://www.hkcert.org/",
+    protocol: "rss",
+    region: "hk",
+    addedAt: "2026-12-01",
+    verifiedAt: "2026-12-01",
+    termsCheckedAt: "2026-12-01",
+    family: "hkcert",
+    url: "https://www.hkcert.org/getrss/security-bulletin",
+    maxItems: 5,
+  }),
+  // Zero Day Initiative Published Advisories (Phase 24 SRC-16 wave A): advisory type (advisory convention), Enterprise Security tier.
+  // Vercel-egress probe 2026-12-01 (preview, fetchWithValidatedRedirect): final URL https://www.zerodayinitiative.com/rss/published/, 200, application/xml, 146,014 bytes, 200 items, 200 dated, newestAgeHours 181.8, medianGapDays 5, maxPerWindow 120.
+  // Robots 2026-12-01: allowed, no rule for the feed path (200 robots.txt). Terms 2026-12-01: Trend Micro legal hub (ZDI site has no own terms); no aggregation ban found.
+  // family trend-micro (D-08): the Zero Day Initiative is run by Trend Micro, so the parent organisation's slug.
+  // Cap: maxPerWindow 120, so maxItems 5 caps a busy day (D-13).
+  defineSource({
+    id: "zdi-advisories",
+    name: "Zero Day Initiative Published Advisories",
+    tier: "Enterprise Security",
+    sourceType: "advisory",
+    lang: "en",
+    publisher: "Trend Micro Zero Day Initiative",
+    homepage: "https://www.zerodayinitiative.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-12-01",
+    verifiedAt: "2026-12-01",
+    termsCheckedAt: "2026-12-01",
+    family: "trend-micro",
+    url: "https://www.zerodayinitiative.com/rss/published/",
+    maxItems: 5,
+  }),
+  // Node.js Security Releases (Phase 24 SRC-16 wave A): advisory type (advisory convention), Enterprise Security tier.
+  // Vercel-egress probe 2026-12-01 (preview, fetchWithValidatedRedirect): final URL https://nodejs.org/en/feed/vulnerability.xml, 200, application/xml, 29,277 bytes, 78 items, 78 dated, newestAgeHours 499.8, medianGapDays 47, maxPerWindow 2.
+  // Robots 2026-12-01: allowed, no rule for the feed path (200 robots.txt). Terms 2026-12-01: OpenJS Foundation terms of use (PDF); no aggregation ban found.
+  defineSource({
+    id: "nodejs-security",
+    name: "Node.js Security Releases",
+    tier: "Enterprise Security",
+    sourceType: "advisory",
+    lang: "en",
+    publisher: "Node.js",
+    homepage: "https://nodejs.org/en",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-12-01",
+    verifiedAt: "2026-12-01",
+    termsCheckedAt: "2026-12-01",
+    pollTier: "P2",
+    pollTierReason: "Demoted from P0: median gap about 47 days (probe 2026-12-01)",
+    family: "nodejs",
+    url: "https://nodejs.org/en/feed/vulnerability.xml",
+  }),
+  // Splunk Security Advisories (Phase 24 SRC-16 wave A): advisory type (advisory convention), Enterprise Security tier.
+  // Vercel-egress probe 2026-12-01 (preview, fetchWithValidatedRedirect): final URL https://advisory.splunk.com/feed.xml, 200, application/xml, 17,710 bytes, 30 items, 30 dated, newestAgeHours 283.8, medianGapDays 7, maxPerWindow 12.
+  // Robots 2026-12-01: 404 robots.txt, no restriction. Terms 2026-12-01: generic: no robots/spiders to scrape, no "database by systematically downloading" Site content; no aggregation or feed ban.
+  // family splunk (D-08): the Splunk PSIRT covers only Splunk products, not Cisco's, so not the cisco family.
+  // Cap: maxPerWindow 12, so maxItems 5 caps a busy day (D-13).
+  defineSource({
+    id: "splunk-security",
+    name: "Splunk Security Advisories",
+    tier: "Enterprise Security",
+    sourceType: "advisory",
+    lang: "en",
+    publisher: "Splunk",
+    homepage: "https://advisory.splunk.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-12-01",
+    verifiedAt: "2026-12-01",
+    termsCheckedAt: "2026-12-01",
+    pollTier: "P1",
+    pollTierReason: "Demoted from P0: median gap about 7 days (probe 2026-12-01)",
+    family: "splunk",
+    url: "https://advisory.splunk.com/feed.xml",
+    maxItems: 5,
+  }),
+  // Jenkins Security Advisories (Phase 24 SRC-16 wave A): advisory type (advisory convention), Enterprise Security tier.
+  // Vercel-egress probe 2026-12-01 (preview, fetchWithValidatedRedirect): final URL https://www.jenkins.io/security/advisories/rss.xml, 200, text/xml, 133,443 bytes, 105 items, 105 dated, newestAgeHours 151.8, medianGapDays 28, maxPerWindow 2.
+  // Robots 2026-12-01: 404 robots.txt, no restriction. Terms 2026-12-01: no terms page found; silence passes (D-04) (jenkins.io footer has no terms link).
+  defineSource({
+    id: "jenkins-advisories",
+    name: "Jenkins Security Advisories",
+    tier: "Enterprise Security",
+    sourceType: "advisory",
+    lang: "en",
+    publisher: "Jenkins",
+    homepage: "https://www.jenkins.io/security/advisories/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-12-01",
+    verifiedAt: "2026-12-01",
+    termsCheckedAt: "2026-12-01",
+    pollTier: "P2",
+    pollTierReason: "Demoted from P0: median gap about 28 days (probe 2026-12-01)",
+    family: "jenkins",
+    url: "https://www.jenkins.io/security/advisories/rss.xml",
+  }),
+  // Mozilla Security Blog (Phase 24 SRC-16 wave A): vendor type (vendor convention), Threat Intelligence tier.
+  // Vercel-egress probe 2026-12-01 (preview, fetchWithValidatedRedirect): final URL https://blog.mozilla.org/security/feed/, 200, application/rss+xml; charset=UTF-8, 116,067 bytes, 10 items, 10 dated, newestAgeHours 505.2, medianGapDays 61.5, maxPerWindow 1.
+  // Robots 2026-12-01: allowed, no rule for the feed path (200 robots.txt). Terms 2026-12-01: terms cover Mozilla feeds; no aggregation, syndication or robots ban found.
+  defineSource({
+    id: "mozilla-security-blog",
+    name: "Mozilla Security Blog",
+    tier: "Threat Intelligence",
+    sourceType: "vendor",
+    lang: "en",
+    publisher: "Mozilla",
+    homepage: "https://blog.mozilla.org/security/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-12-01",
+    verifiedAt: "2026-12-01",
+    termsCheckedAt: "2026-12-01",
+    pollTier: "P3",
+    pollTierReason: "Demoted from P2: median gap about 61.5 days (probe 2026-12-01)",
+    family: "mozilla",
+    url: "https://blog.mozilla.org/security/feed/",
+  }),
+  // Datadog Security Labs (Phase 24 SRC-16 wave A): vendor type (vendor convention), Threat Intelligence tier.
+  // Vercel-egress probe 2026-12-01 (preview, fetchWithValidatedRedirect): final URL https://securitylabs.datadoghq.com/rss/feed.xml, 200, text/xml, 14,568 bytes, 30 items, 30 dated, newestAgeHours 19.8, medianGapDays 4, maxPerWindow 4.
+  // Robots 2026-12-01: allowed, Allow: /. Terms 2026-12-01: no aggregation ban found.
+  defineSource({
+    id: "datadog-security-labs",
+    name: "Datadog Security Labs",
+    tier: "Threat Intelligence",
+    sourceType: "vendor",
+    lang: "en",
+    publisher: "Datadog",
+    homepage: "https://securitylabs.datadoghq.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-12-01",
+    verifiedAt: "2026-12-01",
+    termsCheckedAt: "2026-12-01",
+    family: "datadog",
+    url: "https://securitylabs.datadoghq.com/rss/feed.xml",
+  }),
+  // Trail of Bits Blog (Phase 24 SRC-16 wave A): research type (research convention), Security Research tier.
+  // Vercel-egress probe 2026-12-01 (preview, fetchWithValidatedRedirect): final URL https://blog.trailofbits.com/index.xml, 200, application/xml, 962,701 bytes, 20 items, 20 dated, newestAgeHours 1.3, medianGapDays 6, maxPerWindow 1.
+  // Robots 2026-12-01: allowed, Allow: /. Terms 2026-12-01: no terms page found; silence passes (D-04).
+  defineSource({
+    id: "trail-of-bits",
+    name: "Trail of Bits Blog",
+    tier: "Security Research",
+    sourceType: "research",
+    lang: "en",
+    publisher: "Trail of Bits",
+    homepage: "https://blog.trailofbits.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-12-01",
+    verifiedAt: "2026-12-01",
+    termsCheckedAt: "2026-12-01",
+    family: "trail-of-bits",
+    url: "https://blog.trailofbits.com/index.xml",
+  }),
+  // Socket Blog (Phase 24 SRC-16 wave A): vendor type (vendor convention), Threat Intelligence tier.
+  // Vercel-egress probe 2026-12-01 (preview, fetchWithValidatedRedirect): final URL https://socket.dev/api/blog/feed.atom, 200, application/atom+xml, 246,651 bytes, 10 items, 10 dated, newestAgeHours 2.6, medianGapDays 1, maxPerWindow 4.
+  // Robots 2026-12-01: allowed, no rule for the feed path (200 robots.txt). Terms 2026-12-01: no terms page found; silence passes (D-04) (socket.dev /legal and /terms answer 403 to HavadisBot).
+  // D-07: titleInclude, on-topic 5 of 10, kept 4, dropped 6 (probe sample, 2026-12-01); precision 0.75, recall 0.6.
+  defineSource({
+    id: "socket",
+    name: "Socket Blog",
+    tier: "Threat Intelligence",
+    sourceType: "vendor",
+    lang: "en",
+    publisher: "Socket",
+    homepage: "https://socket.dev/",
+    protocol: "atom",
+    region: "global",
+    addedAt: "2026-12-01",
+    verifiedAt: "2026-12-01",
+    termsCheckedAt: "2026-12-01",
+    family: "socket",
+    url: "https://socket.dev/api/blog/feed.atom",
+    titleInclude:
+      /^.*?\b(?:attack(?:s|ed|er|ers)?|cyberattacks?|campaigns?|malware|malicious|exploit(?:s|ed|ing|ation)?|compromis(?:e|es|ed)|phish(?:es|ed|ing)?|ransomware|webshells?|backdoors?|botnets?|threat actors?|threat groups?|vulnerabilit(?:y|ies)|vulnerable|zero-days?|0-days?|breach(?:es|ed)?|CVE-\d{4}-\d+|infostealers?|stealers?|trojans?|intrusions?|APT\d*|flaws?|hack(?:s|ed|ers|ing)?|RCE|hijack(?:s|ed|ing)?|leak(?:s|ed)?|bypass(?:es|ed|ing)?|bootkits?|rootkits?|DDoS|spyware|incidents?|patch tuesday|supply[- ]chain)\b/i,
+  }),
+  // Troy Hunt (Phase 24 SRC-16 wave A): research type (research convention), Security Research tier.
+  // Vercel-egress probe 2026-12-01 (preview, fetchWithValidatedRedirect): final URL https://www.troyhunt.com/rss/, 200, application/rss+xml; charset=utf-8, 81,275 bytes, 15 items, 15 dated, newestAgeHours 39.5, medianGapDays 6, maxPerWindow 2.
+  // Robots 2026-12-01: allowed, no rule for the feed path (200 robots.txt). Terms 2026-12-01: no terms page found; silence passes (D-04).
+  // D-07: titleInclude, on-topic 6 of 15, kept 4, dropped 11 (probe sample, 2026-12-01); precision 1, recall 0.67.
+  defineSource({
+    id: "troy-hunt",
+    name: "Troy Hunt",
+    tier: "Security Research",
+    sourceType: "research",
+    lang: "en",
+    publisher: "Troy Hunt",
+    homepage: "https://www.troyhunt.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-12-01",
+    verifiedAt: "2026-12-01",
+    termsCheckedAt: "2026-12-01",
+    family: "troy-hunt",
+    url: "https://www.troyhunt.com/rss/",
+    titleInclude:
+      /^.*?\b(?:attack(?:s|ed|er|ers)?|cyberattacks?|campaigns?|malware|malicious|exploit(?:s|ed|ing|ation)?|compromis(?:e|es|ed)|phish(?:es|ed|ing)?|ransomware|webshells?|backdoors?|botnets?|threat actors?|threat groups?|vulnerabilit(?:y|ies)|vulnerable|zero-days?|0-days?|breach(?:es|ed)?|CVE-\d{4}-\d+|infostealers?|stealers?|trojans?|intrusions?|APT\d*|flaws?|hack(?:s|ed|ers|ing)?|RCE|hijack(?:s|ed|ing)?|leak(?:s|ed)?|bypass(?:es|ed|ing)?|bootkits?|rootkits?|DDoS|spyware|incidents?|patch tuesday|supply[- ]chain)\b/i,
+  }),
+  // Risky Business News (Phase 24 SRC-16 wave A): news type (news roundup, closest to hacker-news and the-record), Threat Intelligence tier.
+  // Vercel-egress probe 2026-12-01 (preview, fetchWithValidatedRedirect): final URL https://risky.biz/feeds/risky-business-news/, 200, application/xml, 183,670 bytes, 100 items, 100 dated, newestAgeHours 23.5, medianGapDays 1, maxPerWindow 3.
+  // Robots 2026-12-01: 404 robots.txt, no restriction. Terms 2026-12-01: no terms page found; silence passes (D-04).
+  // D-07: titleExclude, sample 50 titles, dropped 7 Sponsored, kept 43.
+  defineSource({
+    id: "risky-business",
+    name: "Risky Business News",
+    tier: "Threat Intelligence",
+    sourceType: "news",
+    lang: "en",
+    publisher: "Risky Business Media",
+    homepage: "https://risky.biz/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-12-01",
+    verifiedAt: "2026-12-01",
+    termsCheckedAt: "2026-12-01",
+    family: "risky-business",
+    url: "https://risky.biz/feeds/risky-business-news/",
+    titleExclude: /^Sponsored:/,
+    relation: "rewriter", // D-16: news roundup; most sample items re-report others' disclosures (Risky Bulletin)
+  }),
+  // CyberScoop (Phase 24 SRC-16 wave A): news type (policy and government cyber news, closest to the-record), Threat Intelligence tier.
+  // Vercel-egress probe 2026-12-01 (preview, fetchWithValidatedRedirect): final URL https://cyberscoop.com/feed/, 200, application/rss+xml; charset=UTF-8, 58,280 bytes, 10 items, 10 dated, newestAgeHours 2.8, medianGapDays 0, maxPerWindow 6.
+  // Robots 2026-12-01: allowed, no rule for the feed path (200 robots.txt). Terms 2026-12-01: no terms page found; silence passes (D-04).
+  // Cap: maxPerWindow 6, so maxItems 5 caps a busy day (D-13).
+  defineSource({
+    id: "cyberscoop",
+    name: "CyberScoop",
+    tier: "Threat Intelligence",
+    sourceType: "news",
+    lang: "en",
+    publisher: "Scoop News Group",
+    homepage: "https://cyberscoop.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-12-01",
+    verifiedAt: "2026-12-01",
+    termsCheckedAt: "2026-12-01",
+    family: "cyberscoop",
+    url: "https://cyberscoop.com/feed/",
+    maxItems: 5,
+  }),
+  // Cybersecurity Dive (Phase 24 SRC-16 wave A): news type (enterprise trade outlet, closest to securityweek and dark-reading), Enterprise Security tier.
+  // Vercel-egress probe 2026-12-01 (preview, fetchWithValidatedRedirect): final URL https://www.cybersecuritydive.com/feeds/news/, 200, application/rss+xml; charset=utf-8, 8,347 bytes, 10 items, 10 dated, newestAgeHours 3.9, medianGapDays 0.5, maxPerWindow 5.
+  // Robots 2026-12-01: allowed, no rule for the feed path (200 robots.txt). Terms 2026-12-01: generic: no "data mining, robots or similar data gathering"; no aggregation or feed ban.
+  defineSource({
+    id: "cybersecurity-dive",
+    name: "Cybersecurity Dive",
+    tier: "Enterprise Security",
+    sourceType: "news",
+    lang: "en",
+    publisher: "Industry Dive",
+    homepage: "https://www.cybersecuritydive.com/news/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-12-01",
+    verifiedAt: "2026-12-01",
+    termsCheckedAt: "2026-12-01",
+    family: "cybersecurity-dive",
+    url: "https://www.cybersecuritydive.com/feeds/news/",
+  }),
+  // Industrial Cyber (Phase 24 SRC-16 wave A): news type (ICS/OT trade outlet, closest to securityweek), Enterprise Security tier.
+  // Vercel-egress probe 2026-12-01 (preview, fetchWithValidatedRedirect): final URL https://industrialcyber.co/feed/, 200, application/rss+xml; charset=UTF-8, 168,477 bytes, 9 items, 9 dated, newestAgeHours 11.4, medianGapDays 0, maxPerWindow 8.
+  // Robots 2026-12-01: allowed, no rule for the feed path (200 robots.txt). Terms 2026-12-01: no terms page found; silence passes (D-04) (/terms-of-use/ and /terms-and-conditions/ answer 403 to HavadisBot).
+  // Cap: maxPerWindow 8, so maxItems 5 caps a busy day (D-13).
+  // D-07: titleInclude, on-topic 6 of 9, kept 5, dropped 4 (probe sample, 2026-12-01); precision 1, recall 0.83.
+  defineSource({
+    id: "industrial-cyber",
+    name: "Industrial Cyber",
+    tier: "Enterprise Security",
+    sourceType: "news",
+    lang: "en",
+    publisher: "Industrial Cyber",
+    homepage: "https://industrialcyber.co/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-12-01",
+    verifiedAt: "2026-12-01",
+    termsCheckedAt: "2026-12-01",
+    family: "industrial-cyber",
+    url: "https://industrialcyber.co/feed/",
+    maxItems: 5,
+    titleInclude:
+      /^.*?\b(?:attack(?:s|ed|er|ers)?|cyberattacks?|campaigns?|malware|malicious|exploit(?:s|ed|ing|ation)?|compromis(?:e|es|ed)|phish(?:es|ed|ing)?|ransomware|webshells?|backdoors?|botnets?|threat actors?|threat groups?|vulnerabilit(?:y|ies)|vulnerable|zero-days?|0-days?|breach(?:es|ed)?|CVE-\d{4}-\d+|infostealers?|stealers?|trojans?|intrusions?|APT\d*|flaws?|hack(?:s|ed|ers|ing)?|RCE|hijack(?:s|ed|ing)?|leak(?:s|ed)?|bypass(?:es|ed|ing)?|bootkits?|rootkits?|DDoS|spyware|incidents?|patch tuesday|supply[- ]chain)\b/i,
+  }),
+  // Decipher (Phase 24 SRC-16 wave A): news type (independent editorial outlet, closest to dark-reading), Enterprise Security tier.
+  // Vercel-egress probe 2026-12-01 (preview, fetchWithValidatedRedirect): final URL https://decipher.sc/rss.xml, 200, application/xml, 26,018 bytes, 50 items, 50 dated, newestAgeHours 149.5, medianGapDays 1.5, maxPerWindow 3.
+  // Robots 2026-12-01: allowed, Allow: /. Terms 2026-12-01: no terms page found; silence passes (D-04) (decipher.sc footer links privacy and sponsorship only).
+  defineSource({
+    id: "decipher",
+    name: "Decipher",
+    tier: "Enterprise Security",
+    sourceType: "news",
+    lang: "en",
+    publisher: "Decipher",
+    homepage: "https://decipher.sc/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-12-01",
+    verifiedAt: "2026-12-01",
+    termsCheckedAt: "2026-12-01",
+    family: "decipher",
+    url: "https://decipher.sc/rss.xml",
+  }),
+  // Bitdefender Labs (Phase 24 SRC-16 wave A): vendor type (vendor convention), Threat Intelligence tier.
+  // Vercel-egress probe 2026-12-01 (preview, fetchWithValidatedRedirect): final URL https://www.bitdefender.com/nuxt/api/en-us/rss/labs/, 200, text/xml; charset=utf-8, 19,896 bytes, 15 items, 15 dated, newestAgeHours 130.9, medianGapDays 7.5, maxPerWindow 2.
+  // Robots 2026-12-01: allowed, no rule for the feed path (200 robots.txt). Terms 2026-12-01: page renders client-side; no readable terms text; silence passes (D-04).
+  defineSource({
+    id: "bitdefender-labs",
+    name: "Bitdefender Labs",
+    tier: "Threat Intelligence",
+    sourceType: "vendor",
+    lang: "en",
+    publisher: "Bitdefender",
+    homepage: "https://www.bitdefender.com/en-us/blog/labs/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-12-01",
+    verifiedAt: "2026-12-01",
+    termsCheckedAt: "2026-12-01",
+    pollTier: "P3",
+    pollTierReason: "Demoted from P2: median gap about 7.5 days (probe 2026-12-01)",
+    family: "bitdefender",
+    url: "https://www.bitdefender.com/nuxt/api/en-us/rss/labs/",
+  }),
+  // Infostealers by Hudson Rock (Phase 24 SRC-16 wave A): vendor type (vendor convention), Threat Intelligence tier.
+  // Vercel-egress probe 2026-12-01 (preview, fetchWithValidatedRedirect): final URL https://www.infostealers.com/feed/, 200, application/rss+xml; charset=UTF-8, 778,114 bytes, 10 items, 10 dated, newestAgeHours 43.8, medianGapDays 1.5, maxPerWindow 4.
+  // Robots 2026-12-01: allowed, no rule for the feed path (200 robots.txt). Terms 2026-12-01: page renders client-side; no readable terms text; silence passes (D-04).
+  defineSource({
+    id: "hudson-rock",
+    name: "Infostealers by Hudson Rock",
+    tier: "Threat Intelligence",
+    sourceType: "vendor",
+    lang: "en",
+    publisher: "Hudson Rock",
+    homepage: "https://www.infostealers.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-12-01",
+    verifiedAt: "2026-12-01",
+    termsCheckedAt: "2026-12-01",
+    family: "hudson-rock",
+    url: "https://www.infostealers.com/feed/",
+  }),
+  // Binarly Research Blog (Phase 24 SRC-16 wave A): vendor type (vendor convention), Threat Intelligence tier.
+  // Vercel-egress probe 2026-12-01 (preview, fetchWithValidatedRedirect): final URL https://www.binarly.io/blog/rss.xml, 200, application/rss+xml; charset=utf-8, 71,414 bytes, 87 items, 87 dated, newestAgeHours 686.4, medianGapDays 16.5, maxPerWindow 2.
+  // Robots 2026-12-01: allowed, Allow: /. Terms 2026-12-01: page renders client-side; no readable terms text; silence passes (D-04).
+  // D-07: titleInclude, on-topic 36 of 50, kept 32, dropped 18 (probe sample, 2026-12-01); precision 0.75, recall 0.67.
+  defineSource({
+    id: "binarly",
+    name: "Binarly Research Blog",
+    tier: "Threat Intelligence",
+    sourceType: "vendor",
+    lang: "en",
+    publisher: "Binarly",
+    homepage: "https://www.binarly.io/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-12-01",
+    verifiedAt: "2026-12-01",
+    termsCheckedAt: "2026-12-01",
+    pollTier: "P3",
+    pollTierReason: "Demoted from P2: median gap about 16.5 days (probe 2026-12-01)",
+    family: "binarly",
+    url: "https://www.binarly.io/blog/rss.xml",
+    titleInclude:
+      /^.*?\b(?:attack(?:s|ed|er|ers)?|cyberattacks?|campaigns?|malware|malicious|exploit(?:s|ed|ing|ation)?|compromis(?:e|es|ed)|phish(?:es|ed|ing)?|ransomware|webshells?|backdoors?|botnets?|threat actors?|threat groups?|vulnerabilit(?:y|ies)|vulnerable|zero-days?|0-days?|breach(?:es|ed)?|CVE-\d{4}-\d+|infostealers?|stealers?|trojans?|intrusions?|APT\d*|flaws?|hack(?:s|ed|ers|ing)?|RCE|hijack(?:s|ed|ing)?|leak(?:s|ed)?|bypass(?:es|ed|ing)?|bootkits?|rootkits?|DDoS|spyware|incidents?|patch tuesday|supply[- ]chain)\b/i,
+  }),
+  // Rapid7 Emergent Threat Response (Phase 24 SRC-16 wave A): vendor type (vendor convention), Threat Intelligence tier.
+  // Vercel-egress probe 2026-12-01 (preview, fetchWithValidatedRedirect): final URL https://www.rapid7.com/blog/tag/emergent-threat-response/rss, 200, application/xml, 371,335 bytes, 20 items, 20 dated, newestAgeHours 151.5, medianGapDays 3, maxPerWindow 3.
+  // Robots 2026-12-01: allowed, no rule for the feed path (200 robots.txt). Terms 2026-12-01: no aggregation ban found.
+  // D-07 step 1: tag feed, 20 of 20 on topic, no filter.
+  defineSource({
+    id: "rapid7-emergent-threats",
+    name: "Rapid7 Emergent Threat Response",
+    tier: "Threat Intelligence",
+    sourceType: "vendor",
+    lang: "en",
+    publisher: "Rapid7",
+    homepage: "https://www.rapid7.com/blog/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-12-01",
+    verifiedAt: "2026-12-01",
+    termsCheckedAt: "2026-12-01",
+    family: "rapid7",
+    url: "https://www.rapid7.com/blog/tag/emergent-threat-response/rss",
+  }),
+  // TrustedSec Blog (Phase 24 SRC-16 wave A): vendor type (vendor convention), Threat Intelligence tier.
+  // Vercel-egress probe 2026-12-01 (preview, fetchWithValidatedRedirect): final URL https://trustedsec.com/feed.rss, 200, application/rss+xml; charset=UTF-8, 7,171 bytes, 10 items, 10 dated, newestAgeHours 14.8, medianGapDays 5, maxPerWindow 2.
+  // Robots 2026-12-01: allowed, no rule for the feed path (200 robots.txt). Terms 2026-12-01: no aggregation ban found.
+  // D-07: titleInclude, on-topic 5 of 10, kept 2, dropped 8 (probe sample, 2026-12-01); precision 1, recall 0.4.
+  defineSource({
+    id: "trustedsec",
+    name: "TrustedSec Blog",
+    tier: "Threat Intelligence",
+    sourceType: "vendor",
+    lang: "en",
+    publisher: "TrustedSec",
+    homepage: "https://trustedsec.com/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-12-01",
+    verifiedAt: "2026-12-01",
+    termsCheckedAt: "2026-12-01",
+    family: "trustedsec",
+    url: "https://trustedsec.com/feed.rss",
+    titleInclude:
+      /^.*?\b(?:attack(?:s|ed|er|ers)?|cyberattacks?|campaigns?|malware|malicious|exploit(?:s|ed|ing|ation)?|compromis(?:e|es|ed)|phish(?:es|ed|ing)?|ransomware|webshells?|backdoors?|botnets?|threat actors?|threat groups?|vulnerabilit(?:y|ies)|vulnerable|zero-days?|0-days?|breach(?:es|ed)?|CVE-\d{4}-\d+|infostealers?|stealers?|trojans?|intrusions?|APT\d*|flaws?|hack(?:s|ed|ers|ing)?|RCE|hijack(?:s|ed|ing)?|leak(?:s|ed)?|bypass(?:es|ed|ing)?|bootkits?|rootkits?|DDoS|spyware|incidents?|patch tuesday|supply[- ]chain)\b/i,
+  }),
+  // Quarkslab Blog (Phase 24 SRC-16 wave A): vendor type (vendor convention), Threat Intelligence tier.
+  // Vercel-egress probe 2026-12-01 (preview, fetchWithValidatedRedirect): final URL https://blog.quarkslab.com/feeds/all.atom.xml, 200, text/xml, 993,711 bytes, 15 items, 15 dated, newestAgeHours 20.8, medianGapDays 6, maxPerWindow 2.
+  // Robots 2026-12-01: 404 robots.txt, no restriction. Terms 2026-12-01: legal notice; no aggregation ban found.
+  defineSource({
+    id: "quarkslab",
+    name: "Quarkslab Blog",
+    tier: "Threat Intelligence",
+    sourceType: "vendor",
+    lang: "en",
+    publisher: "Quarkslab",
+    homepage: "https://blog.quarkslab.com/",
+    protocol: "atom",
+    region: "global",
+    addedAt: "2026-12-01",
+    verifiedAt: "2026-12-01",
+    termsCheckedAt: "2026-12-01",
+    family: "quarkslab",
+    url: "https://blog.quarkslab.com/feeds/all.atom.xml",
   }),
 ];
 

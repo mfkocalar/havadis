@@ -118,6 +118,15 @@ test("filter or cap vocabulary", () => {
     filterOrCapText(makeSource({ maxItems: 5, titleInclude: /malware/i })),
     "Capped at 5 items. Filtered by title.",
   );
+  assert.equal(filterOrCapText(makeSource({ titleExclude: /^Sponsored:/ })), "Filtered by title");
+  assert.equal(
+    filterOrCapText(makeSource({ maxItems: 5, titleExclude: /^Sponsored:/ })),
+    "Capped at 5 items. Filtered by title.",
+  );
+  assert.equal(
+    filterOrCapText(makeSource({ titleInclude: /malware/i, titleExclude: /^Sponsored:/ })),
+    "Filtered by title",
+  );
 });
 
 test("detail line only for backing-off and degraded", () => {
@@ -211,8 +220,12 @@ test("removed sort by date descending then name; gaps by name with fixed labels"
 
 test("the view never carries internal registry keys or a feed url (D-02)", () => {
   const a = makeSource({ url: "https://secret-feed.test/rss.xml", maxItems: 5, titleInclude: /x/ });
-  const json = JSON.stringify(build([a], [view(a.id, "healthy")]));
-  for (const needle of ["trustWeight", "priority", "licencePolicy", "redistribution", "secret-feed.test", "rss.xml"]) {
+  const b = makeSource({ relation: "rewriter", termsCheckedAt: "2026-12-01", titleExclude: /^Sponsored:/ });
+  const json = JSON.stringify(build([a, b], [view(a.id, "healthy"), view(b.id, "healthy")]));
+  for (const needle of [
+    "trustWeight", "priority", "licencePolicy", "redistribution", "secret-feed.test", "rss.xml",
+    "rewriter", "relation", "termsCheckedAt", "Sponsored",
+  ]) {
     assert.ok(!json.includes(needle), `view leaks ${needle}`);
   }
 });

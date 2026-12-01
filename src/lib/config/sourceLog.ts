@@ -19,8 +19,10 @@ export type RemovedSource = {
 };
 
 /**
- * Removed in Phase 7.1 D-23, by user decision 2026-11-02. The evidence is the
- * decision plus the measurements in the comments, with no item audit.
+ * Removed in Phase 7.1 D-23, by user decision 2026-11-02 (the evidence is the
+ * decision plus the measurements in the comments, with no item audit), and in
+ * Phase 24 D-15, where the publisher's robots rules disallow the feed (the
+ * evidence is the robots url, the matching rule and the probe date).
  */
 export const REMOVED_SOURCES: readonly RemovedSource[] = [
   // An all-content technology feed with low security signal (the "brain worm" classifier fix in sections.ts is one symptom); its security-category feed is not added either.
@@ -72,10 +74,45 @@ export const REMOVED_SOURCES: readonly RemovedSource[] = [
     removedAt: "2026-11-02",
     reason: "Covers policy more than security news.",
   },
+  // robots.txt https://www.csoonline.com/robots.txt, * group: Disallow: /feed/ matches /feed/ (probe 2026-12-01, D-15).
+  {
+    id: "cso-online",
+    name: "CSO Online",
+    removedAt: "2026-12-01",
+    reason: "The publisher's robots rules or terms do not allow reading its feed.",
+  },
+  // robots.txt https://grahamcluley.com/robots.txt, * group: Disallow: /feed/ matches /feed/ (probe 2026-12-01, D-15).
+  {
+    id: "graham-cluley",
+    name: "Graham Cluley",
+    removedAt: "2026-12-01",
+    reason: "The publisher's robots rules or terms do not allow reading its feed.",
+  },
+  // robots.txt https://hackread.com/robots.txt, * group: Disallow: /*feed* matches /feed/ (probe 2026-12-01, D-15).
+  {
+    id: "hackread",
+    name: "Hackread",
+    removedAt: "2026-12-01",
+    reason: "The publisher's robots rules or terms do not allow reading its feed.",
+  },
+  // robots.txt https://securelist.com/robots.txt, * group: Disallow: */feed matches /feed/ (probe 2026-12-01, D-15).
+  {
+    id: "securelist",
+    name: "Securelist",
+    removedAt: "2026-12-01",
+    reason: "The publisher's robots rules or terms do not allow reading its feed.",
+  },
+  // robots.txt https://api.theregister.com/robots.txt, * group: Disallow: / matches /api/v1/article?orderBy=published&site_id=2&remapper=rss&query=tag:security (probe 2026-12-01, D-15).
+  {
+    id: "the-register-security",
+    name: "The Register Security",
+    removedAt: "2026-12-01",
+    reason: "The publisher's robots rules or terms do not allow reading its feed.",
+  },
 ];
 
 /** Why a feed is not configured; the page prints `GAP_REASON_LABEL[code]`. */
-export type GapReason = "no-feed" | "format-only" | "volume" | "unreachable" | "non-english" | "mixed-feed";
+export type GapReason = "no-feed" | "format-only" | "volume" | "unreachable" | "non-english" | "mixed-feed" | "not-permitted";
 
 /** A source Havadis wants to cover and could not (Phase 7.1 SRC-06, SRC-07; D-08 to D-10, D-22): never scraped. */
 export type CoverageGap = {
@@ -95,6 +132,7 @@ export const GAP_REASON_LABEL: Record<GapReason, string> = {
   unreachable: "The feed could not be reached reliably from Havadis servers.",
   "non-english": "No English feed.",
   "mixed-feed": "Mixed feed with no way to keep only security items.",
+  "not-permitted": "The publisher's robots rules or terms do not allow reading its feed.",
 };
 
 export const COVERAGE_GAPS: readonly CoverageGap[] = [
@@ -114,4 +152,15 @@ export const COVERAGE_GAPS: readonly CoverageGap[] = [
   { id: "apple-security", name: "Apple Security Releases", reason: "unreachable" },
   // ACSC (cyber.gov.au alerts and advisories RSS, three URLs): probe failure from Netlify. All three candidates (/about-us/view-all-content/alerts-and-advisories/rss, /rss/advisories, /rss/alerts) timed out at the 8 s per-source budget with no response from Netlify egress on 2026-11-02; the laptop connection also failed (RESEARCH A4). No dates were seen, so no AEST/AEDT parsing was added.
   { id: "acsc", name: "ACSC", reason: "unreachable" },
+  // Phase 24 wave A gaps (SRC-16), probe and robots checks of 2026-12-01.
+  // kaspersky-ics-cert (https://ics-cert.kaspersky.com/feed-advisories/): not permitted. robots.txt * group: Disallow: */feed matches /feed-advisories/ (D-04); the body also fails to parse ("Invalid character in entity name").
+  { id: "kaspersky-ics-cert", name: "Kaspersky ICS CERT", reason: "not-permitted" },
+  // elastic-security-announcements (https://discuss.elastic.co/c/announcements/security-announcements/31.rss): not permitted. robots.txt * group: Disallow: /c/*.rss matches the feed path (D-04).
+  { id: "elastic-security-announcements", name: "Elastic Security Announcements", reason: "not-permitted" },
+  // github-security-blog (https://github.blog/security/feed/): no feed. The feed redirects to blog.github.com, which the validated redirect refuses; D-02 needs the final hop on the publisher's own host, so a gap with no re-probe (D-19).
+  { id: "github-security-blog", name: "GitHub Security Blog", reason: "no-feed" },
+  // infosecurity-magazine (https://www.infosecurity-magazine.com/rss/news/): not permitted. The terms ban systematic retrieval of Content to compile a collection, database or directory (D-04); kept a gap by user decision 2026-12-01.
+  { id: "infosecurity-magazine", name: "Infosecurity Magazine", reason: "not-permitted" },
+  // malware-traffic-analysis (https://www.malware-traffic-analysis.net/blog-entries.rss): no feed. rss-parser rejects the body ("Unexpected close tag"), so no dated item can be read (D-02).
+  { id: "malware-traffic-analysis", name: "Malware-Traffic-Analysis.net", reason: "no-feed" },
 ];
