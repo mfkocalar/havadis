@@ -713,7 +713,7 @@ test("GAP_REASON_LABEL has exactly the seven reason codes, and every gap uses on
 });
 
 // Phase 24 wave A (SRC-16): the 27 candidates of the plan 24-04 ledger. Each is
-// added, a gap, or awaiting its one later-day re-probe (D-03, D-17, D-19).
+// added, a gap or removed, each exactly once (D-03, D-17, D-19).
 const WAVE_A_IDS: readonly string[] = [
   "aws-security-bulletins",
   "hkcert",
@@ -744,24 +744,18 @@ const WAVE_A_IDS: readonly string[] = [
   "quarkslab",
 ];
 
-// Wave A ids whose Vercel probe was inconclusive and wait for the one re-probe
-// on a later day (D-03). Empty: every wave A candidate was decided on 2026-12-01.
-// Plan 24-06 deletes this constant after the later-day re-probe.
-const PENDING_REPROBE: readonly string[] = [];
-
 // Phase 24 D-15: existing sources whose robots rules might disallow their feed.
 const D15_IDS: readonly string[] = ["cso-online", "graham-cluley", "hackread", "securelist", "the-register-security"];
 
-test("every wave A candidate is added, a gap or a removal, or awaits its one re-probe (D-03, D-17, D-19)", () => {
+test("every wave A candidate is added, a gap or a removal, exactly once (D-17)", () => {
   assert.equal(WAVE_A_IDS.length, 27);
   assert.equal(new Set(WAVE_A_IDS).size, WAVE_A_IDS.length, "WAVE_A_IDS has a duplicate");
-  for (const id of PENDING_REPROBE) assert.ok(WAVE_A_IDS.includes(id), `${id}: pending id is not a wave A id`);
   for (const id of WAVE_A_IDS) {
     const lists =
       Number(SOURCES.some((s) => s.id === id)) +
       Number(REMOVED_SOURCES.some((r) => r.id === id)) +
       Number(COVERAGE_GAPS.some((g) => g.id === id));
-    assert.equal(lists, PENDING_REPROBE.includes(id) ? 0 : 1, `${id}: must be in exactly one of SOURCES, REMOVED_SOURCES, COVERAGE_GAPS (or pending)`);
+    assert.equal(lists, 1, `${id}: must be in exactly one of SOURCES, REMOVED_SOURCES, COVERAGE_GAPS`);
   }
 });
 
