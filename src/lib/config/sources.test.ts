@@ -31,8 +31,8 @@ const ALL_TIERS: SourceTier[] = [
   "Executive News",
 ];
 
-test("SOURCES has exactly 81 entries (51 - 5 D-15 removals + 22 wave A + 13 wave B)", () => {
-  assert.equal(SOURCES.length, 81);
+test("SOURCES has exactly 80 entries (51 - 5 D-15 removals + 22 wave A + 13 wave B - 1 D-11 removal)", () => {
+  assert.equal(SOURCES.length, 80);
 });
 
 test("every id is unique and matches /^[a-z0-9-]+$/", () => {
@@ -211,7 +211,6 @@ const EXPECTED_SOURCE_TYPE: Record<string, SourceType> = {
   "qualys": "vendor",
   "wiz": "vendor",
   "malwarebytes": "vendor",
-  "anyrun": "vendor",
   "jfrog": "vendor",
   "push-security": "vendor",
   "censys": "vendor",
@@ -815,8 +814,8 @@ test("every source added from 2026-12-01 carries a real termsCheckedAt on or aft
   }
 });
 
-test("the removed-source log has 12 entries and the gap list 19, with ids unique across both and SOURCES", () => {
-  assert.equal(REMOVED_SOURCES.length, 12);
+test("the removed-source log has 13 entries and the gap list 19, with ids unique across both and SOURCES", () => {
+  assert.equal(REMOVED_SOURCES.length, 13);
   assert.equal(COVERAGE_GAPS.length, 19);
   const ids = [...SOURCES.map((s) => s.id), ...REMOVED_SOURCES.map((r) => r.id), ...COVERAGE_GAPS.map((g) => g.id)];
   assert.equal(new Set(ids).size, ids.length, "a log id equals a live source id or another log id");
@@ -929,7 +928,7 @@ test("the D-05 cuts are gaps: elastic-security-labs volume, wired-security and r
 
 test("every wave B addition carries Phase 24 metadata (D-02, D-04, D-08)", () => {
   const added = SOURCES.filter((s) => WAVE_B_IDS.includes(s.id));
-  assert.equal(added.length, 13, "13 wave B candidates are added");
+  assert.equal(added.length, 12, "13 wave B candidates were added, 1 removed at the closing look (D-11)");
   for (const source of added) {
     assert.ok(needsTerms(source), `${source.id}: addedAt ${source.addedAt} must be on or after ${TERMS_FROM}`);
     assert.equal(typeof source.termsCheckedAt, "string", `${source.id}: termsCheckedAt`);
@@ -974,7 +973,6 @@ const EXPECTED_DEMOTIONS: Record<string, { to: PollTier; gapDays: number } | { t
   "bitdefender-labs": { to: "P3", gapDays: 7.5 },
   "binarly": { to: "P3", gapDays: 16.5 },
   // Phase 24 wave B (SRC-16), probe 2026-12-01
-  anyrun: { to: "P3", gapDays: 14 },
   "intel-471": { to: "P3", gapDays: 7 },
   "gitlab-patch-releases": { to: "P2", bodyMB: 1.8 },
   "siemens-productcert": { to: "P2", bodyMB: 2.1 },
