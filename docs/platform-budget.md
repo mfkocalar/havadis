@@ -124,7 +124,13 @@ The 2026-11-16 CPU figure above predates the Phase 23 tiered polling: every sour
 - Per-regeneration CPU at about 90 to 97 sources, linear in the source count: about 1.0 to 1.3 s (projected, research assumption A1).
 - Monthly share: about 3,300 s per 30 days at the low end (1.0 s x 110 regenerations per day x 30) to 4,933.5 s at the high end (1.3 s x 126.5 regenerations per day, the 2026-11-16 measured-log rate, x 30), which is 22.9% to 34.3% of 14,400 s and under the 8,640 s tripwire (projected).
 - Function limit: 300 s with 2048 MB (Hobby docs value, confirmed by `vercel inspect` on 2026-12-01). Worst-case wall time is bounded per source by the 8 s budget (about 16 s with the 304-then-unconditional retry), because sources run in parallel at no more than 2 per host, so the bound does not grow with the source count (modelled). The old 20 s figure was Netlify's.
-- Gate: the SRC-18 test in `src/lib/ingest/composeCpu.test.ts` regenerates an edition from a 120-source synthetic fixture (registry shape, 42,211,531 body bytes, stubbed fetch) through the real runIngest and composeFrontPage and fails above 1,500 ms of cpuMs. Local result: cpuMs 506 to 518 and ms 431 to 444 over three runs, every source parsed ok (modelled: 120-source synthetic fixture, local Node). The CI baseline is to be added after the wave A CI run (plan 24-06); production is re-measured after each wave (plans 24-06 and 24-09).
+- Gate: the SRC-18 test in `src/lib/ingest/composeCpu.test.ts` regenerates an edition from a 120-source synthetic fixture (registry shape, 42,211,531 body bytes, stubbed fetch) through the real runIngest and composeFrontPage and fails above 1,500 ms of cpuMs. Local result: cpuMs 506 to 518 and ms 431 to 444 over three runs, every source parsed ok (modelled: 120-source synthetic fixture, local Node). The CI baseline is in "After wave A" below; production is re-measured after each wave (plans 24-06 and 24-09).
+
+#### After wave A (2026-12-03)
+
+- Production, 68 sources (measured-log, `vercel logs`, production deployment of the wave A merge, 4 edition lines between 19:24Z and 20:09Z on 2026-12-03): edition cpuMs minimum 540, median 680, maximum 740 (lines 540, 667, 693, 740) and ms 1,519 to 1,919. The pre-wave-A lines (51 sources, 2026-12-01) were 505 to 684 cpuMs. The maximum of 740 is under the 1.0 to 1.3 s per-regeneration projection above, which holds.
+- Sources fetched per regeneration (measured-log, 4 ingest lines, ok plus notModified): 24, 16, 13 and 17 of 68, the rest skipped by the KV poll tiers (44, 52, 55 and 51), no errors.
+- SRC-18 gate in CI (modelled: CI runner, 120-source synthetic fixture, run 46735628433 on the wave A pull request head 34ce450): cpuMs 879, ms 748, 42,211,601 body bytes, 5,153 articles, against the 1,500 ms limit. It is under the 1,000 ms mark that research A4 names, so the fixture stays as it is.
 
 ## Status and remedies
 
