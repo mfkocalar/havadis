@@ -1501,6 +1501,30 @@ export const SOURCES: SourceConfig[] = [
     family: "quarkslab",
     url: "https://blog.quarkslab.com/feeds/all.atom.xml",
   }),
+  // ---- Phase 24 wave B (SRC-16): Vercel-egress-verified additions with filters, caps or size limits ----
+  // Cloudflare Blog: Security (Phase 24 SRC-16 wave B): vendor type (vendor convention), Threat Intelligence tier.
+  // Vercel-egress probe 2026-12-01 (preview, fetchWithValidatedRedirect): final URL https://blog.cloudflare.com/tag/security/rss/, 200, application/rss+xml; charset=utf-8, 346,753 bytes, 20 items, 20 dated, newestAgeHours 263.4, medianGapDays 1, maxPerWindow 5.
+  // Robots 2026-12-01: allowed, Allow: /. Terms 2026-12-01: bans automated access only for AI training; no aggregation or feed ban (https://www.cloudflare.com/website-terms/).
+  // D-07 step 1: tag feed https://blog.cloudflare.com/tag/security/rss/ (FEATURES.md url is already the tag feed).
+  // D-07: mixed feed, on-topic 11 of 20 titles (Vercel sample 2026-12-01); title include kept 11, dropped 9; precision 0.91, recall 0.91.
+  defineSource({
+    id: "cloudflare-security",
+    name: "Cloudflare Blog: Security",
+    tier: "Threat Intelligence",
+    sourceType: "vendor",
+    lang: "en",
+    publisher: "Cloudflare",
+    homepage: "https://blog.cloudflare.com/tag/security/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-12-01",
+    verifiedAt: "2026-12-01",
+    termsCheckedAt: "2026-12-01",
+    family: "cloudflare",
+    url: "https://blog.cloudflare.com/tag/security/rss/",
+    titleInclude:
+      /^.*?\b(?:attack(?:s|ed|er|ers)?|cyberattacks?|campaigns?|malware|malicious|exploit(?:s|ed|ing|ation)?|compromis(?:e|es|ed)|phish(?:es|ed|ing)?|ransomware|webshells?|backdoors?|botnets?|threat actors?|threat groups?|vulnerabilit(?:y|ies)|vulnerable|zero-days?|0-days?|breach(?:es|ed)?|CVE-\d{4}-\d+|infostealers?|stealers?|trojans?|intrusions?|APT\d*|flaws?|hack(?:s|ed|ers|ing)?|RCE|hijack(?:s|ed|ing)?|leak(?:s|ed)?|bypass(?:es|ed|ing)?|bootkits?|rootkits?|DDoS|spyware|incidents?|patch tuesday|supply[- ]chain)\b/i,
+  }),
 ];
 
 // Rejected URLs (vendor configured through another feed, not gaps):

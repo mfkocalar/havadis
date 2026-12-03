@@ -35,6 +35,8 @@ const FLOOD_TITLE: Record<string, string> = {
   "industrial-cyber": "Booba ransomware spreads from US water treatment plant to local government network, exposing IT/OT network security gap",
   binarly: "Pre-Auth RCE in Zyxel GS1900 Exploited in the Wild as a Zero-Day",
   trustedsec: "Hacking the My Arcade Contra Pocket Player - Part II",
+  // Phase 24 wave B (SRC-16)
+  "cloudflare-security": "How Cloudflare WAF protects against ruby2shell (CVE-2026-132825)",
 };
 
 const FIXTURE = readFileSync(

@@ -31,8 +31,8 @@ const ALL_TIERS: SourceTier[] = [
   "Executive News",
 ];
 
-test("SOURCES has exactly 68 entries (51 - 5 D-15 removals + 22 wave A)", () => {
-  assert.equal(SOURCES.length, 68);
+test("SOURCES has exactly 69 entries (51 - 5 D-15 removals + 22 wave A + 1 wave B tracer)", () => {
+  assert.equal(SOURCES.length, 69);
 });
 
 test("every id is unique and matches /^[a-z0-9-]+$/", () => {
@@ -205,6 +205,8 @@ const EXPECTED_SOURCE_TYPE: Record<string, SourceType> = {
   "rapid7-emergent-threats": "vendor",
   "trustedsec": "vendor",
   "quarkslab": "vendor",
+  // Phase 24 wave B (SRC-16)
+  "cloudflare-security": "vendor",
 };
 
 // Feeds whose live probe showed a batch-day flood and so carry maxItems (D-13).
@@ -463,6 +465,19 @@ const TITLE_INCLUDE_CASES: Record<string, { keep: string[]; drop: string[] }> = 
       "CUI and Export Controls",
       "Trimarc, 18 Months Later at TrustedSec",
       "Accuracy Through Volume of Fire",
+    ],
+  },
+  // Phase 24 wave B (SRC-16), titles copied verbatim from the Vercel sample of 2026-12-01
+  "cloudflare-security": {
+    keep: [
+      "How Cloudflare WAF protects against ruby2shell (CVE-2026-132825)",
+      "nginx2root: Five new nginx vulnerabilities, and how Cloudflare protects origins from the worst of them",
+      "8 eMudhra certificates are compromised. Here's what you need to know",
+    ],
+    drop: [
+      "The post-quantum future of web privacy",
+      "Quad9’s withdrawal from France: A canary in the coal mine",
+      "Localizing compliance at scale: Achieving South Korea’s ISMS certification",
     ],
   },
 };
