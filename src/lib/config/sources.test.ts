@@ -31,8 +31,8 @@ const ALL_TIERS: SourceTier[] = [
   "Executive News",
 ];
 
-test("SOURCES has exactly 68 entries (51 - 5 D-15 removals + 22 wave A)", () => {
-  assert.equal(SOURCES.length, 68);
+test("SOURCES has exactly 81 entries (51 - 5 D-15 removals + 22 wave A + 13 wave B)", () => {
+  assert.equal(SOURCES.length, 81);
 });
 
 test("every id is unique and matches /^[a-z0-9-]+$/", () => {
@@ -205,6 +205,20 @@ const EXPECTED_SOURCE_TYPE: Record<string, SourceType> = {
   "rapid7-emergent-threats": "vendor",
   "trustedsec": "vendor",
   "quarkslab": "vendor",
+  // Phase 24 wave B (SRC-16)
+  "cloudflare-security": "vendor",
+  "tenable-blog": "vendor",
+  "qualys": "vendor",
+  "wiz": "vendor",
+  "malwarebytes": "vendor",
+  "anyrun": "vendor",
+  "jfrog": "vendor",
+  "push-security": "vendor",
+  "censys": "vendor",
+  "intel-471": "vendor",
+  "security-affairs": "news",
+  "gitlab-patch-releases": "advisory",
+  "siemens-productcert": "advisory",
 };
 
 // Feeds whose live probe showed a batch-day flood and so carry maxItems (D-13).
@@ -213,6 +227,8 @@ const FLOOD_FEEDS: string[] = [
   "paloalto-psirt", "cisco-psirt", "fortinet-psirt", "cccs", "sekoia",
   // Phase 24 wave A (SRC-16)
   "aws-security-bulletins", "hkcert", "zdi-advisories", "splunk-security", "cyberscoop", "industrial-cyber",
+  // Phase 24 wave B (SRC-16)
+  "tenable-blog", "wiz", "malwarebytes", "push-security", "security-affairs", "siemens-productcert",
 ];
 
 test("D-03 mapping: every source carries exactly the type the table assigns it", () => {
@@ -355,6 +371,40 @@ test("any maxBodyBytes set on a source is above the 2MB default and at most 10MB
   }
 });
 
+// Phase 24 D-06: a Phase 24 source reads at most 4 MiB and polls at P2 or P3 when it sets maxBodyBytes (CISA keeps its 10 MiB).
+const PHASE_24_FROM = "2026-12-01";
+const D06_MAX_BYTES = 4 * 1024 * 1024;
+const withinD06 = (s: { addedAt: string; maxBodyBytes?: number; pollTier: PollTier }): boolean =>
+  s.addedAt < PHASE_24_FROM ||
+  s.maxBodyBytes === undefined ||
+  (s.maxBodyBytes <= D06_MAX_BYTES && s.pollTier !== "P0" && s.pollTier !== "P1");
+
+test("a Phase 24 source sets maxBodyBytes up to exactly 4 MiB and polls at P2 or P3 (D-06; edge: boundary)", () => {
+  const added = { addedAt: "2026-12-01" };
+  assert.equal(withinD06(makeSource({ ...added, maxBodyBytes: 4_194_304, pollTier: "P2" })), true, "4 MiB at P2 passes");
+  assert.equal(withinD06(makeSource({ ...added, maxBodyBytes: 4_194_305, pollTier: "P2" })), false, "one byte over 4 MiB fails");
+  assert.equal(withinD06(makeSource({ ...added, maxBodyBytes: 3 * 1024 * 1024, pollTier: "P1" })), false, "3 MiB at P1 fails");
+  assert.equal(withinD06(makeSource({ ...added, pollTier: "P0" })), true, "no maxBodyBytes at P0 passes");
+  assert.equal(withinD06(makeSource({ addedAt: "2026-10-24", maxBodyBytes: 10 * 1024 * 1024, pollTier: "P0" })), true, "CISA is older and exempt");
+  for (const source of SOURCES) assert.ok(withinD06(source), `${source.id}: maxBodyBytes and pollTier break D-06`);
+});
+
+// Phase 24 D-06: the content-type opt-ins, pinned to exactly their users.
+const EXPECTED_CONTENT_TYPES: Record<string, "html" | "octet-stream"> = {
+  krebs: "html",
+  "siemens-productcert": "octet-stream",
+};
+
+test("exactly the pinned sources set allowContentType, each to its pinned value (D-06)", () => {
+  assert.deepEqual(
+    SOURCES.filter((s) => s.allowContentType !== undefined).map((s) => s.id).sort(),
+    Object.keys(EXPECTED_CONTENT_TYPES).sort()
+  );
+  for (const [id, type] of Object.entries(EXPECTED_CONTENT_TYPES)) {
+    assert.equal(SOURCES.find((s) => s.id === id)?.allowContentType, type, id);
+  }
+});
+
 test("any maxItems set on a source is a positive integer", () => {
   for (const source of SOURCES) {
     if (source.maxItems === undefined) continue;
@@ -463,6 +513,91 @@ const TITLE_INCLUDE_CASES: Record<string, { keep: string[]; drop: string[] }> = 
       "CUI and Export Controls",
       "Trimarc, 18 Months Later at TrustedSec",
       "Accuracy Through Volume of Fire",
+    ],
+  },
+  // Phase 24 wave B (SRC-16), titles copied verbatim from the Vercel sample of 2026-12-01
+  "cloudflare-security": {
+    keep: [
+      "How Cloudflare WAF protects against ruby2shell (CVE-2026-132825)",
+      "nginx2root: Five new nginx vulnerabilities, and how Cloudflare protects origins from the worst of them",
+      "8 eMudhra certificates are compromised. Here's what you need to know",
+    ],
+    drop: [
+      "The post-quantum future of web privacy",
+      "Quad9’s withdrawal from France: A canary in the coal mine",
+      "Localizing compliance at scale: Achieving South Korea’s ISMS certification",
+    ],
+  },
+  "tenable-blog": {
+    keep: [
+      "NGINX2Root (CVE-2026-123007): Frequently asked questions about five critical NGINX vulnerabilities",
+      "Java4Shell (CVE-2026-114938): Frequently asked questions about OpenJDK remote code execution vulnerability",
+      "Microsoft’s November 2026 Patch Tuesday addresses 1093 CVEs (CVE-2026-124194)",
+    ],
+    drop: [
+      "How to turn legacy remediation playbooks into AI agents and share them with everyone",
+      "Identity context is essential for exposure management: Tenable One adds ways to bring in identity security data",
+      "Fix Tenable One findings where developers work: Tenable and OpenAI Daybreak Defense Factory",
+    ],
+  },
+  wiz: {
+    keep: [
+      "phpAfterShell and Critical PHP RCE Vulnerabilities: Everything You Need To Know",
+      "LiteLLM Compromised, Steals Credentials",
+      "Critical RCE Vulnerability in Apache HTTP Server: Everything You Need To Know",
+    ],
+    drop: [
+      "Wiz Green Agent is now generally available: Remediate risks at AI speed",
+      "Introducing the Wiz AI Security Agent",
+      "Wiz and ISMAP: Building the Foundation for Japan's Public Sector",
+    ],
+  },
+  malwarebytes: {
+    keep: [
+      "Drupal sites are being hijacked, and a follow-up flaw is already under attack",
+      "Malware steals Gmail messages using a fake Google Sheets extension",
+      "FBI crime database reportedly hacked",
+    ],
+    drop: [
+      "Meta says its glasses hide faces. Privacy groups say otherwise",
+      "Why New York is banning AI chatbot toys",
+      "Missing teen rescued after finding help through Among Us chat",
+    ],
+  },
+  "push-security": {
+    keep: [
+      "Meet the GoodGuys: Fake expert interview and webinar invitations that phish Google and Okta accounts",
+      "Analyzing the latest AI-themed malware delivery attacks",
+      "LLMShare: how attackers are turning AI chatbot pages into malware delivery platforms",
+    ],
+    drop: [
+      "Product release: September 2026",
+      "What is shadow IT? Definition, examples, risks, and how to manage it",
+      "Why you can't control AI without being in the browser",
+    ],
+  },
+  censys: {
+    keep: [
+      "nginx2root: A simple test for the HTTP/2 flaw and three use-after-free reproductions",
+      "MCH and Caishen: supply chain poisoning pushes iOS exploits",
+      "What Refrigerator Hacks Reveal About ICS Exposure",
+    ],
+    drop: [
+      "An AI SOC Is Only as Good as Its Context Layer",
+      "ARTEX: Agentic Asbestos",
+      "Introducing Censys Starter Subscriptions",
+    ],
+  },
+  "intel-471": {
+    keep: [
+      "Gentlemen Ransomware",
+      "Scattered Spider duo sentenced to prison over TfL hack",
+      "CVE-2026-20127: Critical Cisco SD-WAN vulnerability exploited in wild",
+    ],
+    drop: [
+      "Meet Agent471: AI That Gives Your Security Team Time Back",
+      "What to ask before you buy an AI agent for threat intelligence",
+      "Making the Business Case for Your CTI Budget",
     ],
   },
 };
@@ -645,6 +780,7 @@ const EXPECTED_RELATIONS: Record<string, "rewriter"> = {
   "hacker-news": "rewriter",
   "help-net-security": "rewriter",
   "risky-business": "rewriter",
+  "security-affairs": "rewriter",
 };
 
 test("exactly the D-16 sources carry relation rewriter", () => {
@@ -679,9 +815,9 @@ test("every source added from 2026-12-01 carries a real termsCheckedAt on or aft
   }
 });
 
-test("the removed-source log has 12 entries and the gap list 13, with ids unique across both and SOURCES", () => {
+test("the removed-source log has 12 entries and the gap list 19, with ids unique across both and SOURCES", () => {
   assert.equal(REMOVED_SOURCES.length, 12);
-  assert.equal(COVERAGE_GAPS.length, 13);
+  assert.equal(COVERAGE_GAPS.length, 19);
   const ids = [...SOURCES.map((s) => s.id), ...REMOVED_SOURCES.map((r) => r.id), ...COVERAGE_GAPS.map((g) => g.id)];
   assert.equal(new Set(ids).size, ids.length, "a log id equals a live source id or another log id");
   for (const removed of REMOVED_SOURCES) {
@@ -747,15 +883,57 @@ const WAVE_A_IDS: readonly string[] = [
 // Phase 24 D-15: existing sources whose robots rules might disallow their feed.
 const D15_IDS: readonly string[] = ["cso-online", "graham-cluley", "hackread", "securelist", "the-register-security"];
 
-test("every wave A candidate is added, a gap or a removal, exactly once (D-17)", () => {
+// Phase 24 wave B (SRC-16): the 19 candidates of the plan 24-04 ledger, the three D-05 cuts included.
+const WAVE_B_IDS: readonly string[] = [
+  "cloudflare-security",
+  "tenable-blog",
+  "qualys",
+  "wiz",
+  "malwarebytes",
+  "anyrun",
+  "jfrog",
+  "group-ib",
+  "push-security",
+  "censys",
+  "silent-push",
+  "intel-471",
+  "security-affairs",
+  "gitlab-patch-releases",
+  "siemens-productcert",
+  "wordfence",
+  "elastic-security-labs",
+  "wired-security",
+  "rapid7-blog",
+];
+
+test("every wave A and wave B candidate is added, a gap or a removal, exactly once (D-17)", () => {
   assert.equal(WAVE_A_IDS.length, 27);
-  assert.equal(new Set(WAVE_A_IDS).size, WAVE_A_IDS.length, "WAVE_A_IDS has a duplicate");
-  for (const id of WAVE_A_IDS) {
+  assert.equal(WAVE_B_IDS.length, 19);
+  const ids = [...WAVE_A_IDS, ...WAVE_B_IDS];
+  assert.equal(new Set(ids).size, ids.length, "a candidate id is listed twice");
+  for (const id of ids) {
     const lists =
       Number(SOURCES.some((s) => s.id === id)) +
       Number(REMOVED_SOURCES.some((r) => r.id === id)) +
       Number(COVERAGE_GAPS.some((g) => g.id === id));
     assert.equal(lists, 1, `${id}: must be in exactly one of SOURCES, REMOVED_SOURCES, COVERAGE_GAPS`);
+  }
+});
+
+test("the D-05 cuts are gaps: elastic-security-labs volume, wired-security and rapid7-blog mixed-feed (D-05)", () => {
+  const reason = (id: string) => COVERAGE_GAPS.find((g) => g.id === id)?.reason;
+  assert.equal(reason("elastic-security-labs"), "volume");
+  assert.equal(reason("wired-security"), "mixed-feed");
+  assert.equal(reason("rapid7-blog"), "mixed-feed");
+});
+
+test("every wave B addition carries Phase 24 metadata (D-02, D-04, D-08)", () => {
+  const added = SOURCES.filter((s) => WAVE_B_IDS.includes(s.id));
+  assert.equal(added.length, 13, "13 wave B candidates are added");
+  for (const source of added) {
+    assert.ok(needsTerms(source), `${source.id}: addedAt ${source.addedAt} must be on or after ${TERMS_FROM}`);
+    assert.equal(typeof source.termsCheckedAt, "string", `${source.id}: termsCheckedAt`);
+    assert.match(source.family, /^[a-z0-9-]+$/, `${source.id}: family slug`);
   }
 });
 
@@ -776,7 +954,7 @@ const tierRank = (tier: PollTier): number => POLL_TIERS.indexOf(tier);
 // Demotions from the 2026-11-30 feed probe (median days between the newest posting dates),
 // one tier at a gap of 7 days or more and two at 28 or more, never below P3.
 // Probe evidence is gitignored; this table pins the outcome against silent drift.
-const EXPECTED_DEMOTIONS: Record<string, { to: PollTier; gapDays: number }> = {
+const EXPECTED_DEMOTIONS: Record<string, { to: PollTier; gapDays: number } | { to: PollTier; bodyMB: number }> = {
   "fortinet-psirt": { to: "P1", gapDays: 7.5 },
   "ivanti-security": { to: "P2", gapDays: 28 },
   "jpcert-en": { to: "P2", gapDays: 28 },
@@ -795,8 +973,15 @@ const EXPECTED_DEMOTIONS: Record<string, { to: PollTier; gapDays: number }> = {
   "mozilla-security-blog": { to: "P3", gapDays: 61.5 },
   "bitdefender-labs": { to: "P3", gapDays: 7.5 },
   "binarly": { to: "P3", gapDays: 16.5 },
+  // Phase 24 wave B (SRC-16), probe 2026-12-01
+  anyrun: { to: "P3", gapDays: 14 },
+  "intel-471": { to: "P3", gapDays: 7 },
+  "gitlab-patch-releases": { to: "P2", bodyMB: 1.8 },
+  "siemens-productcert": { to: "P2", bodyMB: 2.1 },
 };
 const DEMOTED_REASON = /^Demoted from (P[0-3]): median gap about (\d+(?:\.\d+)?) days \(probe (\d{4}-\d{2}-\d{2})\)$/;
+// Phase 24 D-06: a big body demotes a source to P2 whatever its gap.
+const SIZE_DEMOTED_REASON = /^Demoted from (P[0-3]): body about (\d+(?:\.\d+)?) MB \(probe (\d{4}-\d{2}-\d{2})\)$/;
 
 test("a source on its type's default tier has a reason starting \"Default for\"", () => {
   for (const source of SOURCES) {
@@ -805,13 +990,22 @@ test("a source on its type's default tier has a reason starting \"Default for\""
   }
 });
 
-test("a demoted source is strictly slower than its default and its reason names the measured gap and probe date", () => {
+test("a demoted source is strictly slower than its default and its reason names the measured gap or body size and probe date", () => {
   for (const source of SOURCES) {
     const def = DEFAULT_POLL_TIER[source.sourceType];
     if (source.pollTier === def) continue;
     assert.ok(tierRank(source.pollTier) > tierRank(def), `${source.id}: ${source.pollTier} is not slower than ${def}`);
+    const sizeMatch = SIZE_DEMOTED_REASON.exec(source.pollTierReason);
+    if (sizeMatch) {
+      assert.equal(sizeMatch[1], def, `${source.id}: reason names the wrong default tier`);
+      assert.ok(def === "P0" || def === "P1", `${source.id}: a size demotion starts from P0 or P1`);
+      assert.ok(Number(sizeMatch[2]) > 1, `${source.id}: a size demotion needs a body above 1 MB`);
+      assert.ok(isCalendarDate(sizeMatch[3]), `${source.id}: probe date "${sizeMatch[3]}"`);
+      assert.equal(source.pollTier, "P2", `${source.id}: a size demotion lands on exactly P2`);
+      continue;
+    }
     const match = DEMOTED_REASON.exec(source.pollTierReason);
-    assert.ok(match, `${source.id}: reason "${source.pollTierReason}" must read "Demoted from P<n>: median gap about <days> days (probe <date>)"`);
+    assert.ok(match, `${source.id}: reason "${source.pollTierReason}" must read "Demoted from P<n>: median gap about <days> days (probe <date>)" or "Demoted from P<n>: body about <x> MB (probe <date>)"`);
     assert.equal(match[1], def, `${source.id}: reason names the wrong default tier`);
     assert.ok(isCalendarDate(match[3]), `${source.id}: probe date "${match[3]}"`);
     const gap = Number(match[2]);
@@ -846,6 +1040,10 @@ test("the demoted sources are exactly the probe-measured ones, each at its expec
   for (const source of demoted) {
     const expected = EXPECTED_DEMOTIONS[source.id];
     assert.equal(source.pollTier, expected.to, `${source.id}: pollTier`);
-    assert.equal(Number(DEMOTED_REASON.exec(source.pollTierReason)?.[2]), expected.gapDays, `${source.id}: gap in reason`);
+    if ("bodyMB" in expected) {
+      assert.equal(Number(SIZE_DEMOTED_REASON.exec(source.pollTierReason)?.[2]), expected.bodyMB, `${source.id}: body MB in reason`);
+    } else {
+      assert.equal(Number(DEMOTED_REASON.exec(source.pollTierReason)?.[2]), expected.gapDays, `${source.id}: gap in reason`);
+    }
   }
 });

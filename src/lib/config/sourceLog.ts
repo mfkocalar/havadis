@@ -163,4 +163,17 @@ export const COVERAGE_GAPS: readonly CoverageGap[] = [
   { id: "infosecurity-magazine", name: "Infosecurity Magazine", reason: "not-permitted" },
   // malware-traffic-analysis (https://www.malware-traffic-analysis.net/blog-entries.rss): no feed. rss-parser rejects the body ("Unexpected close tag"), so no dated item can be read (D-02).
   { id: "malware-traffic-analysis", name: "Malware-Traffic-Analysis.net", reason: "no-feed" },
+  // Phase 24 wave B gaps (SRC-16), probe and robots checks of 2026-12-01.
+  // group-ib (https://www.group-ib.com/feed/blogfeed/): not permitted. robots.txt * group: Disallow: */feed matches /feed/blogfeed/ (D-04).
+  { id: "group-ib", name: "Group-IB", reason: "not-permitted" },
+  // silent-push (https://www.silentpush.com/feed/): not permitted. The terms say "You must not employ scraping or similar techniques to aggregate, repurpose, republish or otherwise make use of any content" (D-04).
+  { id: "silent-push", name: "Silent Push", reason: "not-permitted" },
+  // wordfence (https://www.wordfence.com/blog/feed/): volume. The Vercel probe body was 4,140,909 bytes, over the 3,670,016-byte (3.5 MiB) D-14 ceiling, so the 4 MiB cap leaves no headroom (D-06, D-14).
+  { id: "wordfence", name: "Wordfence", reason: "volume" },
+  // elastic-security-labs (https://www.elastic.co/security-labs/rss/feed.xml): volume. 8.4 MB, re-downloaded uncached on every crawl (D-05 cut; not probed).
+  { id: "elastic-security-labs", name: "Elastic Security Labs", reason: "volume" },
+  // wired-security (https://www.wired.com/feed/category/security/latest/rss): mixed feed. Metered paywall, mixed with consumer and politics stories (D-05 cut; not probed).
+  { id: "wired-security", name: "WIRED Security", reason: "mixed-feed" },
+  // rapid7-blog (https://www.rapid7.com/rss.xml): mixed feed. rapid7-emergent-threats already carries its security posts through a tag feed (D-05 cut; not probed).
+  { id: "rapid7-blog", name: "Rapid7 Blog", reason: "mixed-feed" },
 ];
