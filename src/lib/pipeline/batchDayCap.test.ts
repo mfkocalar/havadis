@@ -37,6 +37,12 @@ const FLOOD_TITLE: Record<string, string> = {
   trustedsec: "Hacking the My Arcade Contra Pocket Player - Part II",
   // Phase 24 wave B (SRC-16)
   "cloudflare-security": "How Cloudflare WAF protects against ruby2shell (CVE-2026-132825)",
+  "tenable-blog": "NGINX2Root (CVE-2026-123007): Frequently asked questions about five critical NGINX vulnerabilities",
+  wiz: "phpAfterShell and Critical PHP RCE Vulnerabilities: Everything You Need To Know",
+  malwarebytes: "Drupal sites are being hijacked, and a follow-up flaw is already under attack",
+  "push-security": "Meet the GoodGuys: Fake expert interview and webinar invitations that phish Google and Okta accounts",
+  censys: "nginx2root: A simple test for the HTTP/2 flaw and three use-after-free reproductions",
+  "intel-471": "Gentlemen Ransomware",
 };
 
 const FIXTURE = readFileSync(
