@@ -132,6 +132,13 @@ The 2026-11-16 CPU figure above predates the Phase 23 tiered polling: every sour
 - Sources fetched per regeneration (measured-log, 4 ingest lines, ok plus notModified): 24, 16, 13 and 17 of 68, the rest skipped by the KV poll tiers (44, 52, 55 and 51), no errors.
 - SRC-18 gate in CI (modelled: CI runner, 120-source synthetic fixture, run 46735628433 on the wave A pull request head 34ce450): cpuMs 879, ms 748, 42,211,601 body bytes, 5,153 articles, against the 1,500 ms limit. It is under the 1,000 ms mark that research A4 names, so the fixture stays as it is.
 
+#### After wave B (2026-12-03)
+
+- Production, 81 sources (measured-log, `vercel logs`, production deployment of the wave B merge, 1 edition line at 21:00Z on 2026-12-03, 18 minutes after the merge): edition cpuMs minimum, median and maximum all 896 (one line only, so no spread) and ms 8,170 (the wave A lines were 1,519 to 1,919 ms; one source errored in this regeneration). The wave A maximum was 740.
+- Sources fetched per regeneration (measured-log, 1 ingest line, ok plus notModified): 21 of 81, the other 59 skipped by the KV poll tiers, 1 error (the same regeneration).
+- Projected 30-day compose CPU (projected): median cpuMs 896 x 126.5 regenerations per day (measured-log, 2026-11-16 capture) x 30 = 3,400.3 s, which is 23.6% of 14,400 s. Status against the 8,640 s tripwire with the integer rule: 100 x 3,400,320 ms = 340,032,000 is not above 60 x 14,400,000 ms = 864,000,000, so OK. The plan 24-03 projection of at most 4,933.5 s per 30 days held (3,400.3 s). The basis is a single edition line taken 18 minutes after the merge, so it is a thin sample.
+- SRC-18 gate on the final registry (modelled: local Node, 120-source synthetic fixture): cpuMs 625 against the 1,500 ms limit.
+
 ## Status and remedies
 
 The rules below are the CONTEXT wording (D-09, D-10).
