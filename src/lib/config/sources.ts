@@ -1617,28 +1617,6 @@ export const SOURCES: SourceConfig[] = [
     titleInclude:
       /^.*?\b(?:attack(?:s|ed|er|ers)?|cyberattacks?|campaigns?|malware|malicious|exploit(?:s|ed|ing|ation)?|compromis(?:e|es|ed)|phish(?:es|ed|ing)?|ransomware|webshells?|backdoors?|botnets?|threat actors?|threat groups?|vulnerabilit(?:y|ies)|vulnerable|zero-days?|0-days?|breach(?:es|ed)?|CVE-\d{4}-\d+|infostealers?|stealers?|trojans?|intrusions?|APT\d*|flaws?|hack(?:s|ed|ers|ing)?|RCE|hijack(?:s|ed|ing)?|leak(?:s|ed)?|bypass(?:es|ed|ing)?|bootkits?|rootkits?|DDoS|spyware|incidents?|patch tuesday|supply[- ]chain)\b/i,
   }),
-  // ANY.RUN Malware Analysis (Phase 24 SRC-16 wave B): vendor type (vendor convention), Threat Intelligence tier.
-  // Vercel-egress probe 2026-12-01 (preview, fetchWithValidatedRedirect): final URL https://any.run/cybersecurity-blog/category/malware-analysis/feed/, 200, application/rss+xml; charset=UTF-8, 1,319,237 bytes, 10 items, 10 dated, newestAgeHours 511.1, medianGapDays 14, maxPerWindow 1.
-  // Robots 2026-12-01: allowed, Allow: /. Terms 2026-12-01: generic: no automatic collection "through crawler bots"; no aggregation or feed ban (https://any.run/terms.pdf).
-  // D-07 step 1: tag feed https://any.run/cybersecurity-blog/category/malware-analysis/feed/ (found on any.run/cybersecurity-blog/category/malware-analysis/); 10 of 10 on topic, no filter.
-  defineSource({
-    id: "anyrun",
-    name: "ANY.RUN Malware Analysis",
-    tier: "Threat Intelligence",
-    sourceType: "vendor",
-    lang: "en",
-    publisher: "ANY.RUN",
-    homepage: "https://any.run/",
-    protocol: "rss",
-    region: "global",
-    addedAt: "2026-12-01",
-    verifiedAt: "2026-12-01",
-    termsCheckedAt: "2026-12-01",
-    pollTier: "P3",
-    pollTierReason: "Demoted from P2: median gap about 14 days (probe 2026-12-01)",
-    family: "anyrun",
-    url: "https://any.run/cybersecurity-blog/category/malware-analysis/feed/",
-  }),
   // JFrog Security Research (Phase 24 SRC-16 wave B): vendor type (vendor convention), Threat Intelligence tier.
   // Vercel-egress probe 2026-12-01 (preview, fetchWithValidatedRedirect): final URL https://research.jfrog.com/rss.xml, 200, application/xml, 109,081 bytes, 9 items, 9 dated, newestAgeHours 19.8, medianGapDays 6.5, maxPerWindow 3.
   // Robots 2026-12-01: allowed, Allow: /. Terms 2026-12-01: generic: no automated system (robots, spiders) to access the Site; no aggregation or feed ban (https://jfrog.com/terms-of-use/).

@@ -22,7 +22,8 @@ export type RemovedSource = {
  * Removed in Phase 7.1 D-23, by user decision 2026-11-02 (the evidence is the
  * decision plus the measurements in the comments, with no item audit), and in
  * Phase 24 D-15, where the publisher's robots rules disallow the feed (the
- * evidence is the robots url, the matching rule and the probe date).
+ * evidence is the robots url, the matching rule and the probe date), and in
+ * Phase 24 D-11, where a source still failed its look after its one fix.
  */
 export const REMOVED_SOURCES: readonly RemovedSource[] = [
   // An all-content technology feed with low security signal (the "brain worm" classifier fix in sections.ts is one symptom); its security-category feed is not added either.
@@ -108,6 +109,13 @@ export const REMOVED_SOURCES: readonly RemovedSource[] = [
     name: "The Register Security",
     removedAt: "2026-12-01",
     reason: "The publisher's robots rules or terms do not allow reading its feed.",
+  },
+  // Phase 24 D-11 (closing look 2026-12-03T21:10:04Z, plan 24-10): still Backing off ("Timed out. Next try Dec 3, 21:17 UTC.") after its one fix attempt (24-09, transient, no change); the 24 h wait was waived by the user, so the look came 27 min after wave B went live. Probe 2026-12-01 had read 1,319,237 bytes. Reversible by re-adding.
+  {
+    id: "anyrun",
+    name: "ANY.RUN Malware Analysis",
+    removedAt: "2026-12-03",
+    reason: "The feed timed out when Havadis servers tried to read it.",
   },
 ];
 

@@ -77,7 +77,7 @@ test("sources.html: both logs are present and closed", (t) => {
   const main = mainHtml(sourcesHtml);
   assert.ok(main.includes(`Removed sources (${REMOVED_SOURCES.length})`));
   assert.ok(main.includes(`Coverage gaps (${COVERAGE_GAPS.length})`));
-  assert.ok(main.includes("Removed sources (12)") && main.includes("Coverage gaps (19)"));
+  assert.ok(main.includes("Removed sources (13)") && main.includes("Coverage gaps (19)"));
   const details = [...main.matchAll(/<details\b[^>]*>/g)].map((m) => m[0]);
   assert.equal(details.length, 2);
   for (const tag of details) assert.ok(!/\bopen\b/.test(tag), `details must be closed: ${tag}`);
