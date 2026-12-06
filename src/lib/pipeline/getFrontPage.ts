@@ -6,42 +6,40 @@ import { runIngest } from "../ingest/runIngest.ts";
 import { NULL_STORE, type Store } from "../state/store.ts";
 import type { Article, ComposedFrontPage, SectionedFrontPageResult } from "../types.ts";
 import { classify } from "./classify.ts";
-import { dedupe } from "./dedupe.ts";
+import { clusterStories } from "./cluster.ts";
 import { extractCves } from "./extractCves.ts";
 import { groupBySection } from "./groupBySection.ts";
 import { scoreImportance } from "./importance.ts";
-import { articleId } from "./storyId.ts";
+import { storyId } from "./storyId.ts";
 
 /**
  * Pure, synchronous seam composing the post-fetch pipeline stages:
- * dedupe the same story arriving from more than one source down to its
- * earliest copy (NORM-02, D-01/D-02/D-03), then classify each surviving
- * article into its `Section` and extract its CVE IDs (UI-03, D-13), then
- * group into non-empty `SectionGroup`s, ranked within each section by tier
- * weight x recency decay (CLASSIFY-02) and ordered by
- * `SECTION_DISPLAY_ORDER` (D-12). `sections` is the runtime authority; the
- * flat `articles` field is always derived from it
- * (`sections.flatMap((g) => g.articles)`), never computed independently
- * (RESEARCH.md Open Question 1). `now` is threaded straight through to
- * `groupBySection`/`rankWithinSection` — nothing in this composition reads
- * the clock itself (D-09). The same `now` also stamps the result's
- * `generatedAt` ISO timestamp (Phase 4 D-13), so the page's "Updated" text
- * measures the snapshot the reader is looking at. Exists as its own export so later plans (and
- * this plan's own tests) can prove the composed pipeline hermetically,
- * without touching the network.
+ * classify each article into its `Section`, extract its CVE IDs (UI-03,
+ * D-13) and score its importance, then cluster the same story arriving from
+ * more than one outlet into one `Story` (DUP-01, DUP-02), then group into
+ * non-empty `SectionGroup`s, ranked within each section by tier weight x
+ * recency decay (CLASSIFY-02) and ordered by `SECTION_DISPLAY_ORDER` (D-12).
+ * `sections` is the runtime authority; the flat `articles` field is always
+ * derived from it (`sections.flatMap((g) => g.articles)`), never computed
+ * independently (RESEARCH.md Open Question 1). `now` is threaded straight
+ * through to `clusterStories` and `groupBySection`/`rankWithinSection` —
+ * nothing in this composition reads the clock itself (D-09). The same `now`
+ * also stamps the result's `generatedAt` ISO timestamp (Phase 4 D-13), so the
+ * page's "Updated" text measures the snapshot the reader is looking at.
+ * Exists as its own export so later plans (and this plan's own tests) can
+ * prove the composed pipeline hermetically, without touching the network.
  *
- * Stage order: dedupe -> classify + extractCves + scoreImportance -> groupBySection (ranking
- * within). Dedupe runs first so classification, CVE extraction and ranking
- * only ever see one card per story — this is also what makes `page.tsx`'s
- * `key={article.url}` safe to rely on for uniqueness (dedupe guarantees no
- * two surviving articles share a `url`).
+ * Stage order: classify + extractCves + scoreImportance -> clusterStories ->
+ * groupBySection (ranking within). Uniqueness of the page key now rests on the
+ * story id (D-07), the hash of the earliest member's canonical URL. Retained
+ * members replace the silent drop of the old dedupe stage (DUP-03). Every cap
+ * hit logs one closed-value line, story id and integers only (T-25-10).
  */
 export function composeFrontPage(
   articles: Article[],
   now: number
 ): ComposedFrontPage {
-  const deduped = dedupe(articles);
-  const classified = deduped.map((article) => {
+  const classified = articles.map((article) => {
     const section = classify(article);
     const cves = extractCves(article);
     const { importance, reason } = scoreImportance(article, section, cves);
@@ -51,10 +49,12 @@ export function composeFrontPage(
       cves,
       importance,
       importanceReason: reason,
-      id: articleId(article.url),
+      id: storyId(article.url),
     };
   });
-  const sections = groupBySection(classified, now);
+  const { stories, capHits } = clusterStories(classified, now);
+  for (const { id, n } of capHits) console.warn(`cluster ${JSON.stringify({ cap: 1, id, n })}`);
+  const sections = groupBySection(stories, now);
   return {
     status: "ok",
     articles: sections.flatMap((group) => group.articles),

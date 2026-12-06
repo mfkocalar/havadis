@@ -193,7 +193,7 @@ test("the edition survives a JSON round trip unchanged (D-02)", async () => {
 /**
  * Key sets of the cached edition, per snapshot cache-key version. NEVER edit
  * an existing entry: a shape change adds a new entry under the next version
- * (havadis-snapshot-v3) and bumps EDITION_SCHEMA_KEY in src/lib/edition.ts in
+ * (havadis-snapshot-v4) and bumps EDITION_SCHEMA_KEY in src/lib/edition.ts in
  * the same commit, because Vercel's Data Cache persists across deployments
  * and an unchanged key would serve old-shape JSON to new code.
  */
@@ -215,6 +215,12 @@ const PINNED_SHAPES: Record<
     edition: ["articles", "generatedAt", "sections", "sources", "status"],
     group: ["articles", "section"],
     article: ["cves", "id", "importance", "importanceReason", "mentionedCves", "publishedAt", "section", "source", "sourceTier", "sourceType", "summary", "title", "url"],
+    source: ["id", "lastNewItemAt", "lastSuccessAt", "nextTryAt", "reason", "status"],
+  },
+  "havadis-snapshot-v4": {
+    edition: ["articles", "generatedAt", "sections", "sources", "status"],
+    group: ["articles", "section"],
+    article: ["cves", "id", "importance", "importanceReason", "independentPublishers", "memberIds", "members", "mentionedCves", "publishedAt", "section", "source", "sourceTier", "sourceType", "summary", "title", "url"],
     source: ["id", "lastNewItemAt", "lastSuccessAt", "nextTryAt", "reason", "status"],
   },
 };
@@ -337,10 +343,10 @@ test("with the default store the edition line carries kvCmd 0", async (t) => {
 
 test("editionCacheKey: production is the bare schema key, every other environment is suffixed (D-09)", () => {
   const table: Array<[Record<string, string | undefined>, string]> = [
-    [{ VERCEL_ENV: "production" }, "havadis-snapshot-v3"],
-    [{ VERCEL_ENV: "preview" }, "havadis-snapshot-v3-preview"],
-    [{ VERCEL_ENV: "development" }, "havadis-snapshot-v3-development"],
-    [{}, "havadis-snapshot-v3-local"],
+    [{ VERCEL_ENV: "production" }, EDITION_SCHEMA_KEY],
+    [{ VERCEL_ENV: "preview" }, `${EDITION_SCHEMA_KEY}-preview`],
+    [{ VERCEL_ENV: "development" }, `${EDITION_SCHEMA_KEY}-development`],
+    [{}, `${EDITION_SCHEMA_KEY}-local`],
   ];
   for (const [env, expected] of table) assert.equal(editionCacheKey(env), expected);
 });

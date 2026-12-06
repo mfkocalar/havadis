@@ -2,10 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { makeSource } from "../../../test/fixtures/makeArticle.ts";
+import { BROAD_VENDORS, CURATED_PRODUCTS, GENERIC_TOKENS, ROUNDUP_TITLE_PATTERNS, STOPWORDS } from "../config/clusterLexicon.ts";
 import { SOURCES } from "../config/sources.ts";
 import { LOOKBACK_HOURS } from "../config/sourceTypes.ts";
 import { parseBudgetLine, type BudgetLine } from "../budgetLine.ts";
 import { produceEdition } from "../edition.ts";
+import { fold } from "../pipeline/clusterRules.ts";
 import { composeFrontPage } from "../pipeline/getFrontPage.ts";
 import { NULL_STORE } from "../state/store.ts";
 import type { SourceConfig } from "../types.ts";
@@ -241,4 +243,67 @@ test("buildFixtureBodies is deterministic for a seed and differs for another", (
   };
   assert.equal(digest(SEED), digest(SEED));
   assert.notEqual(digest(SEED), digest(SEED + 1));
+});
+
+// D-09: the Phase 24 titles name 5 to 10 CVEs, so they are all roundups and matches() never runs on them.
+// This case rewrites the bodies so titles share a curated product and a pool noun and merge.
+const TITLE_SEED = 25;
+const TITLE_POOL = ["river", "castle", "garden", "bridge", "falcon", "harbor", "meadow", "tunnel", "lantern", "orchard"];
+
+test("a regeneration over at least 120 fixture sources with clustering-active titles stays within 1,500 ms of compose CPU (D-09)", async (t) => {
+  const listed = new Set([...STOPWORDS, ...GENERIC_TOKENS, ...BROAD_VENDORS, ...CURATED_PRODUCTS].map(fold));
+  for (const w of TITLE_POOL) assert.ok(!listed.has(fold(w)), `pool word ${w} is in a clustering list`);
+
+  const sources = buildFixtureSources(SOURCES);
+  const rnd = mulberry32(TITLE_SEED);
+  const products = CURATED_PRODUCTS.slice(0, 8);
+  const titleOf = (): string =>
+    `${pick(rnd, products)} ${pick(rnd, TITLE_POOL)} ${pick(rnd, TITLE_POOL)} ${between(rnd, 1, 999)}`;
+  const bodies = new Map<string, string>();
+  for (const [url, body] of buildFixtureBodies(sources, SEED)) {
+    bodies.set(
+      url,
+      body
+        .replace(/<item><title>[^<]*<\/title>/g, () => {
+          const title = titleOf();
+          assert.ok(!ROUNDUP_TITLE_PATTERNS.some((p) => p.test(title)), `roundup-shaped title ${title}`);
+          return `<item><title>${title}</title>`;
+        })
+        .replace(/CVE-2026-\d{5}/g, "xxxxxxxxxxxxxx"),
+    );
+  }
+
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const body = bodies.get(url);
+    if (body === undefined) throw new Error(`unexpected fetch ${url}`);
+    return new Response(body, { status: 200, headers: { "content-type": "application/rss+xml; charset=utf-8" } });
+  });
+  const logged: string[] = [];
+  t.mock.method(console, "info", (...args: unknown[]) => {
+    logged.push(String(args[0]));
+  });
+  t.mock.method(console, "warn", () => {}); // cap lines
+
+  let counts: { ok: number; notModified: number; skipped: number; error: number } | undefined;
+  let input = 0;
+  const edition = await produceEdition(
+    NOW,
+    async (now, store) => {
+      const ingest = await runIngest(sources, now, { store });
+      counts = ingest.counts;
+      input = ingest.articles.length;
+      return { ...composeFrontPage(ingest.articles, now), sources: ingest.views };
+    },
+    NULL_STORE
+  );
+
+  const lines = logged.map(parseBudgetLine).filter((l) => l !== null && l.p === "edition");
+  assert.equal(lines.length, 1, "exactly one edition budget line");
+  const line = lines[0] ?? null;
+  assert.equal(counts?.ok, sources.length, `every fixture source parses ok: ${JSON.stringify(counts)}`);
+  assert.ok(edition.articles.length > 0, "the edition has articles");
+  assert.ok(edition.articles.length < input, `stories merged: ${edition.articles.length} stories from ${input} articles`);
+  t.diagnostic(`cpuMs ${line?.cpuMs} ms ${line?.ms} sources ${sources.length} input ${input} stories ${edition.articles.length}`);
+  assert.equal(checkComposeCpu(line), null);
 });
