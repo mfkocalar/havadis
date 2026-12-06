@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { SourceTier, SourceType } from "../../../src/lib/types.ts";
+import { SYNTHETIC_CASES } from "./synthetic.ts";
 
 /**
  * Golden set for story clustering (DUP-07).
@@ -54,4 +55,8 @@ export function loadGoldenJson(file: string): GoldenCase {
   return JSON.parse(readFileSync(new URL(file, import.meta.url), "utf8")) as GoldenCase;
 }
 
-export const GOLDEN_CASES: readonly GoldenCase[] = [loadGoldenJson("./real-2026-12-05.json")];
+export const GOLDEN_CASES: readonly GoldenCase[] = [
+  loadGoldenJson("./real-2026-11-09.json"),
+  loadGoldenJson("./real-2026-12-05.json"),
+  ...SYNTHETIC_CASES,
+];

@@ -52,6 +52,31 @@ for (const c of GOLDEN_CASES) {
   });
 }
 
+test("the golden set covers every DUP-07 scenario", () => {
+  const names = GOLDEN_CASES.map((c) => c.name);
+  for (const n of [
+    "patch-tuesday",
+    "roundup-40-cve",
+    "generic-titles",
+    "abc-chain",
+    "late-copies",
+    "cap-8",
+    "independence",
+    "decoration",
+    "false-roundup",
+    "kev-alert",
+    "cert-lead",
+  ]) {
+    assert.ok(names.includes(n), `case present: ${n}`);
+  }
+  const roundup = GOLDEN_CASES.find((c) => c.name === "roundup-40-cve");
+  assert.ok(roundup);
+  assert.ok(
+    roundup.rows.some((r) => new Set([...r.cves, ...r.mentionedCves]).size >= 40),
+    "a roundup row names at least 40 distinct CVE ids",
+  );
+});
+
 test("every accepted miss names a case, a truth-group url and a reason", () => {
   for (const m of ACCEPTED_MISSES) {
     const c = GOLDEN_CASES.find((x) => x.name === m.case);
