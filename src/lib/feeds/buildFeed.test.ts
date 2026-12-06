@@ -10,7 +10,7 @@ import {
   toRss,
   type FeedContext,
 } from "./buildFeed.ts";
-import type { ClassifiedArticle, SectionedFrontPageResult } from "../types.ts";
+import type { ClassifiedArticle, SectionedFrontPageResult, Story } from "../types.ts";
 
 /**
  * Unit tests for buildFeed.ts: hostile feed text can never break the XML,
@@ -18,7 +18,8 @@ import type { ClassifiedArticle, SectionedFrontPageResult } from "../types.ts";
  * triage fields. Fixed fixtures only; no network.
  */
 
-function article(overrides: Partial<ClassifiedArticle>): ClassifiedArticle {
+function article(overrides: Partial<Story>): Story {
+  const id = overrides.id ?? "id";
   return {
     title: "Title",
     url: "https://example.com/a",
@@ -32,7 +33,10 @@ function article(overrides: Partial<ClassifiedArticle>): ClassifiedArticle {
     cves: [],
     importance: "normal",
     importanceReason: null,
-    id: "id",
+    id,
+    members: [],
+    independentPublishers: 1,
+    memberIds: [id],
     ...overrides,
   };
 }
@@ -98,12 +102,31 @@ test("RSS output is escaped, self-linked and carries the triage fields", () => {
   assert.ok(!/[\u0000\u0008]/.test(xml), "control characters must be stripped");
   assert.ok(!xml.includes("<script>"));
   assert.ok(xml.includes("<link>https://example.com/crit?a=1&amp;b=2</link>"));
+  assert.ok(xml.includes(`<guid isPermaLink="false">c</guid>`));
   assert.ok(xml.includes("<pubDate>Thu, 22 Oct 2026 07:00:00 GMT</pubDate>"));
   assert.ok(xml.includes(`<source url="https://krebsonsecurity.com/feed/">Krebs on Security</source>`));
   assert.ok(xml.includes("<havadis:importance>critical</havadis:importance>"));
   assert.ok(xml.includes("<havadis:reason>Zero-day</havadis:reason>"));
   assert.ok(xml.includes("<havadis:cve>CVE-2026-1234</havadis:cve>"));
   assert.ok(xml.includes("<description>Desc &amp; more</description>"));
+});
+
+test("RSS guid is XML-escaped", () => {
+  const xml = toRss(ctx("all", [article({ id: `a<b&"c` })]));
+  assert.ok(xml.includes(`<guid isPermaLink="false">a&lt;b&amp;&quot;c</guid>`));
+});
+
+test("a late copy joining a story leaves its guid and JSON id unchanged (D-07)", () => {
+  const before = article({ id: "s", url: "https://example.com/s" });
+  const after = article({
+    id: "s",
+    url: "https://example.com/s",
+    members: [{ source: "Other", url: "https://other.example/s" }],
+    memberIds: ["s", "m"],
+  });
+  const guid = (xml: string) => xml.match(/<guid[^>]*>[^<]*<\/guid>/)?.[0];
+  assert.equal(guid(toRss(ctx("all", [after]))), guid(toRss(ctx("all", [before]))));
+  assert.equal(JSON.parse(toJsonFeed(ctx("all", [after]))).items[0].id, JSON.parse(toJsonFeed(ctx("all", [before]))).items[0].id);
 });
 
 test("RSS omits an empty description and falls back to havadis:source for an unknown source", () => {
@@ -119,7 +142,8 @@ test("JSON Feed is valid 1.1 shape with the _havadis extension", () => {
   assert.equal(feed.version, "https://jsonfeed.org/version/1.1");
   assert.equal(feed.feed_url, "https://news.example/feed.json");
   assert.equal(feed._havadis.generated_at, "2026-10-22T09:30:00.000Z");
-  assert.equal(feed.items[0].id, CRIT.url);
+  assert.equal(feed.items[0].id, CRIT.id);
+  assert.equal(feed.items[0].url, CRIT.url);
   assert.equal(feed.items[0].title, CRIT.title, "JSON keeps the raw title; JSON.stringify handles escaping");
   assert.deepEqual(feed.items[0]._havadis, {
     source: "Krebs on Security",

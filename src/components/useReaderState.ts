@@ -111,11 +111,11 @@ export const readerActions = {
   setPrefs(patch: Partial<ReaderPrefs>) {
     update({ prefs: { ...getSnapshot().prefs, ...patch } });
   },
-  toggleRead(id: string) {
-    update({ read: toggleMark(getSnapshot().read, id, Date.now()) });
+  toggleRead(ids: readonly string[]) {
+    update({ read: toggleMark(getSnapshot().read, ids, Date.now()) });
   },
-  toggleFlag(id: string) {
-    update({ flags: toggleMark(getSnapshot().flags, id, Date.now()) });
+  toggleFlag(ids: readonly string[]) {
+    update({ flags: toggleMark(getSnapshot().flags, ids, Date.now()) });
   },
   markRead(ids: readonly string[]) {
     update({ read: addMarks(getSnapshot().read, ids, Date.now()) });

@@ -26,6 +26,11 @@ const FIELDS: [string, string][] = [
   ["source_type", "news, research, vendor, cert, government or advisory."],
 ];
 
+// Deploy date of the guid switch (D-19); permanent per D-20.
+const NOTICE_DATE = "2026-12-06";
+const NOTICE =
+  "feed item ids changed. Each item's guid is now a short story id (isPermaLink=\"false\") instead of the article URL, so one story keeps one identity when several outlets report it. This one-time switch re-posts every item already in your reader once, including Slack RSS app subscriptions. Afterwards an individual item can re-post once more in two cases: when the story's earliest copy leaves the lookback window, or when a copy with an earlier publication time joins the story later and becomes its earliest copy.";
+
 /**
  * Human-readable index of the outbound feeds (the `_havadis.about` link in
  * every JSON Feed points here). Static: it lists config, not live data.
@@ -100,6 +105,13 @@ export default function FeedsPage() {
         </pre>
         <p className={`text-sm ${MUTED}`}>
           Poll no more often than every 15 minutes; the content does not change faster than that.
+        </p>
+      </section>
+
+      <section aria-labelledby="changes" className="flex flex-col gap-4">
+        <h2 id="changes" className={H2_CLASSES}>Changes</h2>
+        <p className={MUTED}>
+          <time dateTime={NOTICE_DATE}>{NOTICE_DATE}</time>: {NOTICE}
         </p>
       </section>
     </main>

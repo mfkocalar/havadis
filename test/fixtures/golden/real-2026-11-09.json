@@ -1,0 +1,741 @@
+{
+  "name": "real-2026-11-09",
+  "now": "2026-11-09T17:08:21.500Z",
+  "origin": "phase 8 capture 2026-11-09T17:08Z, 66 articles, titles and URLs only",
+  "rows": [
+    {
+      "title": "ARTEX abuse expands as cybercriminals target financial sector",
+      "url": "https://www.microsoft.com/en-us/security/blog/2026/11/06/artex-abuse-expands-as-cybercriminals-target-financial-sector/",
+      "source": "Microsoft Security Blog",
+      "sourceTier": "Security Research",
+      "sourceType": "vendor",
+      "publishedAt": "2026-11-07T02:44:34.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "ISC Stormcast For Monday, November 9th, 2026 https://isc.sans.edu/podcastdetail/10170, (Mon, Nov 9th)",
+      "url": "https://isc.sans.edu/diary/rss/33500",
+      "source": "SANS ISC",
+      "sourceTier": "Enterprise Security",
+      "sourceType": "research",
+      "publishedAt": "2026-11-09T02:05:10.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "NIST: Solo Shouldn't Mean Less Secure",
+      "url": "https://www.darkreading.com/cybersecurity-operations/nist-solo-shouldnt-mean-less-secure",
+      "source": "Dark Reading",
+      "sourceTier": "Enterprise Security",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T15:46:10.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Binance denies data breach after alleged ShinyHunters claims",
+      "url": "https://www.bleepingcomputer.com/news/security/binance-denies-data-breach-after-alleged-shinyhunters-claims/",
+      "source": "Bleeping Computer",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T16:12:39.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Hackers exploit SSHole OpenSSH flaw to breach Linux systems",
+      "url": "https://www.bleepingcomputer.com/news/security/hackers-exploit-sshole-openssh-flaw-to-breach-linux-systems/",
+      "source": "Bleeping Computer",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T16:04:57.000Z",
+      "cves": [
+        "CVE-2026-123158"
+      ],
+      "mentionedCves": []
+    },
+    {
+      "title": "The Biggest Threat to Your GRC Job Isn’t AI. It’s Ignoring AI.",
+      "url": "https://www.bleepingcomputer.com/news/security/the-biggest-threat-to-your-grc-job-isnt-ai-its-ignoring-ai/",
+      "source": "Bleeping Computer",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T15:05:15.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "FBI agent stole $2.5 million in crypto from hackers under investigation",
+      "url": "https://www.bleepingcomputer.com/news/security/fbi-agent-stole-25-million-in-crypto-from-hackers-fraud-victims/",
+      "source": "Bleeping Computer",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T14:34:03.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "US bans MEXC crypto exchange over sanctions evasion, cybercrime links",
+      "url": "https://www.bleepingcomputer.com/news/security/us-bans-mexc-crypto-exchange-over-sanctions-evasion-cybercrime-links/",
+      "source": "Bleeping Computer",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T13:28:56.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Ukraine dismantles crypto scam network that stole €4.3 million",
+      "url": "https://www.bleepingcomputer.com/news/security/ukraine-dismantles-crypto-scam-network-that-stole-43-million/",
+      "source": "Bleeping Computer",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T12:16:13.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Bitter Hackers Deploy New PapRAT Backdoor in Cyberespionage Campaign Targeting South Asia",
+      "url": "https://thehackernews.com/2026/11/bitter-hackers-deploy-new-paprat.html",
+      "source": "The Hacker News",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T14:31:29.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "⚡ Weekly Recap: SSHole Exploited, APT Root RCE, Robot Takeovers, 15K Hacked Sites, and More",
+      "url": "https://thehackernews.com/2026/11/weekly-recap-sshole-exploited-apt-root.html",
+      "source": "The Hacker News",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T13:28:25.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Default 'admin:admin' Server Password Helps Researchers Hack Two Automakers, Unlock and Start Cars",
+      "url": "https://thehackernews.com/2026/11/default-adminadmin-server-password.html",
+      "source": "The Hacker News",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T11:27:53.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Web3Auth Flaw Exploited to Steal Keplr Crypto, Provider Empties Other Wallets for Safety",
+      "url": "https://thehackernews.com/2026/11/web3auth-flaw-exploited-to-steal-keplr.html",
+      "source": "The Hacker News",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T10:56:25.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "LNbits Urges All Operators to Shut Down Their Bitcoin Lightning Wallet Servers Amid Attacks",
+      "url": "https://thehackernews.com/2026/11/lnbits-urges-all-operators-to-shut-down.html",
+      "source": "The Hacker News",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T10:01:21.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Taiwan-Based Hacker Used BOSSAI AI Agents to Steal Taipei Emergency Dispatch Records",
+      "url": "https://thehackernews.com/2026/11/taiwan-based-hacker-used-bossai-ai.html",
+      "source": "The Hacker News",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T09:01:50.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Former OpenAI Engineer Pleads Not Guilty to Planting Covert Device in Executive Meeting Room",
+      "url": "https://thehackernews.com/2026/11/former-openai-engineer-pleads-not.html",
+      "source": "The Hacker News",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T07:05:48.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "U.S. Agencies Warn Refrigeration Controller Attacks Could Cause Fires and Inventory Losses",
+      "url": "https://thehackernews.com/2026/11/us-agencies-warn-refrigeration.html",
+      "source": "The Hacker News",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T06:15:10.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "CISA Flags SonicWall SonicOS MFA Bypass Flaw Amid Reports of Possible Exploitation",
+      "url": "https://thehackernews.com/2026/11/cisa-flags-sonicwall-sonicos-mfa-bypass.html",
+      "source": "The Hacker News",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T06:05:24.000Z",
+      "cves": [
+        "CVE-2026-19868"
+      ],
+      "mentionedCves": []
+    },
+    {
+      "title": "ARTEX goes from pentesting tool to attacker staple in three months",
+      "url": "https://www.helpnetsecurity.com/2026/11/09/artex-goes-from-pentesting-tool-to-attacker-staple-in-three-months/",
+      "source": "Help Net Security",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T14:57:32.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Hackers abuse refrigeration controllers to send spam and route proxy traffic",
+      "url": "https://www.helpnetsecurity.com/2026/11/09/copeland-xweb-refrigeration-controllers-spam-botnet/",
+      "source": "Help Net Security",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T14:54:01.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "PyPI makes release attestations easier to find with new security tab",
+      "url": "https://www.helpnetsecurity.com/2026/11/09/pypi-security-tab-release-attestations/",
+      "source": "Help Net Security",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T13:23:29.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Trio accused of using deepfake CEOs and bogus lawyers to scam businesses out of $129 million",
+      "url": "https://www.helpnetsecurity.com/2026/11/09/deepfake-ceo-fraud-129-million-indictment/",
+      "source": "Help Net Security",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T11:47:43.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Exploited SonicWall SSL-VPN flaw lets attackers bypass SAML-enforced MFA (CVE-2026-19868)",
+      "url": "https://www.helpnetsecurity.com/2026/11/09/exploited-sonicwall-ssl-vpn-flaw-lets-attackers-bypass-saml-enforced-mfa-cve-2026-19868/",
+      "source": "Help Net Security",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T10:30:25.000Z",
+      "cves": [
+        "CVE-2026-19868"
+      ],
+      "mentionedCves": []
+    },
+    {
+      "title": "$133 million stolen from French bank via exploited service provider",
+      "url": "https://www.helpnetsecurity.com/2026/11/09/credit-mutuel-arkea-cyberattack-133-million/",
+      "source": "Help Net Security",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T10:03:01.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Product showcase: What the Malwarebytes Claude connector reveals about unexpected texts",
+      "url": "https://www.helpnetsecurity.com/2026/11/09/product-showcase-malwarebytes-claude-scam-detection/",
+      "source": "Help Net Security",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T09:31:52.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Wirken: Open-source AI agent gateway",
+      "url": "https://www.helpnetsecurity.com/2026/11/09/wirken-open-source-ai-agent-gateway/",
+      "source": "Help Net Security",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T06:00:12.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Companies seeking an MSP doubt their ability to spot cyberattacks",
+      "url": "https://www.helpnetsecurity.com/2026/11/09/barracuda-msp-cybersecurity-services-expectations-report/",
+      "source": "Help Net Security",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T06:00:05.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "An average of 8 minutes is all hackers need to log in with stolen credentials",
+      "url": "https://www.helpnetsecurity.com/2026/11/09/elastic-businesses-remote-access-attacks-report/",
+      "source": "Help Net Security",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T05:00:39.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "The code and the court: Why your email security thinks like Napoleon",
+      "url": "https://www.csoonline.com/article/4245807/the-code-and-the-court-why-your-email-security-thinks-like-napoleon.html",
+      "source": "CSO Online",
+      "sourceTier": "Executive News",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T09:00:00.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "7 tips for achieving defensive agility",
+      "url": "https://www.csoonline.com/article/4240628/7-tips-for-achieving-defensive-agility.html",
+      "source": "CSO Online",
+      "sourceTier": "Executive News",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T08:25:00.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Inside New Zealand’s Telco Data Breaches",
+      "url": "https://hackread.com/inside-new-zealands-telco-data-breaches/",
+      "source": "Hackread",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T11:02:02.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Hackers Steal Around €100 Million From Crédit Mutuel Arkéa Through Supplier Platform",
+      "url": "https://hackread.com/hackers-steal-e100m-credit-mutuel-arkea-supplier-platform/",
+      "source": "Hackread",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T10:49:57.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "AU: Important update from Epichealth – cyber incident",
+      "url": "https://databreaches.net/2026/11/09/au-important-update-from-epichealth-cyber-incident/",
+      "source": "DataBreaches.net",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T15:28:28.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Weill Cornell patient data entered into AI tools without authorization",
+      "url": "https://databreaches.net/2026/11/09/weill-cornell-patient-data-entered-into-ai-tools-without-authorization/",
+      "source": "DataBreaches.net",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T14:06:20.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Multiple Vulnerabilities in Google Chrome Could Allow for Arbitrary Code Execution",
+      "url": "https://www.cisecurity.org/advisory/multiple-vulnerabilities-in-google-chrome-could-allow-for-arbitrary-code-execution_2026-125",
+      "source": "CIS Advisories",
+      "sourceTier": "Government",
+      "sourceType": "cert",
+      "publishedAt": "2026-11-06T19:15:50.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "VU#188754: FrodoBots EarthRover Mini+ firmware contains multiple vulnerabilities",
+      "url": "https://kb.cert.org/vuls/id/188754",
+      "source": "CERT/CC Vulnerability Notes",
+      "sourceTier": "Government",
+      "sourceType": "cert",
+      "publishedAt": "2026-11-09T16:21:18.111Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "VU#385711: PrestaShop Performance Debug Configuration Contains a PHP Code Injection Vulnerability",
+      "url": "https://kb.cert.org/vuls/id/385711",
+      "source": "CERT/CC Vulnerability Notes",
+      "sourceTier": "Government",
+      "sourceType": "cert",
+      "publishedAt": "2026-11-09T14:53:28.663Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "AI Security",
+      "url": "https://www.schneier.com/blog/archives/2026/11/ai-security.html",
+      "source": "Schneier on Security",
+      "sourceTier": "Security Research",
+      "sourceType": "research",
+      "publishedAt": "2026-11-09T12:05:39.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Gartner Symposium: Keeping the tech flywheel under control",
+      "url": "https://www.computerweekly.com/news/366654694/Gartner-Symposium-Keeping-the-tech-flywheel-under-control",
+      "source": "Computer Weekly Security",
+      "sourceTier": "Executive News",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T11:36:00.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Cisco Informational for Emergency Distrust of eMudhra Root and Intermediate Certificate Authorities",
+      "url": "https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-emudhra-info-ScS22A1r?vs_f=Cisco%20Security%20Advisory%26vs_cat=Security%20Intelligence%26vs_type=RSS%26vs_p=Cisco%20Informational%20for%20Emergency%20Distrust%20of%20eMudhra%20Root%20and%20Intermediate%20Certificate%20Authorities%26vs_k=1",
+      "source": "Cisco Security Advisories",
+      "sourceTier": "Enterprise Security",
+      "sourceType": "advisory",
+      "publishedAt": "2026-11-06T19:40:06.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Vulnerabilities in Node.js and Brotli Affecting Cisco Products: October 2026",
+      "url": "https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-oct2026-node-js-Jj3SQ19u?vs_f=Cisco%20Security%20Advisory%26vs_cat=Security%20Intelligence%26vs_type=RSS%26vs_p=Vulnerabilities%20in%20Node.js%20and%20Brotli%20Affecting%20Cisco%20Products:%20October%202026%26vs_k=1",
+      "source": "Cisco Security Advisories",
+      "sourceTier": "Enterprise Security",
+      "sourceType": "advisory",
+      "publishedAt": "2026-11-06T19:17:59.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Barracuda Networks security advisory (AV26-1112) – Update 1",
+      "url": "https://cyber.gc.ca/en/alerts-advisories/barracuda-networks-security-advisory-av26-1112",
+      "source": "CCCS Alerts and Advisories",
+      "sourceTier": "Government",
+      "sourceType": "cert",
+      "publishedAt": "2026-11-09T14:45:19.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Red Hat security advisory (AV26-1136)",
+      "url": "https://cyber.gc.ca/en/alerts-advisories/red-hat-security-advisory-av26-1136",
+      "source": "CCCS Alerts and Advisories",
+      "sourceTier": "Government",
+      "sourceType": "cert",
+      "publishedAt": "2026-11-09T14:33:03.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "IBM security advisory (AV26-1135)",
+      "url": "https://cyber.gc.ca/en/alerts-advisories/ibm-security-advisory-av26-1135",
+      "source": "CCCS Alerts and Advisories",
+      "sourceTier": "Government",
+      "sourceType": "cert",
+      "publishedAt": "2026-11-09T14:07:01.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Dell security advisory (AV26-1134)",
+      "url": "https://cyber.gc.ca/en/alerts-advisories/dell-security-advisory-av26-1134",
+      "source": "CCCS Alerts and Advisories",
+      "sourceTier": "Government",
+      "sourceType": "cert",
+      "publishedAt": "2026-11-09T13:54:39.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "SonicWall security advisory (AV26-1133)",
+      "url": "https://cyber.gc.ca/en/alerts-advisories/sonicwall-security-advisory-av26-1133",
+      "source": "CCCS Alerts and Advisories",
+      "sourceTier": "Government",
+      "sourceType": "cert",
+      "publishedAt": "2026-11-06T21:00:51.000Z",
+      "cves": [
+        "CVE-2026-19868"
+      ],
+      "mentionedCves": []
+    },
+    {
+      "title": "Turning Up the Heat: Inside the Attacks on Europe’s Refrigeration Systems",
+      "url": "https://unit42.paloaltonetworks.com/europes-refrigeration-systems-attacks/",
+      "source": "Unit 42",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "vendor",
+      "publishedAt": "2026-11-06T21:15:09.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "9th November – Threat Intelligence Report",
+      "url": "https://research.checkpoint.com/2026/9th-november-threat-intelligence-report/",
+      "source": "Check Point Research",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "vendor",
+      "publishedAt": "2026-11-09T16:15:41.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "BluePhishing: Initial Access via Third-Party Agent Blueprint Consent",
+      "url": "https://www.proofpoint.com/us/blog/threat-insight/BluePhishing-Initial-Access-via-Third-Party-Agent-Blueprint-Consent",
+      "source": "Proofpoint Threat Insight",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "vendor",
+      "publishedAt": "2026-11-09T17:39:42.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Inside an AhsayCBS Intrusion: Hidden Webshells, a CryptoMiner, and a C2 Implant",
+      "url": "https://www.huntress.com/blog/ahsaycbs-webshells",
+      "source": "Huntress Blog",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "vendor",
+      "publishedAt": "2026-11-09T14:00:00.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Ukraine arrests four in $5 million crypto scam targeting Germans",
+      "url": "https://therecord.media/ukraine-arrests-scam-call-centers-germany",
+      "source": "The Record",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T15:24:00.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Alleged AI-aided cyberattack exploits assistant interface to breach German web host",
+      "url": "https://therecord.media/cyberattack-germany-ai-mittwald",
+      "source": "The Record",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T14:15:00.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Pro-Russian hackers target European officials, offer rewards for personal information",
+      "url": "https://therecord.media/hackers-russia-italy-noname",
+      "source": "The Record",
+      "sourceTier": "Threat Intelligence",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T13:15:00.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Revolve Puts Data Breach Victim Count at 1.5 Million",
+      "url": "https://www.securityweek.com/revolve-puts-data-breach-victim-count-at-1-5-million/",
+      "source": "SecurityWeek",
+      "sourceTier": "Enterprise Security",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T14:08:08.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Plex2Shell Exploited Against QNAP NAS Users",
+      "url": "https://www.securityweek.com/plex2shell-exploited-against-qnap-nas-users/",
+      "source": "SecurityWeek",
+      "sourceTier": "Enterprise Security",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T13:13:28.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Iris Plaza Breach May Have Exposed Data of 7.7 Million Customers",
+      "url": "https://www.securityweek.com/iris-plaza-breach-may-have-exposed-data-of-7-7-million-customers/",
+      "source": "SecurityWeek",
+      "sourceTier": "Enterprise Security",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T12:41:27.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Italy’s Meloni Blames Pro-Russian Hackers for Leak of Foreign Minister’s Data on the Dark Web",
+      "url": "https://www.securityweek.com/italys-meloni-blames-pro-russian-hackers-for-leak-of-foreign-ministers-data-on-the-dark-web/",
+      "source": "SecurityWeek",
+      "sourceTier": "Enterprise Security",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T12:22:12.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Hackers Exploiting ‘SSHole’ Authentication Bypass in OpenSSH",
+      "url": "https://www.securityweek.com/hackers-exploiting-sshole-authentication-bypass-in-openssh/",
+      "source": "SecurityWeek",
+      "sourceTier": "Enterprise Security",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T12:13:32.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Amplifon Americas Data Breach Impacts 1.3 Million",
+      "url": "https://www.securityweek.com/amplifon-americas-data-breach-impacts-1-3-million/",
+      "source": "SecurityWeek",
+      "sourceTier": "Enterprise Security",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T11:20:09.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Over 3 Million People Hit by Frontline Education Data Breach",
+      "url": "https://www.securityweek.com/3-million-people-hit-by-frontline-education-data-breach/",
+      "source": "SecurityWeek",
+      "sourceTier": "Enterprise Security",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T10:09:02.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Google DeepMind’s AI Agents Make 1024-Bit RSA Keys Cheaper to Attack",
+      "url": "https://www.securityweek.com/google-deepminds-ai-agents-make-1024-bit-rsa-keys-cheaper-to-attack/",
+      "source": "SecurityWeek",
+      "sourceTier": "Enterprise Security",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T08:35:50.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Microsoft's Azure Linux gets 470-plus security fixes in one almighty patching session",
+      "url": "https://www.theregister.com/security/2026/11/09/microsofts-azure-linux-gets-470-plus-security-fixes-in-one-almighty-patching-session/5308434",
+      "source": "The Register Security",
+      "sourceTier": "Tech & General",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T15:02:00.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Who Gives A Crap? Hackers, apparently, after toilet paper maker's customer data exposed",
+      "url": "https://www.theregister.com/security/2026/11/09/who-gives-a-crap-hackers-apparently-after-toilet-paper-makers-customer-data-exposed/5308419",
+      "source": "The Register Security",
+      "sourceTier": "Tech & General",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T14:30:00.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Outlook.com bounces legit emails as Microsoft's authentication crackdown goes sideways",
+      "url": "https://www.theregister.com/applications/2026/11/09/outlookcom-bounces-legit-emails-as-microsofts-authentication-crackdown-goes-sideways/5308428",
+      "source": "The Register Security",
+      "sourceTier": "Tech & General",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T13:30:00.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Japanese homeware giant pulls online store after cloud breach puts 7.7M records at risk",
+      "url": "https://www.theregister.com/cyber-crime/2026/11/09/japanese-homeware-giant-pulls-online-store-after-cloud-breach-puts-77m-records-at-risk/5308377",
+      "source": "The Register Security",
+      "sourceTier": "Tech & General",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T12:47:00.000Z",
+      "cves": [],
+      "mentionedCves": []
+    },
+    {
+      "title": "Linus Torvalds sees signs AI-prompted patch flood has peaked",
+      "url": "https://www.theregister.com/security/2026/11/09/linus-torvalds-sees-signs-ai-prompted-patch-flood-has-peaked/5308345",
+      "source": "The Register Security",
+      "sourceTier": "Tech & General",
+      "sourceType": "news",
+      "publishedAt": "2026-11-09T04:53:08.000Z",
+      "cves": [],
+      "mentionedCves": []
+    }
+  ],
+  "truth": [
+    {
+      "urls": [
+        "https://thehackernews.com/2026/11/cisa-flags-sonicwall-sonicos-mfa-bypass.html",
+        "https://www.helpnetsecurity.com/2026/11/09/exploited-sonicwall-ssl-vpn-flaw-lets-attackers-bypass-saml-enforced-mfa-cve-2026-19868/"
+      ],
+      "note": "SonicWall: The Hacker News and Help Net Security, both rewriters, on the SonicOS SSL-VPN MFA bypass (both carry CVE-2026-19868); every member a rewriter, so the earliest leads and the count is 0 (D-17, D-23). The CCCS advisory AV26-1133 is 57 h earlier and stays its own story",
+      "lead": "https://thehackernews.com/2026/11/cisa-flags-sonicwall-sonicos-mfa-bypass.html",
+      "independent": 0
+    },
+    {
+      "urls": [
+        "https://www.securityweek.com/hackers-exploiting-sshole-authentication-bypass-in-openssh/",
+        "https://www.bleepingcomputer.com/news/security/hackers-exploit-sshole-openssh-flaw-to-breach-linux-systems/"
+      ],
+      "note": "SSHole/OpenSSH: SecurityWeek and Bleeping Computer on the SSHole OpenSSH authentication bypass; earliest of two news copies leads",
+      "lead": "https://www.securityweek.com/hackers-exploiting-sshole-authentication-bypass-in-openssh/",
+      "independent": 2
+    },
+    {
+      "urls": [
+        "https://unit42.paloaltonetworks.com/europes-refrigeration-systems-attacks/",
+        "https://thehackernews.com/2026/11/us-agencies-warn-refrigeration.html",
+        "https://www.helpnetsecurity.com/2026/11/09/copeland-xweb-refrigeration-controllers-spam-botnet/"
+      ],
+      "note": "Refrigeration controllers: the Unit 42 report plus The Hacker News and Help Net Security (rewriters) on attacks on refrigeration controllers; the vendor report leads when it is in the story; only Unit 42 counts",
+      "lead": "https://unit42.paloaltonetworks.com/europes-refrigeration-systems-attacks/",
+      "independent": 1
+    },
+    {
+      "urls": [
+        "https://www.bleepingcomputer.com/news/security/ukraine-dismantles-crypto-scam-network-that-stole-43-million/",
+        "https://therecord.media/ukraine-arrests-scam-call-centers-germany"
+      ],
+      "note": "Ukraine crypto-scam: Bleeping Computer and The Record on the Ukrainian crypto-scam arrests; earliest of two news copies leads",
+      "lead": "https://www.bleepingcomputer.com/news/security/ukraine-dismantles-crypto-scam-network-that-stole-43-million/",
+      "independent": 2
+    },
+    {
+      "urls": [
+        "https://www.microsoft.com/en-us/security/blog/2026/11/06/artex-abuse-expands-as-cybercriminals-target-financial-sector/",
+        "https://www.helpnetsecurity.com/2026/11/09/artex-goes-from-pentesting-tool-to-attacker-staple-in-three-months/"
+      ],
+      "note": "ARTEX: Microsoft Security Blog and Help Net Security (rewriter) on ARTEX abuse by cybercriminals; the vendor post leads",
+      "lead": "https://www.microsoft.com/en-us/security/blog/2026/11/06/artex-abuse-expands-as-cybercriminals-target-financial-sector/",
+      "independent": 1
+    },
+    {
+      "urls": [
+        "https://www.securityweek.com/iris-plaza-breach-may-have-exposed-data-of-7-7-million-customers/",
+        "https://www.theregister.com/cyber-crime/2026/11/09/japanese-homeware-giant-pulls-online-store-after-cloud-breach-puts-77m-records-at-risk/5308377"
+      ],
+      "note": "Iris Plaza 7.7M breach: SecurityWeek and The Register Security on the Iris Plaza breach; earliest of two news copies leads",
+      "lead": "https://www.securityweek.com/iris-plaza-breach-may-have-exposed-data-of-7-7-million-customers/",
+      "independent": 2
+    },
+    {
+      "urls": [
+        "https://www.helpnetsecurity.com/2026/11/09/credit-mutuel-arkea-cyberattack-133-million/",
+        "https://hackread.com/hackers-steal-e100m-credit-mutuel-arkea-supplier-platform/"
+      ],
+      "note": "French bank: Help Net Security (rewriter) and Hackread on the theft from Credit Mutuel Arkea through a supplier platform; the only non-rewriter leads",
+      "lead": "https://hackread.com/hackers-steal-e100m-credit-mutuel-arkea-supplier-platform/",
+      "independent": 1
+    }
+  ]
+}

@@ -28,7 +28,7 @@ Security news is scattered across vendor blogs, CERTs, government advisories and
 - 🔴 **Know what to act on today.** Every story is scored **Critical**, **High** or **Normal** by transparent rules (actively exploited, zero-day, CISA KEV, emergency patch, …), and the reason is shown.
 - 🧭 **Seven hazard classes.** Vulnerabilities, Advisories, Ransomware, Breaches, Threat Intelligence, Tools/Techniques and Industry/Policy, in urgency order.
 - 🎯 **Exploitation signals inline.** CVE IDs link to NVD, with the CISA KEV date, CISA's SSVC exploitation status (SSVC active or SSVC poc) and the FIRST EPSS probability beside them.
-- 🧹 **No duplicates.** The same story from several outlets appears once.
+- 🧹 **One card per story.** The same story from several outlets appears once, led by the most trusted copy, with the other outlets listed under "also reported by" and a count of independent publishers.
 - ⌨️ **Built for a fast morning pass.** Filter by importance or section, flag and mark read, and move with `j` / `k` / `f` / `r`. Everything stays in your browser.
 - 📡 **Subscribe anywhere.** RSS 2.0 and JSON Feed for the whole page, by importance, or by section.
 - ♿ **Accessible by default.** Light and dark themes, no meaning carried by colour alone, contrast gated in tests, 360px to 1440px.
@@ -40,7 +40,7 @@ Security news is scattered across vendor blogs, CERTs, government advisories and
 - **51 curated sources** (government, national and EU CERT advisories, vendor security advisories, threat-research labs, security research, enterprise security, threat intelligence, tech and executive news), fetched in parallel. One failing feed never takes the page down.
 - **Source-type label** on every story (News, Research, Vendor, CERT, Government, Advisory), set per source in config.
 - **Per-type lookback:** CERT, government, vendor and advisory items stay for 72 hours; news and research items for 24 hours. Low-cadence advisory feeds (CERT-EU, NCSC-UK) often have nothing inside the window on a given day, which is expected.
-- **Deduplication:** the same story from several outlets appears once (canonical URL or normalized title match; the earliest copy wins).
+- **Story clustering:** copies of one story, matched by canonical URL, a shared subject CVE or similar headlines within 48 hours, each compared with the story's earliest copy, become one card. The most trusted copy leads (advisory or CERT, then research or vendor, then news; ties go to the earliest; a rewriter site never leads while another source has the story). The others are listed as "also reported by" with the number of independent publishers, where one publisher's several feeds count once and rewriter sites are not counted. Roundups (more than 3 named CVEs, or a roundup-shaped title such as a count of fixes or a dated "December 2026 Patch Tuesday" release) never join or lead a story, while a single-flaw story that mentions Patch Tuesday still clusters. A story keeps one id, from its earliest copy, as its RSS/JSON guid and its read/flag key. That id changes (so the item re-posts once in feed readers) only when the earliest copy leaves the lookback window or when a copy with an earlier publication time joins the story later and becomes its earliest copy.
 - **Seven urgency-ordered sections:** Vulnerabilities, Advisories, Ransomware, Breaches, Threat Intelligence, Tools/Techniques, Industry/Policy, shown as numbered hazard classes 1 to 7 with placard-coloured diamonds. Classification is deterministic and keyword-based (see `src/lib/config/sections.ts`).
 - **Ranking** within a section by source tier weight and recency.
 - **Importance triage:** every article is scored Critical, High or Normal by deterministic rules, and the story shows the reason. Critical means act today (actively exploited, zero-day, CISA KEV, emergency patch). High means plan for it (critical severity, remote compromise, public exploit, supply-chain attack, ransomware, any CVE, or a Breaches story). Critical stories get a filled red placard and High stories an outlined one; the level is always printed as a word, never shown by colour alone.
@@ -100,7 +100,7 @@ curl -s https://havadis-news.vercel.app/feed/critical.json | jq '.items[] | {tit
 ```
 51 RSS/Atom feeds
    → fetchSource (validated redirects, size cap, per-source timeout)
-   → normalize → per-source lookback (72h cert/government/vendor/advisory, 24h news/research) → dedupe → classify + CVEs + importance → rank → group by section
+   → normalize → per-source lookback (72h cert/government/vendor/advisory, 24h news/research) → cluster → classify + CVEs + importance → rank → group by section
    → one cached edition (src/lib/snapshot.ts, 900 s) ─┐
    CISA KEV catalogue → validated, slim map (6 h)  ───┼→ merged at render with EPSS (FIRST) and SSVC (per CVE, 6 h) → static, server-rendered page
 ```

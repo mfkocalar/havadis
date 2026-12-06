@@ -1,12 +1,14 @@
 import clsx from "clsx";
+import { AlsoReportedMore } from "@/components/AlsoReportedMore";
 import { ArticleActions } from "@/components/ArticleActions";
 import { ArticleTime } from "@/components/ArticleTime";
 import { CardShell } from "@/components/CardShell";
 import { SourceTierBadge } from "@/components/SourceTierBadge";
 import { SourceTypeLabel } from "@/components/SourceTypeLabel";
 import { CveChips } from "@/components/CveChips";
+import { planAlsoReported } from "@/lib/alsoReported";
 import { planMentionedCves } from "@/lib/cveChips";
-import type { ClassifiedArticle, CveEnrichment, Importance } from "@/lib/types";
+import type { CveEnrichment, Importance, Story, StoryMember } from "@/lib/types";
 
 /**
  * The complete UI-02 article, laid out as one row of the hazard manifest:
@@ -74,20 +76,33 @@ const REASON_TONE: Record<Exclude<Importance, "normal">, string> = {
 const ROW_GRID =
   "grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2.5 [grid-template-areas:'imp_time'_'body_body'_'sig_act'] md:grid-cols-[5.5rem_minmax(0,1fr)_auto] md:[grid-template-areas:'imp_body_time'_'imp_sig_act'] xl:grid-cols-[5.5rem_minmax(0,1fr)_minmax(0,15rem)_3.5rem_auto] xl:[grid-template-areas:'imp_body_sig_time_act']";
 
+/** A member outlet's name as a link to that outlet's own article (D-15, 22-UI-SPEC links). */
+const OUTLET_LINK =
+  "inline-flex min-h-6 items-center text-ink-muted underline decoration-edge underline-offset-4 transition-colors duration-150 hover:decoration-ink motion-reduce:transition-none rounded-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink";
+
+function OutletLink({ member }: { member: StoryMember }) {
+  return (
+    <a href={member.url} target="_blank" rel="noopener noreferrer" className={OUTLET_LINK}>
+      {member.source}
+    </a>
+  );
+}
+
 export function ArticleCard({
   article,
   byCve,
 }: {
-  article: ClassifiedArticle;
+  article: Story;
   byCve?: Readonly<Record<string, CveEnrichment>>;
 }) {
   const titleId = `title-${article.id}`;
   const level = article.importance === "normal" ? null : article.importance;
   const badge = level === null ? null : IMPORTANCE_PLACARD[level];
   const mentioned = planMentionedCves(article.mentionedCves, article.cves);
+  const alsoReported = planAlsoReported(article.members, article.independentPublishers);
 
   return (
-    <CardShell id={article.id} importance={article.importance}>
+    <CardShell ids={article.memberIds} importance={article.importance}>
       <article
         data-importance={article.importance}
         className={clsx(
@@ -157,6 +172,35 @@ export function ArticleCard({
             <SourceTypeLabel type={article.sourceType} />
           </div>
 
+          {/* DUP-04: other outlets as links in display order; the count is the independent publishers (SRC-17). */}
+          {alsoReported !== null ? (
+            <p data-also-reported className="mt-2 text-meta text-ink-subtle break-words">
+              Also reported by{" "}
+              {alsoReported.shown.map((m, i) => (
+                <span key={m.source}>
+                  {i > 0 ? ", " : null}
+                  <OutletLink member={m} />
+                </span>
+              ))}
+              {alsoReported.more.length > 0 ? (
+                <AlsoReportedMore count={alsoReported.more.length}>
+                  {alsoReported.more.map((m) => (
+                    <span key={m.source}>
+                      {", "}
+                      <OutletLink member={m} />
+                    </span>
+                  ))}
+                </AlsoReportedMore>
+              ) : null}
+              {alsoReported.count !== null ? (
+                <>
+                  {" · "}
+                  <span className="font-mono">{alsoReported.count}</span> independent publishers
+                </>
+              ) : null}
+            </p>
+          ) : null}
+
           {/* ENR-09: plain text only, no link, chip or enrichment; absent when nothing valid is left. */}
           {mentioned !== null ? (
             <p data-mentioned-cves className="mt-2 text-meta text-ink-subtle break-words">
@@ -181,7 +225,7 @@ export function ArticleCard({
         </div>
 
         <div className="justify-self-end [grid-area:act]">
-          <ArticleActions id={article.id} titleId={titleId} />
+          <ArticleActions ids={article.memberIds} titleId={titleId} />
         </div>
       </article>
     </CardShell>

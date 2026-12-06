@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
   FIXTURE_CLUSTER_TITLES,
+  FIXTURE_CLUSTER_URLS,
   FIXTURE_EMPTY_SUMMARY_TITLE,
   FIXTURE_LONG_TITLE,
   FIXTURE_MARKER_TITLE,
@@ -12,6 +13,7 @@ import {
   FIXTURE_TWELVE_CVE_TITLE,
   FIXTURE_UNBROKEN_TITLE,
 } from "../src/lib/fixture/edition.ts";
+import { storyId } from "../src/lib/pipeline/storyId.ts";
 
 /**
  * Reads the prerendered `/` of a fixture build (`npm run build:fixture`) from
@@ -33,6 +35,17 @@ try {
   html = "";
 }
 const isFixtureBuild = html.includes(FIXTURE_MARKER_TITLE);
+
+function readBuilt(name: string): string {
+  try {
+    return readFileSync(path.join(process.cwd(), ".next", "server", "app", name), "utf8");
+  } catch {
+    return "";
+  }
+}
+const FEED_XML = readBuilt("feed.xml.body");
+const FEED_JSON = readBuilt("feed.json.body");
+const FEEDS_HTML = readBuilt("feeds.html");
 
 /** The slice from the first `<main` to the first `</main>`, so RSC payload scripts after it do not count. */
 function mainHtml(body: string): string {
@@ -63,7 +76,7 @@ test("each MOB-03 title appears verbatim inside an article in the main element",
     FIXTURE_UNBROKEN_TITLE,
     FIXTURE_TOKEN_TITLE,
     FIXTURE_TWELVE_CVE_TITLE,
-    ...FIXTURE_CLUSTER_TITLES,
+    FIXTURE_CLUSTER_TITLES[2],
   ]) {
     assert.ok(
       articles.some((chunk) => chunk.includes(`>${title}<`)),
@@ -150,4 +163,56 @@ test("the Also mentions line shows 3 plain IDs and a count, or 1 ID with no coun
       assert.ok(!line.includes(id!), `the line repeats the subject ${id}`);
     }
   }
+});
+
+/** An article chunk's visible text: comments and tags stripped. */
+function chunkText(chunk: string): string {
+  return chunk.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]*>/g, "");
+}
+
+test("the cluster card shows Also reported by with names in order and the independent count, never 1", (t) => {
+  if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
+  const articles = articleChunks(mainHtml(html));
+  const lead = articles.find((c) => c.includes(`>${FIXTURE_CLUSTER_TITLES[2]}<`));
+  assert.ok(lead, "cluster lead is not rendered");
+  assert.ok(lead.includes("data-also-reported"), "the cluster card has no also-reported line");
+  const text = chunkText(lead);
+  let from = text.indexOf("Also reported by");
+  assert.ok(from >= 0, "no 'Also reported by' text");
+  for (const name of ["Fixture Intel Brief", "Fixture Vendor Blog", "Fixture Executive Digest"]) {
+    const at = text.indexOf(name, from);
+    assert.ok(at >= 0, `${name} missing or out of order`);
+    from = at;
+  }
+  assert.ok(text.includes("5 independent publishers"), "the independent count is missing");
+  for (const chunk of articles) {
+    assert.ok(!chunkText(chunk).includes("1 independent publisher"), "a card reads '1 independent publisher'");
+  }
+});
+
+test("the +1 button is collapsed and the fourth outlet is server-rendered inside the hidden region it controls", (t) => {
+  if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
+  const lead = articleChunks(mainHtml(html)).find((c) => c.includes(`>${FIXTURE_CLUSTER_TITLES[2]}<`));
+  assert.ok(lead, "cluster lead is not rendered");
+  const region = lead.match(/<span\b(?=[^>]*\sid="([^"]+)")(?=[^>]*\shidden)[^>]*>([\s\S]*?)<\/span><\/span> <button\b([^>]*)>([\s\S]*?)<\/button>/);
+  assert.ok(region, "no hidden region followed by the +N button");
+  const [, id, regionHtml, buttonAttrs, buttonHtml] = region;
+  assert.ok(chunkText(regionHtml!).includes("Fixture Wire"), "Fixture Wire is not inside the hidden region");
+  assert.ok(buttonAttrs!.includes('aria-expanded="false"'), "the button is not collapsed");
+  assert.ok(buttonAttrs!.includes(`aria-controls="${id}"`), "the button does not control the region");
+  assert.ok(chunkText(buttonHtml!).includes("+1"), "the button does not read +1");
+});
+
+test("built feeds carry the story id as guid and id, and /feeds announces the change (DUP-05, D-07)", (t) => {
+  if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
+  const url = FIXTURE_CLUSTER_URLS[2];
+  const id = storyId(url);
+  const item = FEED_XML.split("<item>").find((chunk) => chunk.includes(`<link>${url}</link>`));
+  assert.ok(item, "feed.xml has the fixture cluster item");
+  assert.ok(item.includes(`<guid isPermaLink="false">${id}</guid>`));
+  assert.equal(FEED_XML.match(/<guid /g)?.length, FEED_XML.match(/<guid isPermaLink="false">/g)?.length);
+  const jsonItem = JSON.parse(FEED_JSON).items.find((i: { url: string }) => i.url === url);
+  assert.equal(jsonItem?.id, id);
+  assert.ok(FEEDS_HTML.includes('id="changes"'));
+  assert.ok(FEEDS_HTML.includes("Slack RSS"));
 });

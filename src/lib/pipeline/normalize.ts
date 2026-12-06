@@ -21,7 +21,7 @@ import { truncateSummary } from "./truncateSummary.ts";
  *
  * Performs no merging or deduplication of its own — two items with the same
  * title and link both survive this function. Collapsing them is NORM-02
- * (Phase 3's `dedupe()`, composed later in `getFrontPage.ts`).
+ * (`clusterStories`, composed later in `getFrontPage.ts`).
  *
  * The title is now entity-decoded exactly once here, via
  * `decodeHtmlEntities()` (D-04) — decode first, then trim, so an

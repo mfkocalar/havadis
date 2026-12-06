@@ -7,8 +7,8 @@ import type { Importance, Section } from "./types.ts";
  * localStorage; everything here is storage-free so `node --test` can load it.
  *
  * Like `sectionFilter.ts`, this module has type-only imports, so it adds only
- * these functions to the client bundle. Article identity is the opaque `id`
- * hash from `composeFrontPage`, never a feed URL or title (T-01-07).
+ * these functions to the client bundle. Story identity is the opaque story id
+ * and member ids (`memberIds`) from the edition, never a feed URL or title (T-01-07).
  */
 
 export type ImportanceFilter = "all" | "high" | "critical";
@@ -25,8 +25,11 @@ export type ReaderPrefs = {
 /** Article id -> epoch ms when it was marked. */
 export type Marks = Readonly<Record<string, number>>;
 
-/** Only what a client component needs to decide one card's visibility. */
-export type ArticleMeta = { id: string; importance: Importance };
+/**
+ * Only what a client component needs to decide one card's visibility. `id` is
+ * the story id (what mark-all-read marks); `ids` are its `memberIds` (D-21).
+ */
+export type ArticleMeta = { id: string; ids: readonly string[]; importance: Importance };
 
 export const DEFAULT_PREFS: ReaderPrefs = {
   sections: [],
@@ -96,13 +99,26 @@ export function parseMarks(raw: string | null, now: number): Marks {
   return marks;
 }
 
-/** Returns NEW marks with `id` removed when present, added at `now` when absent. */
-export function toggleMark(marks: Marks, id: string, now: number): Marks {
+/**
+ * True when any of a story's ids is marked: its story id or any member's
+ * canonical or legacy id, so marks saved before Phase 25 keep working without
+ * a migration (D-21).
+ */
+export function isMarked(marks: Marks, ids: readonly string[]): boolean {
+  return ids.some((id) => id in marks);
+}
+
+/**
+ * Returns NEW marks: when the story is marked under any of `ids`, every one of
+ * them is cleared (D-21); otherwise one mark is added under `ids[0]`, the story
+ * id (D-07).
+ */
+export function toggleMark(marks: Marks, ids: readonly string[], now: number): Marks {
   const next = { ...marks };
-  if (id in next) {
-    delete next[id];
+  if (isMarked(marks, ids)) {
+    for (const id of ids) delete next[id];
   } else {
-    next[id] = now;
+    next[ids[0]] = now;
   }
   return next;
 }
@@ -126,14 +142,14 @@ export function hasArticleFilters(prefs: ReaderPrefs): boolean {
 }
 
 export function isArticleVisible(
-  article: ArticleMeta,
+  article: Pick<ArticleMeta, "ids" | "importance">,
   prefs: ReaderPrefs,
   read: Marks,
   flags: Marks,
 ): boolean {
   if (!meetsImportance(article.importance, prefs.minImportance)) return false;
-  if (prefs.unreadOnly && article.id in read) return false;
-  if (prefs.flaggedOnly && !(article.id in flags)) return false;
+  if (prefs.unreadOnly && isMarked(read, article.ids)) return false;
+  if (prefs.flaggedOnly && !isMarked(flags, article.ids)) return false;
   return true;
 }
 

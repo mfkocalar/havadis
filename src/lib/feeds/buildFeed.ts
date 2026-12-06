@@ -115,7 +115,8 @@ export function toRss(ctx: FeedContext): string {
     const lines = [
       `<title>${escapeXml(a.title)}</title>`,
       `<link>${escapeXml(a.url)}</link>`,
-      `<guid isPermaLink="true">${escapeXml(a.url)}</guid>`,
+      // The guid is the story id (from the earliest member), so it survives lead changes and late copies (D-07).
+      `<guid isPermaLink="false">${escapeXml(a.id)}</guid>`,
       `<pubDate>${rfc822(a.publishedAt)}</pubDate>`,
     ];
     if (a.summary.length > 0) lines.push(`<description>${escapeXml(a.summary)}</description>`);
@@ -174,7 +175,7 @@ export function toJsonFeed(ctx: FeedContext): string {
       scope: ctx.variant.slug,
     },
     items: ctx.articles.map((a) => ({
-      id: a.url,
+      id: a.id,
       url: a.url,
       title: a.title,
       ...(a.summary.length > 0 ? { summary: a.summary, content_text: a.summary } : { content_text: a.title }),

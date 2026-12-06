@@ -12,9 +12,10 @@ import type { SectionedFrontPageResult } from "./types.ts";
  * (RESEARCH Pitfall 5). The `havadis-` prefix keeps the entry apart from other
  * projects sharing the Hobby Data Cache (Pitfall 9b). Lives here, not in
  * `snapshot.ts`, so hermetic tests can import it (`snapshot.ts` cannot load
- * under `node --test`).
+ * under `node --test`). v4 (Phase 25) adds the story fields `members`,
+ * `independentPublishers` and `memberIds` to every article.
  */
-export const EDITION_SCHEMA_KEY = "havadis-snapshot-v3";
+export const EDITION_SCHEMA_KEY = "havadis-snapshot-v4";
 
 /**
  * The environment-scoped cache key (D-09). Deployments with the same key and

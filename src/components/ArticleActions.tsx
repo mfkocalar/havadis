@@ -3,6 +3,7 @@
 import clsx from "clsx";
 import { readerActions, useReaderState } from "@/components/useReaderState";
 import { CONTROL_FOCUS_CLASSES } from "@/lib/filterControlStyles";
+import { isMarked } from "@/lib/readerState";
 
 /**
  * A card's Flag and Read toggles. Both are native buttons with `aria-pressed`;
@@ -17,10 +18,10 @@ const BUTTON_CLASSES =
 const IDLE_CLASSES =
   "text-stone-600 ring-stone-400 hover:bg-stone-200 hover:text-stone-950 dark:text-stone-400 dark:ring-stone-600 dark:hover:bg-stone-800 dark:hover:text-stone-50";
 
-export function ArticleActions({ id, titleId }: { id: string; titleId: string }) {
+export function ArticleActions({ ids, titleId }: { ids: readonly string[]; titleId: string }) {
   const { read, flags, prefs } = useReaderState();
-  const isRead = id in read;
-  const isFlagged = id in flags;
+  const isRead = isMarked(read, ids);
+  const isFlagged = isMarked(flags, ids);
 
   return (
     <div className="flex shrink-0 items-center gap-1.5">
@@ -31,7 +32,7 @@ export function ArticleActions({ id, titleId }: { id: string; titleId: string })
         aria-keyshortcuts={prefs.keyShortcuts ? "f" : undefined}
         data-action="flag"
         title={isFlagged ? "Remove flag" : "Flag for follow-up"}
-        onClick={() => readerActions.toggleFlag(id)}
+        onClick={() => readerActions.toggleFlag(ids)}
         className={clsx(
           BUTTON_CLASSES,
           CONTROL_FOCUS_CLASSES,
@@ -52,7 +53,7 @@ export function ArticleActions({ id, titleId }: { id: string; titleId: string })
         aria-keyshortcuts={prefs.keyShortcuts ? "r" : undefined}
         data-action="read"
         title={isRead ? "Mark as unread" : "Mark as read"}
-        onClick={() => readerActions.toggleRead(id)}
+        onClick={() => readerActions.toggleRead(ids)}
         className={clsx(
           BUTTON_CLASSES,
           CONTROL_FOCUS_CLASSES,

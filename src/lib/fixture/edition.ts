@@ -34,17 +34,21 @@ export const FIXTURE_TWELVE_CVE_TITLE =
 /** The title of the one story whose summary is the empty string. */
 export const FIXTURE_EMPTY_SUMMARY_TITLE = "Fixture Executive Digest runs a short item with no summary at all";
 
-/** One fictional incident reported by three sources: three URLs, three titles that normalise differently. */
+/** One fictional incident reported by five sources: five URLs, five titles that normalise differently, one story once clustered (DUP-01). */
 export const FIXTURE_CLUSTER_TITLES: readonly string[] = [
   "Fixtureland Freight confirms breach of its dispatch portal",
   "Dispatch portal breach hits Fixtureland Freight customers",
   "Fixtureland Freight breach: what the dispatch portal exposure means",
+  "Fixtureland Freight dispatch portal exposure traced to a stale login",
+  "Fixtureland Freight dispatch portal breach: customers urged to reset passwords",
 ];
 
 export const FIXTURE_CLUSTER_URLS: readonly string[] = [
   "https://wire.fixture.test/fixtureland-freight-breach",
   "https://digest.fixture.test/dispatch-portal-breach",
   "https://labs.fixture.test/fixtureland-freight-breach-analysis",
+  "https://intel.fixture.test/fixtureland-freight-portal-login",
+  "https://vendor.fixture.test/fixtureland-freight-reset-passwords",
 ];
 
 type FixtureSource = { host: string; source: string; sourceTier: SourceTier; sourceType: SourceType };
@@ -78,7 +82,7 @@ export const FIXTURE_MENTIONED_CVES: Record<string, string[]> = {
  *
  * Composed, the edition fills all 7 sections: Vulnerabilities 10 and
  * Advisories 9 (both collapse behind an expander), Ransomware exactly 8 (the
- * no-collapse boundary), Breaches 3 (the cluster), and the rest small. It
+ * no-collapse boundary), Breaches 1 (the 5-copy cluster), and the rest small. It
  * covers all 6 source tiers and 6 source types, and critical, high and normal
  * importance. The CVE stories use CVE-2099-10001 to 10005 (10001 and 10003 KEV,
  * 10002 SSVC active, 10004 SSVC poc, 10005 no EPSS row) and the 12-CVE title
@@ -114,14 +118,14 @@ export function fixtureArticles(now: number): Article[] {
 
     // Vulnerabilities (10 rows, collapses).
     story(LABS, "cve-2099-10001", 25, "Fixture Labs details CVE-2099-10001, a flaw used in ransomware intrusions", "A fictional write-up of a fictional vulnerability, written for the fixture edition."),
-    story(ADVISORY, "cve-2099-10002", 40, "Fixture Advisory Desk tracks CVE-2099-10002 in a fictional product", "A fictional advisory about a fictional product, written for the fixture edition."),
+    story(ADVISORY, "cve-2099-10002", 40, "Fixture Advisory Desk tracks CVE-2099-10002 in a demo product", "A fictional advisory about a fictional product, written for the fixture edition."),
     story(CERT, "twelve-cves", 3, FIXTURE_TWELVE_CVE_TITLE, "A fictional bulletin that names twelve fictional identifiers in its headline."),
     story(INTEL, "cve-2099-10003-10004", 15, "Fixture Intel Brief links CVE-2099-10003 and CVE-2099-10004 to a fictional gateway", "A fictional brief on two fictional identifiers affecting one fictional gateway."),
     story(MINISTRY, "router-flaw", 8, "Fixture Ministry Bulletin says a fictional router flaw is actively exploited", "Tracked as CVE-2099-10005 in a fictional router line, with no fix date given."),
     story(LABS, "login-library", 55, "Fixture Labs explains a fictional vulnerability in a sample login library", "A calm explainer on how a fictional library mishandles a fictional token."),
     story(VENDOR, "storage-vulnerability", 70, "Fixture Vendor Blog describes a vulnerability in a demo storage appliance", "A fictional vendor describes a fictional fix for a fictional appliance."),
     story(WIRE, "plugin-flaw", 85, "Fixture Wire covers a flaw in a sample content plugin", "A fictional report on a fictional plugin used by fictional sites."),
-    story(LABS, "parser-flaw", 100, "Fixture Labs reports a parser flaw in a fictional archive tool", "A fictional parser reads a fictional archive in an unexpected way."),
+    story(LABS, "parser-flaw", 100, "Fixture Labs reports a parser flaw in an invented unzip tool", "A fictional parser reads a fictional archive in an unexpected way."),
     story(DIGEST, "firmware-vulnerability", 130, "Fixture Executive Digest summarises a vulnerability in sample camera firmware", "A fictional summary for fictional executives about fictional cameras."),
 
     // Advisories (9 rows, collapses).
@@ -131,8 +135,8 @@ export function fixtureArticles(now: number): Article[] {
     story(MINISTRY, "grid-advisory", 62, "Fixture Ministry Bulletin issues an advisory for sample grid controllers", "A fictional ministry lists fictional controllers and fictional settings."),
     story(ADVISORY, "switch-advisory", 77, "Fixture Advisory Desk issues an advisory on a demo network switch", "A fictional advisory for a fictional switch in a fictional lab."),
     story(VENDOR, "backup-advisory", 92, "Fixture Vendor Blog shares an advisory for sample backup software", "A fictional vendor shares fictional guidance for fictional backups."),
-    story(CERT, "mail-warning", 108, "Fixture CERT warns about a sample mail gateway setting", "A fictional notice about a fictional gateway option."),
-    story(ADVISORY, "dns-advisory", 125, "Fixture Advisory Desk publishes an advisory for a fictional DNS appliance", "A fictional advisory with fictional guidance for a fictional appliance."),
+    story(CERT, "mail-warning", 108, "Fixture CERT warns about a mail gateway option", "A fictional notice about a fictional gateway option."),
+    story(ADVISORY, "dns-advisory", 125, "Fixture Advisory Desk publishes an advisory for an invented DNS appliance", "A fictional advisory with fictional guidance for a fictional appliance."),
     story(MINISTRY, "meter-warning", 140, "Fixture Ministry Bulletin warns utilities about sample meter settings", "A fictional ministry warns fictional utilities about fictional meters."),
 
     // Ransomware (exactly 8 rows, does not collapse).
@@ -145,14 +149,16 @@ export function fixtureArticles(now: number): Article[] {
     story(VENDOR, "ransom-negotiation", 120, "Fixture Vendor Blog explains a fictional ransom negotiation", "A fictional vendor walks through a fictional negotiation."),
     story(WIRE, "clipper-malware", 135, "Fixture Wire covers a fictional clipper malware sample", "A fictional sample that swaps fictional wallet addresses."),
 
-    // Breaches (3 rows): one fictional incident, three sources, three URLs, three titles.
+    // Breaches (1 row): one fictional incident, five sources, five URLs, five titles, clustered into one story led by Fixture Labs.
     story(WIRE, "fixtureland-freight-breach", 5, FIXTURE_CLUSTER_TITLES[0], "A fictional freight firm reports a fictional incident at its fictional portal.", FIXTURE_CLUSTER_URLS[0]),
     story(DIGEST, "dispatch-portal-breach", 7, FIXTURE_CLUSTER_TITLES[1], "Fictional customers of a fictional freight firm are told what happened.", FIXTURE_CLUSTER_URLS[1]),
     story(LABS, "fixtureland-freight-breach-analysis", 9, FIXTURE_CLUSTER_TITLES[2], "A fictional analysis of what the fictional portal showed to fictional visitors.", FIXTURE_CLUSTER_URLS[2]),
+    story(INTEL, "fixtureland-freight-portal-login", 8, FIXTURE_CLUSTER_TITLES[3], "A fictional brief on how a fictional login was left open on a fictional portal.", FIXTURE_CLUSTER_URLS[3]),
+    story(VENDOR, "fixtureland-freight-reset-passwords", 6, FIXTURE_CLUSTER_TITLES[4], "A fictional vendor tells fictional customers to reset fictional passwords.", FIXTURE_CLUSTER_URLS[4]),
 
     // Threat Intelligence (2 rows).
     story(INTEL, "new-campaign", 28, "Fixture Intel Brief links a new campaign to a fictional threat actor", "A fictional actor and its fictional targets."),
-    story(LABS, "state-group", 52, "Fixture Labs profiles a fictional nation-state group", "A fictional group and its fictional history."),
+    story(LABS, "state-group", 52, "Fixture Labs describes a fictional nation-state group", "A fictional group and its fictional history."),
 
     // Tools/Techniques (2 rows).
     story(LABS, "log-tool", 33, "Fixture Labs releases an open tool for sorting sample logs", "A fictional tool that sorts fictional log lines."),

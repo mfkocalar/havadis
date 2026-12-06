@@ -209,8 +209,7 @@ export type Section =
  * itself — `Article` stays exactly eight fields (the seventh, `sourceType`,
  * arrived in Phase 5, the eighth, `mentionedCves`, in Phase 23) because
  * `normalize`, `fetchSource` and `runIngest` all handle it and
- * `runIngest.test.ts` and `dedupe.test.ts` pin its key set to exactly those
- * eight fields.
+ * `runIngest.test.ts` pins its key set to exactly those eight fields.
  */
 /** How urgently a reader should see an article, strongest first. */
 export type Importance = "critical" | "high" | "normal";
@@ -220,7 +219,7 @@ export type ClassifiedArticle = Article & {
   /** Urgency level from `scoreImportance`, and the signal that set it (null for normal). */
   importance: Importance;
   importanceReason: string | null;
-  /** Stable, opaque per-story key for client-side read/flag state (a hash of the URL). */
+  /** Stable, opaque story key for client-side read/flag state: the hash of the canonical URL of the story's earliest member (D-07). */
   id: string;
   /**
    * The SUBJECT CVEs: IDs found in this article's title and capped summary
@@ -232,8 +231,23 @@ export type ClassifiedArticle = Article & {
   cves: string[];
 };
 
-/** One non-empty section's ranked articles, in `SECTION_DISPLAY_ORDER` position. */
-export type SectionGroup = { section: Section; articles: ClassifiedArticle[] };
+/** One other outlet's copy of a story: its source name and the URL of that source's earliest copy (JSON-safe, D-08). */
+export type StoryMember = { source: string; url: string };
+
+/**
+ * A clustered story (DUP-01, DUP-03, SRC-17): the lead article decorated with
+ * the other outlets (`members`), the independent-publisher count and every id
+ * an article of the story ever had (`memberIds`, story id first). JSON-safe by
+ * contract (D-08): strings, numbers and arrays only.
+ */
+export type Story = ClassifiedArticle & {
+  members: StoryMember[];
+  independentPublishers: number;
+  memberIds: string[];
+};
+
+/** One non-empty section's ranked stories, in `SECTION_DISPLAY_ORDER` position. */
+export type SectionGroup = { section: Section; articles: Story[] };
 
 /**
  * The discriminated result `getFrontPage` returns (Phase 3, 03-01). Must
@@ -249,7 +263,8 @@ export type SectionGroup = { section: Section; articles: ClassifiedArticle[] };
 export type SectionedFrontPageResult =
   | {
       status: "ok";
-      articles: ClassifiedArticle[];
+      /** The edition's stories (the lead article of each cluster), flattened from `sections`. */
+      articles: Story[];
       sections: SectionGroup[];
       generatedAt: string;
       /**

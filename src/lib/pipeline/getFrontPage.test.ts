@@ -7,7 +7,7 @@ import { SECTION_DISPLAY_ORDER } from "../config/sections.ts";
 import { composeFrontPage } from "./getFrontPage.ts";
 
 /**
- * Hermetic tests proving the composed pipeline (dedupe -> classify ->
+ * Hermetic tests proving the composed pipeline (classify -> cluster ->
  * group/rank) end to end (ROADMAP SC-1). Importing `composeFrontPage`
  * performs no network I/O — this test never touches the live feeds.
  * Fixed `NOW` so results are deterministic; fixtures are full
@@ -33,7 +33,7 @@ function article(overrides: Partial<Article>): Article {
   });
 }
 
-test("three-outlet Foo Corp fixture collapses to exactly one Breaches article, the earliest copy", () => {
+test("three outlets give one Breaches story led by the Bleeping Computer copy", () => {
   const bleepingComputer = article({
     title: "Foo Corp confirms data breach",
     url: "https://www.example-news.test/foo-corp-breach",
@@ -59,13 +59,15 @@ test("three-outlet Foo Corp fixture collapses to exactly one Breaches article, t
   const result = composeFrontPage([bleepingComputer, theHackerNews, techCrunch], NOW);
 
   assert.equal(result.articles.length, 1);
-  assert.equal(result.articles[0].title, "Foo Corp breach: what we know");
+  assert.equal(result.articles[0].title, "Foo Corp confirms data breach");
   assert.equal(result.articles[0].section, "Breaches");
+  assert.deepEqual(result.articles[0].members.map((m) => m.source), ["The Hacker News", "TechCrunch Security"]);
+  assert.equal(result.articles[0].independentPublishers, 2);
   assert.equal(result.sections.length, 1);
   assert.equal(result.sections[0].section, "Breaches");
 });
 
-test("the two differently-worded ShinyHunters headlines survive as two articles in one Breaches group", () => {
+test("the two differently worded headlines are one story", () => {
   const hackerNews = article({
     title: "ShinyHunters Claims FBI Breach, Says It Stole Data on Agents and Job Applicants",
     url: "https://thehackernews.test/shinyhunters-fbi-breach",
@@ -79,10 +81,39 @@ test("the two differently-worded ShinyHunters headlines survive as two articles 
 
   const result = composeFrontPage([hackerNews, techCrunch], NOW);
 
-  assert.equal(result.articles.length, 2);
+  assert.equal(result.articles.length, 1);
   assert.equal(result.sections.length, 1);
   assert.equal(result.sections[0].section, "Breaches");
-  assert.equal(result.sections[0].articles.length, 2);
+  assert.equal(result.sections[0].articles.length, 1);
+  assert.equal(result.articles[0].source, "TechCrunch Security");
+  assert.equal(result.articles[0].members.length, 1);
+});
+
+test("ten copies from ten outlets log exactly two cap lines with the story id and integers only (T-25-10)", (t) => {
+  const title = "Zorbex gateway flaw CVE-2026-48888 exploited in the wild";
+  const copies = Array.from({ length: 10 }, (_, i) =>
+    article({
+      title,
+      url: `https://outlet${i}.test/zorbex`,
+      source: `Unknown Outlet ${i}`,
+      publishedAt: new Date(NOW - (10 - i) * 60_000).toISOString(),
+    })
+  );
+  const warn = t.mock.method(console, "warn", () => {});
+
+  composeFrontPage(copies, NOW);
+
+  const lines = warn.mock.calls.map((c) => String(c.arguments[0]));
+  assert.equal(lines.length, 2);
+  for (const line of lines) {
+    assert.ok(line.startsWith("cluster "));
+    const parsed = JSON.parse(line.slice("cluster ".length));
+    assert.deepEqual(Object.keys(parsed).sort(), ["cap", "id", "n"]);
+    assert.equal(parsed.cap, 1);
+    assert.equal(parsed.id.length, 12);
+    assert.equal(parsed.n, 8);
+    assert.ok(!line.includes("Zorbex") && !line.includes("CVE-"), "no input title in a cap line");
+  }
 });
 
 test("an empty input array produces the ok variant with empty articles and empty sections", () => {

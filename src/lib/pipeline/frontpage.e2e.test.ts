@@ -7,7 +7,6 @@ import { canonicalizeUrl } from "./canonicalizeUrl.ts";
 import { extractCves } from "./extractCves.ts";
 import { fetchSource } from "./fetchSource.ts";
 import { getFrontPage } from "./getFrontPage.ts";
-import { normalizeTitleForDedupe } from "./normalizeTitleForDedupe.ts";
 import { rankScore } from "./rank.ts";
 
 /**
@@ -169,41 +168,36 @@ test("within every live section, adjacent articles are non-increasing by rankSco
   }
 });
 
-// NORM-02 live invariant (assumption-delta guard, see 03-02-PLAN.md's
-// <assumption_delta_decision>): dedupe guarantees uniqueness by
-// construction, but this assertion proves it holds against today's real
-// feed data too — so `page.tsx`'s `key={article.url}` can never silently
-// collide. Both the canonical URL key and any non-empty normalized title
-// key must also stay unique, since dedupe unions on either.
-test("post-dedupe, every article.url, canonicalizeUrl key, and non-empty normalizeTitleForDedupe key is unique", e2eOptions, async () => {
+// NORM-02 / DUP-01 live invariant: the story id, article.url and canonical
+// URL key are unique across the page, so `page.tsx`'s `key={article.id}` can
+// never collide. Title-key uniqueness is no longer an invariant: identical
+// all-generic titles from different outlets may stay separate stories.
+test("every story id, article.url and canonicalizeUrl key is unique", e2eOptions, async () => {
   const result = await getFrontPage();
   assert.equal(result.status, "ok");
   if (result.status !== "ok") return;
 
+  const ids = new Set<string>();
   const urls = new Set<string>();
   const urlKeys = new Set<string>();
-  const titleKeys = new Set<string>();
 
   for (const article of result.articles) {
+    assert.ok(!ids.has(article.id), `duplicate story id: ${article.id}`);
+    ids.add(article.id);
+
     assert.ok(!urls.has(article.url), `duplicate article.url: ${article.url}`);
     urls.add(article.url);
 
     const urlKey = canonicalizeUrl(article.url);
     assert.ok(!urlKeys.has(urlKey), `duplicate canonical URL key: ${urlKey}`);
     urlKeys.add(urlKey);
-
-    const titleKey = normalizeTitleForDedupe(article.title);
-    if (titleKey !== "") {
-      assert.ok(!titleKeys.has(titleKey), `duplicate normalized title key: ${titleKey}`);
-      titleKeys.add(titleKey);
-    }
   }
 });
 
-// UI-03 live invariant: every article.cves entry is a well-formed CVE ID,
-// has no duplicates, and equals extractCves(article) — proving getFrontPage
-// never diverges from the pure extraction function against real feed data.
-test("every live article.cves entry matches the CVE ID shape, has no duplicates, and equals extractCves(article)", e2eOptions, async () => {
+// UI-03 live invariant: every article.cves entry is a well-formed CVE ID and
+// has no duplicates, and starts with extractCves(article) in order (a story
+// carries the union of its members' CVEs, lead first).
+test("every live article.cves entry matches the CVE ID shape, has no duplicates, and starts with extractCves(article)", e2eOptions, async () => {
   const result = await getFrontPage();
   assert.equal(result.status, "ok");
   if (result.status !== "ok") return;
@@ -218,9 +212,9 @@ test("every live article.cves entry matches the CVE ID shape, has no duplicates,
       seen.add(id);
     }
     assert.deepEqual(
-      article.cves,
+      article.cves.slice(0, extractCves(article).length),
       extractCves(article),
-      `expected article.cves to equal extractCves(article) for ${article.url}`
+      `expected article.cves to start with extractCves(article) for ${article.url}`
     );
   }
 });
