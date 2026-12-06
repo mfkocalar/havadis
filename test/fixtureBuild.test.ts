@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
   FIXTURE_CLUSTER_TITLES,
+  FIXTURE_CLUSTER_URLS,
   FIXTURE_EMPTY_SUMMARY_TITLE,
   FIXTURE_LONG_TITLE,
   FIXTURE_MARKER_TITLE,
@@ -12,6 +13,7 @@ import {
   FIXTURE_TWELVE_CVE_TITLE,
   FIXTURE_UNBROKEN_TITLE,
 } from "../src/lib/fixture/edition.ts";
+import { storyId } from "../src/lib/pipeline/storyId.ts";
 
 /**
  * Reads the prerendered `/` of a fixture build (`npm run build:fixture`) from
@@ -33,6 +35,17 @@ try {
   html = "";
 }
 const isFixtureBuild = html.includes(FIXTURE_MARKER_TITLE);
+
+function readBuilt(name: string): string {
+  try {
+    return readFileSync(path.join(process.cwd(), ".next", "server", "app", name), "utf8");
+  } catch {
+    return "";
+  }
+}
+const FEED_XML = readBuilt("feed.xml.body");
+const FEED_JSON = readBuilt("feed.json.body");
+const FEEDS_HTML = readBuilt("feeds.html");
 
 /** The slice from the first `<main` to the first `</main>`, so RSC payload scripts after it do not count. */
 function mainHtml(body: string): string {
@@ -188,4 +201,18 @@ test("the +1 button is collapsed and the fourth outlet is server-rendered inside
   assert.ok(buttonAttrs!.includes('aria-expanded="false"'), "the button is not collapsed");
   assert.ok(buttonAttrs!.includes(`aria-controls="${id}"`), "the button does not control the region");
   assert.ok(chunkText(buttonHtml!).includes("+1"), "the button does not read +1");
+});
+
+test("built feeds carry the story id as guid and id, and /feeds announces the change (DUP-05, D-07)", (t) => {
+  if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
+  const url = FIXTURE_CLUSTER_URLS[2];
+  const id = storyId(url);
+  const item = FEED_XML.split("<item>").find((chunk) => chunk.includes(`<link>${url}</link>`));
+  assert.ok(item, "feed.xml has the fixture cluster item");
+  assert.ok(item.includes(`<guid isPermaLink="false">${id}</guid>`));
+  assert.equal(FEED_XML.match(/<guid /g)?.length, FEED_XML.match(/<guid isPermaLink="false">/g)?.length);
+  const jsonItem = JSON.parse(FEED_JSON).items.find((i: { url: string }) => i.url === url);
+  assert.equal(jsonItem?.id, id);
+  assert.ok(FEEDS_HTML.includes('id="changes"'));
+  assert.ok(FEEDS_HTML.includes("Slack RSS"));
 });
