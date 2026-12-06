@@ -58,10 +58,17 @@ test("parseMarks drops malformed and expired entries", () => {
 
 test("toggleMark adds then removes without mutating its input", () => {
   const empty = {};
-  const on = toggleMark(empty, "x", NOW);
+  const on = toggleMark(empty, ["x"], NOW);
   assert.deepEqual(on, { x: NOW });
   assert.deepEqual(empty, {});
-  assert.deepEqual(toggleMark(on, "x", NOW), {});
+  assert.deepEqual(toggleMark(on, ["x"], NOW), {});
+});
+
+test("toggleMark adds under the story id, clears under every member id (D-21, D-07)", () => {
+  const T = NOW - 1000;
+  assert.deepEqual(toggleMark({}, ["s", "a"], NOW), { s: NOW });
+  assert.deepEqual(toggleMark({ a: T }, ["s", "a"], NOW), {}, "a legacy mark is cleared");
+  assert.deepEqual(toggleMark({ s: T, a: T, x: T }, ["s", "a"], NOW), { x: T });
 });
 
 test("isMarked matches the story id or any member id (D-21)", () => {

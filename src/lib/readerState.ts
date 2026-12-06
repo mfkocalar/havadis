@@ -105,13 +105,17 @@ export function isMarked(marks: Marks, ids: readonly string[]): boolean {
   return ids.some((id) => id in marks);
 }
 
-/** Returns NEW marks with `id` removed when present, added at `now` when absent. */
-export function toggleMark(marks: Marks, id: string, now: number): Marks {
+/**
+ * Returns NEW marks: when the story is marked under any of `ids`, every one of
+ * them is cleared (D-21); otherwise one mark is added under `ids[0]`, the story
+ * id (D-07).
+ */
+export function toggleMark(marks: Marks, ids: readonly string[], now: number): Marks {
   const next = { ...marks };
-  if (id in next) {
-    delete next[id];
+  if (isMarked(marks, ids)) {
+    for (const id of ids) delete next[id];
   } else {
-    next[id] = now;
+    next[ids[0]] = now;
   }
   return next;
 }

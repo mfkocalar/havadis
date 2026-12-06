@@ -225,7 +225,7 @@ export function ArticleCard({
         </div>
 
         <div className="justify-self-end [grid-area:act]">
-          <ArticleActions id={article.id} titleId={titleId} />
+          <ArticleActions ids={article.memberIds} titleId={titleId} />
         </div>
       </article>
     </CardShell>
