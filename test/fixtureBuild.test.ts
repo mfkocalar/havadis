@@ -151,3 +151,28 @@ test("the Also mentions line shows 3 plain IDs and a count, or 1 ID with no coun
     }
   }
 });
+
+/** An article chunk's visible text: comments and tags stripped. */
+function chunkText(chunk: string): string {
+  return chunk.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]*>/g, "");
+}
+
+test("the cluster card shows Also reported by with names in order and the independent count, never 1", (t) => {
+  if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
+  const articles = articleChunks(mainHtml(html));
+  const lead = articles.find((c) => c.includes(`>${FIXTURE_CLUSTER_TITLES[2]}<`));
+  assert.ok(lead, "cluster lead is not rendered");
+  assert.ok(lead.includes("data-also-reported"), "the cluster card has no also-reported line");
+  const text = chunkText(lead);
+  let from = text.indexOf("Also reported by");
+  assert.ok(from >= 0, "no 'Also reported by' text");
+  for (const name of ["Fixture Intel Brief", "Fixture Vendor Blog", "Fixture Executive Digest"]) {
+    const at = text.indexOf(name, from);
+    assert.ok(at >= 0, `${name} missing or out of order`);
+    from = at;
+  }
+  assert.ok(text.includes("5 independent publishers"), "the independent count is missing");
+  for (const chunk of articles) {
+    assert.ok(!chunkText(chunk).includes("1 independent publisher"), "a card reads '1 independent publisher'");
+  }
+});
