@@ -632,21 +632,26 @@ async function runLegacyMarkCheck(browser) {
   );
   const marks = { [articleId(FIXTURE_CLUSTER_URLS[0])]: Date.now() };
   await context.addInitScript((m) => localStorage.setItem("havadis:read:v1", JSON.stringify(m)), marks);
-  const page = await context.newPage();
-  await page.goto(BASE_URL, { waitUntil: "networkidle" });
-  await check("desktop-1280", "reader-legacy-mark", () =>
-    page.evaluate((title) => {
-      const card = [...document.querySelectorAll("article")].find((a) =>
-        a.querySelector("h3")?.textContent?.includes(title),
-      );
-      if (!card) return "fixture cluster card not found: run npm run build:fixture first";
-      if (!card.parentElement?.hasAttribute("data-read"))
-        return "a legacy member mark did not mark its story read (D-21)";
-      const n = document.querySelectorAll("[data-read]").length;
-      return n === 1 ? null : `${n} elements carry data-read, expected exactly 1`;
-    }, FIXTURE_CLUSTER_TITLES[2]),
-  );
-  await context.close();
+  try {
+    const page = await context.newPage();
+    await check("desktop-1280", "reader-legacy-mark", async () => {
+      await page.goto(BASE_URL, { waitUntil: "networkidle" });
+      // data-read appears only after hydration; networkidle does not guarantee it has run.
+      await page.waitForSelector("[data-read]", { timeout: 5_000 }).catch(() => {});
+      return page.evaluate((title) => {
+        const card = [...document.querySelectorAll("article")].find((a) =>
+          a.querySelector("h3")?.textContent?.includes(title),
+        );
+        if (!card) return "fixture cluster card not found: run npm run build:fixture first";
+        if (!card.parentElement?.hasAttribute("data-read"))
+          return "a legacy member mark did not mark its story read (D-21)";
+        const n = document.querySelectorAll("[data-read]").length;
+        return n === 1 ? null : `${n} elements carry data-read, expected exactly 1`;
+      }, FIXTURE_CLUSTER_TITLES[2]);
+    });
+  } finally {
+    await context.close();
+  }
 }
 
 let exitCode = 0;

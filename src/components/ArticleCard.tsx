@@ -177,7 +177,7 @@ export function ArticleCard({
             <p data-also-reported className="mt-2 text-meta text-ink-subtle break-words">
               Also reported by{" "}
               {alsoReported.shown.map((m, i) => (
-                <span key={m.url}>
+                <span key={m.source}>
                   {i > 0 ? ", " : null}
                   <OutletLink member={m} />
                 </span>
@@ -185,7 +185,7 @@ export function ArticleCard({
               {alsoReported.more.length > 0 ? (
                 <AlsoReportedMore count={alsoReported.more.length}>
                   {alsoReported.more.map((m) => (
-                    <span key={m.url}>
+                    <span key={m.source}>
                       {", "}
                       <OutletLink member={m} />
                     </span>
