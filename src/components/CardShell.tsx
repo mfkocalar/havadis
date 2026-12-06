@@ -31,7 +31,7 @@ export function CardShell({
 
   return (
     <div
-      hidden={!isArticleVisible({ id: ids[0], importance }, prefs, read, flags)}
+      hidden={!isArticleVisible({ ids, importance }, prefs, read, flags)}
       data-read={isRead ? "" : undefined}
       data-flagged={isFlagged ? "" : undefined}
       className={clsx(

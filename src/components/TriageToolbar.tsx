@@ -12,6 +12,7 @@ import {
 import {
   DEFAULT_PREFS,
   isArticleVisible,
+  isMarked,
   meetsImportance,
   type ArticleMeta,
   type ImportanceFilter,
@@ -61,9 +62,9 @@ export function TriageToolbar({ articles }: { articles: readonly TriageArticle[]
   const shown = articles.filter(
     (a) => isSectionVisible(selected, a.section) && isArticleVisible(a, prefs, read, flags),
   );
-  const shownUnread = shown.filter((a) => !(a.id in read));
-  const unreadCount = articles.filter((a) => !(a.id in read)).length;
-  const flaggedCount = articles.filter((a) => a.id in flags).length;
+  const shownUnread = shown.filter((a) => !isMarked(read, a.ids));
+  const unreadCount = articles.filter((a) => !isMarked(read, a.ids)).length;
+  const flaggedCount = articles.filter((a) => isMarked(flags, a.ids)).length;
   const isDefault =
     prefs.minImportance === DEFAULT_PREFS.minImportance &&
     !prefs.unreadOnly &&

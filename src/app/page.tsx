@@ -82,7 +82,7 @@ export default async function Home() {
   const metasBySection = new Map(
     result.sections.map((group) => [
       group.section,
-      group.articles.map((a) => ({ id: a.id, importance: a.importance })),
+      group.articles.map((a) => ({ id: a.id, ids: a.memberIds, importance: a.importance })),
     ]),
   );
   const pills: FilterPill[] = result.sections.map((group) => ({

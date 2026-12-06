@@ -90,19 +90,29 @@ test("meetsImportance orders critical > high > normal", () => {
 });
 
 test("visibility ANDs importance, unread-only and flagged-only", () => {
-  const a: ArticleMeta = { id: "a", importance: "critical" };
+  const a: ArticleMeta = { id: "a", ids: ["a"], importance: "critical" };
   const prefs = { ...DEFAULT_PREFS, minImportance: "high" as const, unreadOnly: true, flaggedOnly: true };
   assert.equal(isArticleVisible(a, prefs, {}, { a: NOW }), true);
   assert.equal(isArticleVisible(a, prefs, { a: NOW }, { a: NOW }), false, "read is hidden by unread-only");
   assert.equal(isArticleVisible(a, prefs, {}, {}), false, "unflagged is hidden by flagged-only");
-  assert.equal(isArticleVisible({ id: "a", importance: "normal" }, prefs, {}, { a: NOW }), false);
+  assert.equal(isArticleVisible({ ids: ["a"], importance: "normal" }, prefs, {}, { a: NOW }), false);
+});
+
+test("filters treat any member mark as the story's mark (D-21)", () => {
+  const story: ArticleMeta = { id: "s", ids: ["s", "a"], importance: "critical" };
+  const unread = { ...DEFAULT_PREFS, unreadOnly: true };
+  const flagged = { ...DEFAULT_PREFS, flaggedOnly: true };
+  assert.equal(isArticleVisible(story, unread, { a: NOW }, {}), false);
+  assert.equal(isArticleVisible(story, flagged, {}, { a: NOW }), true);
+  assert.equal(isArticleVisible(story, flagged, {}, {}), false);
+  assert.equal(countVisible([story], unread, { a: NOW }, {}), 0);
 });
 
 test("countVisible and hasArticleFilters", () => {
   const list: ArticleMeta[] = [
-    { id: "a", importance: "critical" },
-    { id: "b", importance: "high" },
-    { id: "c", importance: "normal" },
+    { id: "a", ids: ["a"], importance: "critical" },
+    { id: "b", ids: ["b"], importance: "high" },
+    { id: "c", ids: ["c"], importance: "normal" },
   ];
   assert.equal(countVisible(list, DEFAULT_PREFS, {}, {}), 3);
   assert.equal(countVisible(list, { ...DEFAULT_PREFS, minImportance: "high" }, {}, {}), 2);

@@ -25,8 +25,11 @@ export type ReaderPrefs = {
 /** Article id -> epoch ms when it was marked. */
 export type Marks = Readonly<Record<string, number>>;
 
-/** Only what a client component needs to decide one card's visibility. */
-export type ArticleMeta = { id: string; importance: Importance };
+/**
+ * Only what a client component needs to decide one card's visibility. `id` is
+ * the story id (what mark-all-read marks); `ids` are its `memberIds` (D-21).
+ */
+export type ArticleMeta = { id: string; ids: readonly string[]; importance: Importance };
 
 export const DEFAULT_PREFS: ReaderPrefs = {
   sections: [],
@@ -139,14 +142,14 @@ export function hasArticleFilters(prefs: ReaderPrefs): boolean {
 }
 
 export function isArticleVisible(
-  article: ArticleMeta,
+  article: Pick<ArticleMeta, "ids" | "importance">,
   prefs: ReaderPrefs,
   read: Marks,
   flags: Marks,
 ): boolean {
   if (!meetsImportance(article.importance, prefs.minImportance)) return false;
-  if (prefs.unreadOnly && article.id in read) return false;
-  if (prefs.flaggedOnly && !(article.id in flags)) return false;
+  if (prefs.unreadOnly && isMarked(read, article.ids)) return false;
+  if (prefs.flaggedOnly && !isMarked(flags, article.ids)) return false;
   return true;
 }
 
