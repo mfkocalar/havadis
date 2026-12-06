@@ -1,7 +1,8 @@
 /**
- * Builds a dedupe comparison KEY from a raw article URL (D-01). The output
- * is used ONLY as a `Map`/union-find key inside `dedupe.ts` — it never
- * replaces the displayed `Article.url`, so T-01-04's http(s)-only guarantee
+ * Builds a comparison KEY from a raw article URL (D-01). The output is used
+ * ONLY as the exact-copy unit key in `cluster.ts` and as the input of
+ * `storyId` (D-07) — it never replaces the displayed `Article.url`, so
+ * T-01-04's http(s)-only guarantee
  * (enforced in `normalize.ts`) is completely untouched by this module.
  *
  * Uses only the built-in `URL`/`URLSearchParams` — zero imports, matching

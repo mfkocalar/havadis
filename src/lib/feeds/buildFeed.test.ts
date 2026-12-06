@@ -10,7 +10,7 @@ import {
   toRss,
   type FeedContext,
 } from "./buildFeed.ts";
-import type { ClassifiedArticle, SectionedFrontPageResult } from "../types.ts";
+import type { ClassifiedArticle, SectionedFrontPageResult, Story } from "../types.ts";
 
 /**
  * Unit tests for buildFeed.ts: hostile feed text can never break the XML,
@@ -18,7 +18,8 @@ import type { ClassifiedArticle, SectionedFrontPageResult } from "../types.ts";
  * triage fields. Fixed fixtures only; no network.
  */
 
-function article(overrides: Partial<ClassifiedArticle>): ClassifiedArticle {
+function article(overrides: Partial<Story>): Story {
+  const id = overrides.id ?? "id";
   return {
     title: "Title",
     url: "https://example.com/a",
@@ -32,7 +33,10 @@ function article(overrides: Partial<ClassifiedArticle>): ClassifiedArticle {
     cves: [],
     importance: "normal",
     importanceReason: null,
-    id: "id",
+    id,
+    members: [],
+    independentPublishers: 1,
+    memberIds: [id],
     ...overrides,
   };
 }

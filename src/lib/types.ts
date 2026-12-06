@@ -246,8 +246,8 @@ export type Story = ClassifiedArticle & {
   memberIds: string[];
 };
 
-/** One non-empty section's ranked articles, in `SECTION_DISPLAY_ORDER` position. */
-export type SectionGroup = { section: Section; articles: ClassifiedArticle[] };
+/** One non-empty section's ranked stories, in `SECTION_DISPLAY_ORDER` position. */
+export type SectionGroup = { section: Section; articles: Story[] };
 
 /**
  * The discriminated result `getFrontPage` returns (Phase 3, 03-01). Must
@@ -263,7 +263,8 @@ export type SectionGroup = { section: Section; articles: ClassifiedArticle[] };
 export type SectionedFrontPageResult =
   | {
       status: "ok";
-      articles: ClassifiedArticle[];
+      /** The edition's stories (the lead article of each cluster), flattened from `sections`. */
+      articles: Story[];
       sections: SectionGroup[];
       generatedAt: string;
       /**
