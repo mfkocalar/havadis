@@ -97,4 +97,39 @@ export const ACCEPTED_MISSES: readonly AcceptedMiss[] = [
     url: "https://www.helpnetsecurity.com/2026/12/04/google-chrome-ca-trust-changes/",
     reason: "D-26: accepted by the user on 2026-12-06; shared<2 (only chrome, no distinctive token), Jaccard 0.07",
   },
+  {
+    case: "real-2026-12-05",
+    url: "https://www.bleepingcomputer.com/news/security/acronis-warns-of-new-backup-plugin-flaw-exploited-in-attacks/",
+    reason: "D-26: accepted by the user on 2026-12-06; shared<2 against the CCCS advisory (only acroni), Jaccard 0.33",
+  },
+  {
+    case: "real-2026-12-05",
+    url: "https://www.securityweek.com/another-acronis-backup-plugin-zero-day-exploited-in-attacks/",
+    reason: "D-26: accepted by the user on 2026-12-06; shared<2 against the CCCS advisory (only acroni), Jaccard 0.25",
+  },
+  {
+    case: "real-2026-12-05",
+    url: "https://www.helpnetsecurity.com/2026/12/04/doordash-data-breach-ai-tools/",
+    reason: "D-26: accepted by the user on 2026-12-06; shared<2 against Cybersecurity Dive (only doordash), Jaccard 0.14",
+  },
+  {
+    case: "real-2026-12-05",
+    url: "https://www.securityweek.com/doordash-user-information-compromised-in-ai-assisted-attack/",
+    reason: "D-26: accepted by the user on 2026-12-06; shared<2 against Cybersecurity Dive (only doordash), Jaccard 0.13",
+  },
+  {
+    case: "real-2026-12-05",
+    url: "https://databreaches.net/2026/12/04/doordash-says-customer-data-exposed-by-ai-enabled-cyberattack/",
+    reason: "D-26: accepted by the user on 2026-12-06; shared<2 against Cybersecurity Dive (only doordash), Jaccard 0.17",
+  },
+  {
+    case: "real-2026-12-05",
+    url: "https://cyberscoop.com/openemr-vulnerabilities-exploited-vulncheck-cisa-kev/",
+    reason: "D-26: accepted by the user on 2026-12-06; shared<2 against Bleeping Computer (only openemr), Jaccard 0.09",
+  },
+  {
+    case: "real-2026-12-05",
+    url: "https://databreaches.net/2026/12/04/attackers-exploit-openemr-vulnerabilities-that-cisa-kev-doesnt-even-mention/",
+    reason: "D-26: accepted by the user on 2026-12-06; shared<2 against Bleeping Computer (only openemr), Jaccard 0.13",
+  },
 ];
