@@ -11,6 +11,7 @@ import {
   STOPWORDS,
   TOKEN_DF_CEILING,
 } from "../config/clusterLexicon.ts";
+import { SOURCES } from "../config/sources.ts";
 import type { ClassifiedArticle } from "../types.ts";
 import { normalizeTitleForDedupe } from "./normalizeTitleForDedupe.ts";
 
@@ -44,10 +45,38 @@ const BROAD_SET = new Set(
   BROAD_VENDORS.map(fold).filter((t) => !CURATED_SET.has(t) && !STOP_SET.has(t) && !GENERIC_SET.has(t)),
 );
 
+// Registry names and publishers, normalized: the only trailing segments stripTitleDecor may cut (DUP-06).
+const PUBLISHER_KEYS = new Set(SOURCES.flatMap((s) => [s.name, s.publisher]).map((s) => normalizeTitleForDedupe(s)));
+
+const TRAILING_SEPARATORS = [" - ", " \u2013 ", " \u2014 ", " | ", " : "];
+
+/**
+ * Strip publisher decoration before title matching (DUP-06, D-03): one leading
+ * bracket tag, one leading label such as "Updated:", and one trailing segment
+ * after the last separator, only when that segment is a registry source name or
+ * publisher. Anchored and bounded; a real headline containing " - " is not cut.
+ */
+export function stripTitleDecor(title: string): string {
+  let t = title.replace(/^\s*\[[^\]]{1,24}\]\s*/, "");
+  t = t.replace(/^\s*(?:updated?|breaking|exclusive|correction)\s*:\s*/i, "");
+  let cut = -1;
+  let cutLen = 0;
+  for (const sep of TRAILING_SEPARATORS) {
+    const i = t.lastIndexOf(sep);
+    if (i > cut) {
+      cut = i;
+      cutLen = sep.length;
+    }
+  }
+  if (cut >= 0 && PUBLISHER_KEYS.has(normalizeTitleForDedupe(t.slice(cut + cutLen)))) t = t.slice(0, cut);
+  t = t.trim();
+  return t === "" ? title : t;
+}
+
 /** Content tokens of a title: normalized, stop and generic words dropped, plurals folded, first-seen order, at most MAX_TOKENS_PER_TITLE words read. */
 export function titleTokens(title: string): string[] {
   const out: string[] = [];
-  for (const w of normalizeTitleForDedupe(title).split(" ").slice(0, MAX_TOKENS_PER_TITLE)) {
+  for (const w of normalizeTitleForDedupe(stripTitleDecor(title)).split(" ").slice(0, MAX_TOKENS_PER_TITLE)) {
     if (w.length < 3 || /^\d+$/.test(w) || w === "cve") continue;
     if (/^[a-z]{1,4}\d+$/.test(w) || /^\d+(?:st|nd|rd|th)$/.test(w)) continue;
     const f = fold(w);
@@ -67,7 +96,7 @@ export function jaccard(a: readonly string[], b: readonly string[]): number {
 
 /** True for a roundup: a roundup-shaped title, or more than MAX_NAMED_CVES CVEs named in all (D-14, D-22, D-25). */
 export function isRoundup(article: Pick<ClassifiedArticle, "title" | "cves" | "mentionedCves">): boolean {
-  const t = normalizeTitleForDedupe(article.title);
+  const t = normalizeTitleForDedupe(stripTitleDecor(article.title));
   return (
     ROUNDUP_TITLE_PATTERNS.some((p) => p.test(t)) ||
     article.cves.length + article.mentionedCves.length > MAX_NAMED_CVES

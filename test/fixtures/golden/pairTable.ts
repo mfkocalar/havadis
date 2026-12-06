@@ -1,9 +1,10 @@
 import { GOLDEN_CASES } from "./golden.ts";
 import type { GoldenCase, GoldenRow } from "./golden.ts";
 import { ACCEPTED_MISSES } from "./acceptedMisses.ts";
-import { SOURCES } from "../../../src/lib/config/sources.ts";
+import { CLUSTER_WINDOW_HOURS, JACCARD_MIN, MIN_SHARED_TOKENS } from "../../../src/lib/config/clusterLexicon.ts";
 import { canonicalizeUrl } from "../../../src/lib/pipeline/canonicalizeUrl.ts";
-import { normalizeTitleForDedupe } from "../../../src/lib/pipeline/normalizeTitleForDedupe.ts";
+import { isDistinctive, jaccard, matches, toMatchSide } from "../../../src/lib/pipeline/clusterRules.ts";
+import type { MatchSide } from "../../../src/lib/pipeline/clusterRules.ts";
 
 /**
  * D-26 pair report for the golden set. Run it with
@@ -13,20 +14,17 @@ import { normalizeTitleForDedupe } from "../../../src/lib/pipeline/normalizeTitl
  * has no `.test.ts` suffix, so `npm test` does not run it. It always exits 0;
  * the plan 25-01 checkpoint (Task 3) judges the report, not this script.
  *
- * It reproduces the plan 25-02 rule specification at its FIXED START VALUES
- * (nothing is tuned here, D-05): decoration stripping, token set, roundup
- * guard, and the pairwise match with the 48 h window, the 2-token floor, a
- * distinctive token (curated, or not a broad vendor and carried by at most 8
- * units of the case) and Jaccard 0.30. Plan 25-02 later replaces this inline
- * rule copy with imports of the real clusterRules.ts so one implementation
- * remains.
+ * It runs the real clusterRules.ts (D-26: one implementation, nothing is
+ * tuned here, D-05): decoration stripping, token set, roundup guard and the
+ * pairwise match, with the constants of clusterLexicon.ts. Only the label of
+ * the first failing rule on a refused pair is derived here, for the report.
  *
  * Per case and truth group it prints the group's note, then one line per pair
  * of the group's rows in time order: both sources, the shared tokens, the
  * Jaccard, the distinctive shared token or `none`, and the outcome (`cve`,
  * `title`, `same-url` for an exact-copy pair, or the first failing rule:
- * `same-source`, `window`, `roundup`, `shared<2`, `no-distinctive`,
- * `jaccard<0.30`). Then it runs the D-02 anchor walk inside the group (rows in
+ * `same-source`, `window`, `roundup`, `shared<N`, `no-distinctive`,
+ * `jaccard<J`). Then it runs the D-02 anchor walk inside the group (rows in
  * time order; exact copies are one unit; each unit joins the best cluster
  * whose anchor it matches, `cve` before `title`, then higher Jaccard, then the
  * earlier cluster; otherwise it founds one) and lists every row outside the
@@ -35,141 +33,29 @@ import { normalizeTitleForDedupe } from "../../../src/lib/pipeline/normalizeTitl
  * `unaccepted splits: <n>`.
  */
 
-const WINDOW_MS = 48 * 3_600_000;
-const MIN_SHARED = 2;
-const JACCARD_MIN = 0.3;
-const DF_CEILING = 8;
-const MAX_TOKENS = 64;
-const MAX_NAMED_CVES = 3;
-
-const words = (s: string): string[] => s.split(/\s+/).filter(Boolean);
-
-// Seed Lexicon of v1.1 Phase 8 research (lines 352-361) with the plan 25-02 Task 1 additions.
-const STOPWORDS = words(
-  `a an and are as at be been but by for from has have how in into is it its of on or over says say said than that
-   the their this to was were what when where which who why will with after about new via up out not no can could may
-   might more most you your we our us all any one two three four five six seven eight nine ten just now off only too
-   very also still use used using get gets got`,
-);
-const GENERIC = words(
-  `security critical vulnerability vulnerabilities flaw flaws bug bugs attack attacks attacker attackers hackers hacker
-   hack hacked hacking data breach breaches cyber cyberattack cyberattacks patch patches patched update updates exploit
-   exploited exploits exploiting malware threat threats users user million billion customers customer report reports
-   warns warn warning stolen steal steals leak leaked leaks exposed expose exposes campaign campaigns targets targeting
-   target targeted vulnerable fixes fix fixed risk risks software systems system service services access remote code
-   execution zero day days weekly recap week company companies researchers research ransomware gang group claims claim
-   claimed confirms confirmed alleged advisory advisories bulletin release
-   cisa adds known catalog multiple product products affecting
-   january february march april may june july august september october november december`,
-);
-const BROAD = words(
-  `microsoft google apple cisco amazon aws meta facebook windows android linux chrome ibm oracle adobe intel samsung
-   github openai ai us uk eu china chinese russia russian ukraine german european north korea iran israel`,
-);
-const CURATED = words(
-  `netscaler citrix fortinet fortigate fortios fortiweb fortimanager fortisiem sonicwall sonicos ivanti pulse panos
-   globalprotect openssh exchange sharepoint outlook azure entra mikrotik qnap synology veeam solarwinds confluence jira
-   bitbucket atlassian wordpress joomla drupal php laravel openssl log4j spring struts moveit goanywhere cleo
-   crowdstrike sentinelone barracuda vmware esxi vcenter broadcom juniper junos paloalto zyxel tp-link dlink netgear
-   asus hikvision dahua`,
-);
-
-const MONTHS =
-  "(?:january|february|march|april|may|june|july|august|september|october|november|december)";
-const ROUNDUP_TITLE_PATTERNS: readonly RegExp[] = [
-  /^cisa adds (?:one|two|three|four|five|six|seven|eight|nine|ten|\d{1,3}) known exploited vulnerabilit/,
-  /\b\d{1,4} (?:new |security |critical |zero day )?(?:flaws|vulnerabilities|bugs|zero days)\b/,
-  new RegExp(`\\b${MONTHS} (?:\\d{4} )?(?:patch tuesday|security updates?)\\b`),
-  new RegExp(`\\bpatch tuesday (?:for |of )?${MONTHS}\\b`),
-  /\bin other news\b/,
-  /\bweek in review\b/,
-  /\bweekly recap\b/,
-  /\bround ?up\b/,
-  /\bstormcast\b/,
-  /\bthreat intelligence report\b/,
-  /\bsecurity update review\b/,
-  /\bcyber brief\b/,
-  /\bnewsletter\b/,
-  /\bdigest\b/,
-  /\bpodcast\b/,
-];
-
-function fold(token: string): string {
-  return token.length >= 5 && token.endsWith("s") && !token.endsWith("ss") ? token.slice(0, -1) : token;
-}
-
-// Folded sets, kept disjoint: curated wins, then stopwords, generic, broad.
-const CURATED_SET = new Set(CURATED.map(fold));
-const STOP_SET = new Set(STOPWORDS.map(fold).filter((t) => !CURATED_SET.has(t)));
-const GENERIC_SET = new Set(GENERIC.map(fold).filter((t) => !CURATED_SET.has(t) && !STOP_SET.has(t)));
-const BROAD_SET = new Set(
-  BROAD.map(fold).filter((t) => !CURATED_SET.has(t) && !STOP_SET.has(t) && !GENERIC_SET.has(t)),
-);
-
-const PUBLISHER_KEYS = new Set(
-  SOURCES.flatMap((s) => [s.name, s.publisher]).map((s) => normalizeTitleForDedupe(s)),
-);
-
-function stripDecor(title: string): string {
-  let t = title.replace(/^\s*\[[^\]]{1,24}\]\s*/, "");
-  t = t.replace(/^\s*(?:updated?|breaking|exclusive|correction)\s*:\s*/i, "");
-  let cut = -1;
-  let cutLen = 0;
-  for (const sep of [" - ", " – ", " — ", " | ", " : "]) {
-    const i = t.lastIndexOf(sep);
-    if (i > cut) {
-      cut = i;
-      cutLen = sep.length;
-    }
-  }
-  if (cut >= 0 && PUBLISHER_KEYS.has(normalizeTitleForDedupe(t.slice(cut + cutLen)))) t = t.slice(0, cut);
-  t = t.trim();
-  return t === "" ? title : t;
-}
-
-function titleTokens(title: string): string[] {
-  const out: string[] = [];
-  for (const w of normalizeTitleForDedupe(stripDecor(title)).split(" ").slice(0, MAX_TOKENS)) {
-    if (w.length < 3 || /^\d+$/.test(w) || w === "cve") continue;
-    if (/^[a-z]{1,4}\d+$/.test(w) || /^\d+(?:st|nd|rd|th)$/.test(w)) continue;
-    const f = fold(w);
-    if (STOP_SET.has(f) || GENERIC_SET.has(f)) continue;
-    if (!out.includes(f)) out.push(f);
-  }
-  return out;
-}
-
-function isRoundup(row: GoldenRow): boolean {
-  const t = normalizeTitleForDedupe(stripDecor(row.title));
-  return (
-    ROUNDUP_TITLE_PATTERNS.some((p) => p.test(t)) || row.cves.length + row.mentionedCves.length > MAX_NAMED_CVES
-  );
-}
-
-type Side = { row: GoldenRow; time: number; tokens: string[]; roundup: boolean };
+type Side = MatchSide & { row: GoldenRow };
 
 function side(row: GoldenRow, now: number): Side {
-  return { row, time: Math.min(Date.parse(row.publishedAt), now), tokens: titleTokens(row.title), roundup: isRoundup(row) };
+  return { row, ...toMatchSide(row, now) };
 }
 
 type Eval = { kind: "cve" | "title" | null; outcome: string; score: number; shared: string[]; distinctive: string[] };
 
-/** The plan 25-02 `matches` rules, with the reason a pair fails. */
+/** The real `matches` verdict, plus the first failing rule for the report line. */
 function evaluate(unit: Side, anchor: Side, df: ReadonlyMap<string, number>): Eval {
   const shared = unit.tokens.filter((t) => anchor.tokens.includes(t));
-  const union = new Set([...unit.tokens, ...anchor.tokens]).size;
-  const score = union === 0 ? 0 : shared.length / union;
-  const distinctive = shared.filter((t) => CURATED_SET.has(t) || (!BROAD_SET.has(t) && (df.get(t) ?? 0) <= DF_CEILING));
+  const distinctive = shared.filter((t) => isDistinctive(t, df));
+  const m = matches(unit, anchor, df);
+  const score = jaccard(unit.tokens, anchor.tokens);
+  if (m) return { kind: m.kind, outcome: m.kind, score, shared, distinctive };
   const fail = (outcome: string): Eval => ({ kind: null, outcome, score, shared, distinctive });
   const dt = unit.time - anchor.time;
-  if (unit.row.source === anchor.row.source) return fail("same-source");
-  if (!Number.isFinite(unit.time) || !Number.isFinite(anchor.time) || dt < 0 || dt > WINDOW_MS) return fail("window");
+  if (unit.source === anchor.source) return fail("same-source");
+  if (!Number.isFinite(unit.time) || !Number.isFinite(anchor.time) || dt < 0 || dt > CLUSTER_WINDOW_HOURS * 3_600_000) return fail("window");
   if (unit.roundup || anchor.roundup) return fail("roundup");
-  if (unit.row.cves.some((c) => anchor.row.cves.includes(c))) return { kind: "cve", outcome: "cve", score, shared, distinctive };
-  if (shared.length < MIN_SHARED) return fail("shared<2");
+  if (shared.length < MIN_SHARED_TOKENS) return fail(`shared<${MIN_SHARED_TOKENS}`);
   if (distinctive.length === 0) return fail("no-distinctive");
-  if (score < JACCARD_MIN) return fail("jaccard<0.30");
-  return { kind: "title", outcome: "title", score, shared, distinctive };
+  return fail(`jaccard<${JACCARD_MIN.toFixed(2)}`);
 }
 
 function report(c: GoldenCase): number {

@@ -1,7 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CLUSTER_WINDOW_HOURS, JACCARD_MIN } from "../config/clusterLexicon.ts";
-import { jaccard, matches, titleTokens, toMatchSide } from "./clusterRules.ts";
+import {
+  BROAD_VENDORS,
+  CLUSTER_WINDOW_HOURS,
+  CURATED_PRODUCTS,
+  GENERIC_TOKENS,
+  JACCARD_MIN,
+  MAX_TOKENS_PER_TITLE,
+  ROUNDUP_TITLE_PATTERNS,
+  STOPWORDS,
+} from "../config/clusterLexicon.ts";
+import { fold, isRoundup, jaccard, matches, stripTitleDecor, titleTokens, toMatchSide } from "./clusterRules.ts";
+import { normalizeTitleForDedupe } from "./normalizeTitleForDedupe.ts";
 import type { MatchSide } from "./clusterRules.ts";
 
 /**
@@ -122,4 +132,117 @@ test("jaccard counts the union once", () => {
 
 test("toMatchSide clamps a future time to now", () => {
   assert.equal(side({ title: "x", source: "A", at: "2027-01-01T00:00:00Z" }).time, NOW);
+});
+
+test("publisher decorations all strip to the plain headline (DUP-06)", () => {
+  assert.equal(stripTitleDecor("[Updated] Foo Corp breach"), "Foo Corp breach");
+  assert.equal(stripTitleDecor("Foo Corp breach - SecurityWeek"), "Foo Corp breach");
+  assert.equal(stripTitleDecor("Foo Corp breach | Bleeping Computer"), "Foo Corp breach");
+});
+
+test("a leading CORRECTION label is the only thing stripped", () => {
+  assert.equal(stripTitleDecor("CORRECTION: CVE-2026-1234 in Gizmo"), "CVE-2026-1234 in Gizmo");
+});
+
+test("a headline whose trailing segment is not a registry name is unchanged", () => {
+  const t = "CVE-2026-1234 - Remote Code Execution in Gizmo";
+  assert.equal(stripTitleDecor(t), t);
+});
+
+test("stripping never leaves an empty title", () => {
+  assert.equal(stripTitleDecor("[Updated]"), "[Updated]");
+});
+
+test("decorated and plain headlines have the same tokens", () => {
+  assert.deepEqual(titleTokens("Foo Corp breach - SecurityWeek"), titleTokens("[Updated] Foo Corp breach"));
+});
+
+const roundup = (title: string, cves: string[] = []) => isRoundup({ title, cves, mentionedCves: [] });
+
+test("CISA KEV alert titles, one CVE or several, are roundups (D-22)", () => {
+  assert.equal(roundup("CISA Adds One Known Exploited Vulnerability to Catalog", ["CVE-2026-1111"]), true);
+  assert.equal(roundup("CISA Adds Three Known Exploited Vulnerabilities to Catalog"), true);
+});
+
+test("a news story about a KEV addition with one subject CVE is not a roundup", () => {
+  const t = "U.S. CISA adds Acronis Backup flaw to its Known Exploited Vulnerabilities catalog";
+  assert.equal(roundup(t, ["CVE-2026-1111"]), false);
+});
+
+test("counted and dated Patch Tuesday headlines and other roundups are roundups (D-14, D-25)", () => {
+  assert.equal(roundup("Microsoft December 2026 Patch Tuesday fixes 57 flaws"), true);
+  assert.equal(roundup("Microsoft Patches 57 Vulnerabilities, 2 Zero-Days"), true);
+  assert.equal(roundup("Adobe December 2026 security updates"), true);
+  assert.equal(roundup("In Other News: Gizmo hack, Widget arrest"), true);
+});
+
+test("a single-flaw story that only names Patch Tuesday is not a roundup (D-25)", () => {
+  assert.equal(roundup("Microsoft fixes exploited CLFS zero-day on Patch Tuesday", ["CVE-2026-1111"]), false);
+  assert.equal(roundup("Hackers exploit Windows flaw patched on Patch Tuesday", ["CVE-2026-1111"]), false);
+});
+
+test("two single-flaw Patch Tuesday stories sharing one subject CVE match with kind cve (D-25)", () => {
+  const a = { title: "Microsoft fixes exploited CLFS zero-day on Patch Tuesday", source: "A", at: "2026-12-10T08:00:00Z", cves: ["CVE-2026-1111"] };
+  const b = { title: "Hackers exploit Windows flaw patched on Patch Tuesday", source: "B", at: "2026-12-10T10:00:00Z", cves: ["CVE-2026-1111"] };
+  assert.equal(pair(a, b)?.kind, "cve");
+});
+
+test("a 100,000-character hostile title returns from stripTitleDecor and is capped in titleTokens", () => {
+  for (const hostile of ["[".repeat(100_000), " ".repeat(100_000), "a ".repeat(50_000), `[${"x".repeat(100_000)}`, " - ".repeat(33_000)]) {
+    assert.equal(typeof stripTitleDecor(hostile), "string");
+    assert.ok(titleTokens(hostile).length <= MAX_TOKENS_PER_TITLE);
+    assert.equal(typeof roundup(hostile), "boolean");
+  }
+  const many = Array.from({ length: 5_000 }, (_, i) => `word${"abcdefghij"[i % 10]}${i}x`).join(" ");
+  assert.ok(titleTokens(many).length <= MAX_TOKENS_PER_TITLE);
+});
+
+const LISTS = { STOPWORDS, GENERIC_TOKENS, BROAD_VENDORS, CURATED_PRODUCTS };
+
+test("every list entry is lowercase and a fold fixed point", () => {
+  for (const [name, list] of Object.entries(LISTS)) {
+    for (const e of list) {
+      assert.equal(e, e.toLowerCase(), `${name}: ${e} is lowercase`);
+      assert.match(e, /^[\p{L}\p{N}]+$/u, `${name}: ${e} has no punctuation`);
+      assert.equal(fold(fold(e)), fold(e), `${name}: ${e} fold fixed point`);
+    }
+  }
+});
+
+test("no folded token sits in two lists", () => {
+  const seen = new Map<string, string>();
+  for (const [name, list] of Object.entries(LISTS)) {
+    for (const e of list) {
+      const f = fold(e);
+      const other = seen.get(f);
+      assert.ok(other === undefined || other === name, `${f} is in ${other} and ${name}`);
+      seen.set(f, name);
+    }
+  }
+});
+
+test("no roundup pattern carries the g or y flag", () => {
+  for (const p of ROUNDUP_TITLE_PATTERNS) assert.doesNotMatch(p.flags, /[gy]/, String(p));
+});
+
+test("every roundup pattern matches a title it targets after normalization", () => {
+  const targets = [
+    "CISA Adds One Known Exploited Vulnerability to Catalog",
+    "Microsoft Patches 57 Vulnerabilities",
+    "Microsoft December 2026 Patch Tuesday",
+    "Patch Tuesday for December 2026 arrives",
+    "In Other News: a thing",
+    "Week in Review: a thing",
+    "Weekly Recap: a thing",
+    "Security Round-up",
+    "ISC Stormcast For Monday",
+    "9th November - Threat Intelligence Report",
+    "Security Update Review",
+    "Cyber Brief 2026",
+    "Daily Newsletter",
+    "Daily Digest",
+    "The Podcast",
+  ];
+  ROUNDUP_TITLE_PATTERNS.forEach((p, i) => assert.equal(p.test(normalizeTitleForDedupe(targets[i])), true, `${i}: ${targets[i]}`));
+  assert.equal(targets.length, ROUNDUP_TITLE_PATTERNS.length);
 });
