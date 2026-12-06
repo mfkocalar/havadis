@@ -25,11 +25,12 @@ export const MAX_NAMED_CVES = 3;
 
 /**
  * Shared content tokens a title-only match needs, together with one distinctive
- * token (D-11). Started at 2; the user's plan 25-01 rule change request lowers
- * it to 1 so a single shared rare-name word may merge within the window (D-26).
- * LOW confidence until the golden set passes.
+ * token (D-11). Stays at the strict start value 2 (D-05). The plan 25-01 rare-name
+ * rule change (MIN_SHARED_TOKENS 1) was tried in plan 25-02: it rescued none of
+ * the 7 rows because matching is anchor-only (D-02), and the user reverted it on
+ * 2026-12-06 (D-26). LOW confidence until the golden set passes.
  */
-export const MIN_SHARED_TOKENS = 1;
+export const MIN_SHARED_TOKENS = 2;
 
 /** Token-set Jaccard a title-only match must reach. LOW confidence until the golden set passes. */
 export const JACCARD_MIN = 0.3;
