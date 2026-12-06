@@ -67,4 +67,34 @@ export const ACCEPTED_MISSES: readonly AcceptedMiss[] = [
     url: "https://securityaffairs.com/204630/hacking/zimbra-flaws-let-attackers-hijack-mailboxes-and-bypass-password-resets.html",
     reason: "measured Jaccard 0.25 below the strict start value (D-05)",
   },
+  {
+    case: "real-2026-11-09",
+    url: "https://thehackernews.com/2026/11/us-agencies-warn-refrigeration.html",
+    reason: "D-26: accepted by the user on 2026-12-06; window against Unit 42 and jaccard<0.30 against Help Net Security, Jaccard 0.09",
+  },
+  {
+    case: "real-2026-11-09",
+    url: "https://www.helpnetsecurity.com/2026/11/09/copeland-xweb-refrigeration-controllers-spam-botnet/",
+    reason: "D-26: accepted by the user on 2026-12-06; window against Unit 42 and jaccard<0.30 against The Hacker News, Jaccard 0.08",
+  },
+  {
+    case: "real-2026-12-05",
+    url: "https://www.helpnetsecurity.com/2026/12/04/microsoft-entra-id-device-code-phishing/",
+    reason: "D-26: accepted by the user on 2026-12-06; jaccard<0.30, Jaccard 0.27",
+  },
+  {
+    case: "real-2026-12-05",
+    url: "https://www.securityweek.com/uk-advances-targeted-ransomware-payment-ban/",
+    reason: "D-26: accepted by the user on 2026-12-06; shared<2 against The Hacker News and jaccard<0.30 against Industrial Cyber, Jaccard 0.14 and 0.18",
+  },
+  {
+    case: "real-2026-12-05",
+    url: "https://industrialcyber.co/ransomware/uk-plans-ransomware-payment-ban-across-public-sector-critical-infrastructure-mandatory-incident-reporting/",
+    reason: "D-26: accepted by the user on 2026-12-06; jaccard<0.30, Jaccard 0.15 and 0.18",
+  },
+  {
+    case: "real-2026-12-05",
+    url: "https://www.helpnetsecurity.com/2026/12/04/google-chrome-ca-trust-changes/",
+    reason: "D-26: accepted by the user on 2026-12-06; shared<2 (only chrome, no distinctive token), Jaccard 0.07",
+  },
 ];
