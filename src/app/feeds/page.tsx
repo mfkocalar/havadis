@@ -26,8 +26,8 @@ const FIELDS: [string, string][] = [
   ["source_type", "news, research, vendor, cert, government or advisory."],
 ];
 
-// Placeholder until deploy day: replace NOTICE_DATE with the deploy date (YYYY-MM-DD) before merge (D-19).
-const NOTICE_DATE = "<YYYY-MM-DD>";
+// Deploy date of the guid switch (D-19); permanent per D-20.
+const NOTICE_DATE = "2026-12-06";
 const NOTICE =
   "feed item ids changed. Each item's guid is now a short story id (isPermaLink=\"false\") instead of the article URL, so one story keeps one identity when several outlets report it. This one-time switch re-posts every item already in your reader once, including Slack RSS app subscriptions. Afterwards an individual item can re-post once more in two cases: when the story's earliest copy leaves the lookback window, or when a copy with an earlier publication time joins the story later and becomes its earliest copy.";
 
