@@ -176,3 +176,16 @@ test("the cluster card shows Also reported by with names in order and the indepe
     assert.ok(!chunkText(chunk).includes("1 independent publisher"), "a card reads '1 independent publisher'");
   }
 });
+
+test("the +1 button is collapsed and the fourth outlet is server-rendered inside the hidden region it controls", (t) => {
+  if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
+  const lead = articleChunks(mainHtml(html)).find((c) => c.includes(`>${FIXTURE_CLUSTER_TITLES[2]}<`));
+  assert.ok(lead, "cluster lead is not rendered");
+  const region = lead.match(/<span\b(?=[^>]*\sid="([^"]+)")(?=[^>]*\shidden)[^>]*>([\s\S]*?)<\/span><\/span> <button\b([^>]*)>([\s\S]*?)<\/button>/);
+  assert.ok(region, "no hidden region followed by the +N button");
+  const [, id, regionHtml, buttonAttrs, buttonHtml] = region;
+  assert.ok(chunkText(regionHtml!).includes("Fixture Wire"), "Fixture Wire is not inside the hidden region");
+  assert.ok(buttonAttrs!.includes('aria-expanded="false"'), "the button is not collapsed");
+  assert.ok(buttonAttrs!.includes(`aria-controls="${id}"`), "the button does not control the region");
+  assert.ok(chunkText(buttonHtml!).includes("+1"), "the button does not read +1");
+});

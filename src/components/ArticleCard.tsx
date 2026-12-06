@@ -1,4 +1,5 @@
 import clsx from "clsx";
+import { AlsoReportedMore } from "@/components/AlsoReportedMore";
 import { ArticleActions } from "@/components/ArticleActions";
 import { ArticleTime } from "@/components/ArticleTime";
 import { CardShell } from "@/components/CardShell";
@@ -7,7 +8,7 @@ import { SourceTypeLabel } from "@/components/SourceTypeLabel";
 import { CveChips } from "@/components/CveChips";
 import { planAlsoReported } from "@/lib/alsoReported";
 import { planMentionedCves } from "@/lib/cveChips";
-import type { CveEnrichment, Importance, Story } from "@/lib/types";
+import type { CveEnrichment, Importance, Story, StoryMember } from "@/lib/types";
 
 /**
  * The complete UI-02 article, laid out as one row of the hazard manifest:
@@ -78,6 +79,14 @@ const ROW_GRID =
 /** A member outlet's name as a link to that outlet's own article (D-15, 22-UI-SPEC links). */
 const OUTLET_LINK =
   "inline-flex min-h-6 items-center text-ink-muted underline decoration-edge underline-offset-4 transition-colors duration-150 hover:decoration-ink motion-reduce:transition-none rounded-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink";
+
+function OutletLink({ member }: { member: StoryMember }) {
+  return (
+    <a href={member.url} target="_blank" rel="noopener noreferrer" className={OUTLET_LINK}>
+      {member.source}
+    </a>
+  );
+}
 
 export function ArticleCard({
   article,
@@ -170,11 +179,19 @@ export function ArticleCard({
               {alsoReported.shown.map((m, i) => (
                 <span key={m.url}>
                   {i > 0 ? ", " : null}
-                  <a href={m.url} target="_blank" rel="noopener noreferrer" className={OUTLET_LINK}>
-                    {m.source}
-                  </a>
+                  <OutletLink member={m} />
                 </span>
               ))}
+              {alsoReported.more.length > 0 ? (
+                <AlsoReportedMore count={alsoReported.more.length}>
+                  {alsoReported.more.map((m) => (
+                    <span key={m.url}>
+                      {", "}
+                      <OutletLink member={m} />
+                    </span>
+                  ))}
+                </AlsoReportedMore>
+              ) : null}
               {alsoReported.count !== null ? (
                 <>
                   {" · "}

@@ -101,7 +101,9 @@ export default async function Home() {
           pills={pills}
           generatedAt={result.generatedAt}
           storyCount={triageArticles.length}
-          sourceCount={new Set(result.sections.flatMap((group) => group.articles.map((a) => a.source))).size}
+          sourceCount={
+            new Set(result.sections.flatMap((group) => group.articles.flatMap((a) => [a.source, ...a.members.map((m) => m.source)]))).size
+          }
           enrichmentNotice={enrichmentNotice(enrichment.health)}
         />
         <main className="flex min-w-0 flex-col gap-6 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
@@ -151,14 +153,14 @@ export default async function Home() {
                     <div className="flex flex-col gap-4">
                       <div className={ROW_LIST_CLASSES}>
                         {group.articles.slice(0, visibleCount).map((article) => (
-                          <ArticleCard key={article.url} article={article} byCve={enrichment.byCve} />
+                          <ArticleCard key={article.id} article={article} byCve={enrichment.byCve} />
                         ))}
                       </div>
                       {hiddenCount > 0 && (
                         <SectionExpander section={group.section} total={total}>
                           <div className={ROW_LIST_CLASSES}>
                             {group.articles.slice(visibleCount).map((article) => (
-                              <ArticleCard key={article.url} article={article} byCve={enrichment.byCve} />
+                              <ArticleCard key={article.id} article={article} byCve={enrichment.byCve} />
                             ))}
                           </div>
                         </SectionExpander>
