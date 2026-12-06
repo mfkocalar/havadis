@@ -7,8 +7,8 @@ import type { Importance, Section } from "./types.ts";
  * localStorage; everything here is storage-free so `node --test` can load it.
  *
  * Like `sectionFilter.ts`, this module has type-only imports, so it adds only
- * these functions to the client bundle. Article identity is the opaque `id`
- * hash from `composeFrontPage`, never a feed URL or title (T-01-07).
+ * these functions to the client bundle. Story identity is the opaque story id
+ * and member ids (`memberIds`) from the edition, never a feed URL or title (T-01-07).
  */
 
 export type ImportanceFilter = "all" | "high" | "critical";
@@ -94,6 +94,15 @@ export function parseMarks(raw: string | null, now: number): Marks {
     }
   }
   return marks;
+}
+
+/**
+ * True when any of a story's ids is marked: its story id or any member's
+ * canonical or legacy id, so marks saved before Phase 25 keep working without
+ * a migration (D-21).
+ */
+export function isMarked(marks: Marks, ids: readonly string[]): boolean {
+  return ids.some((id) => id in marks);
 }
 
 /** Returns NEW marks with `id` removed when present, added at `now` when absent. */

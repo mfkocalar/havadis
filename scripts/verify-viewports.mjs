@@ -14,7 +14,8 @@
  * four nav links /feed.xml, /feed.json, /feeds, /sources) and header-rows (at most
  * two rows tall, the Phase 22 360 px backstop, D-03). /sources adds sources-row-layout
  * (five grid columns from 1024 px, stacked below) and sources-details-open-overflow
- * (both details open, no sideways scroll).
+ * (both details open, no sideways scroll). reader-legacy-mark seeds localStorage with
+ * only a cluster member's pre-Phase-25 article id and expects its story shown as read (D-21).
  *
  * Playwright 1.65.0 is an exact-pinned devDependency (D-05). Install the
  * browser once with:
@@ -55,6 +56,8 @@ import { spawn } from "node:child_process";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { FIXTURE_CLUSTER_TITLES, FIXTURE_CLUSTER_URLS } from "../src/lib/fixture/edition.ts";
+import { articleId } from "../src/lib/pipeline/storyId.ts";
 
 const PORT = Number(process.env.VIEWPORT_PORT ?? 3200);
 const BASE_URL = `http://127.0.0.1:${PORT}/`;
@@ -621,6 +624,31 @@ async function screenshots(browser, dir) {
   }
 }
 
+/** D-21: a read mark saved under a member's legacy article id marks its whole story read. */
+async function runLegacyMarkCheck(browser) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await context.route("**/_vercel/insights/**", (route) =>
+    route.fulfill({ status: 200, contentType: "application/javascript", body: "" }),
+  );
+  const marks = { [articleId(FIXTURE_CLUSTER_URLS[0])]: Date.now() };
+  await context.addInitScript((m) => localStorage.setItem("havadis:read:v1", JSON.stringify(m)), marks);
+  const page = await context.newPage();
+  await page.goto(BASE_URL, { waitUntil: "networkidle" });
+  await check("desktop-1280", "reader-legacy-mark", () =>
+    page.evaluate((title) => {
+      const card = [...document.querySelectorAll("article")].find((a) =>
+        a.querySelector("h3")?.textContent?.includes(title),
+      );
+      if (!card) return "fixture cluster card not found: run npm run build:fixture first";
+      if (!card.parentElement?.hasAttribute("data-read"))
+        return "a legacy member mark did not mark its story read (D-21)";
+      const n = document.querySelectorAll("[data-read]").length;
+      return n === 1 ? null : `${n} elements carry data-read, expected exactly 1`;
+    }, FIXTURE_CLUSTER_TITLES[2]),
+  );
+  await context.close();
+}
+
 let exitCode = 0;
 try {
   await startServer();
@@ -630,6 +658,7 @@ try {
       console.log(`--- ${cfg.name} (${cfg.width}x${cfg.height}) ---`);
       await runConfig(browser, cfg);
     }
+    await runLegacyMarkCheck(browser);
     for (const cfg of CONFIGS) {
       for (const shell of SHELL_PAGES) await runShellPage(browser, cfg, shell);
     }

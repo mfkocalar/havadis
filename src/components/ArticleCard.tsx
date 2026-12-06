@@ -102,7 +102,7 @@ export function ArticleCard({
   const alsoReported = planAlsoReported(article.members, article.independentPublishers);
 
   return (
-    <CardShell id={article.id} importance={article.importance}>
+    <CardShell ids={article.memberIds} importance={article.importance}>
       <article
         data-importance={article.importance}
         className={clsx(

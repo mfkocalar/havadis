@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import clsx from "clsx";
 import { useReaderState } from "@/components/useReaderState";
 import { READ_ROW_CLASSES } from "@/lib/filterControlStyles";
-import { isArticleVisible } from "@/lib/readerState";
+import { isArticleVisible, isMarked } from "@/lib/readerState";
 import type { Importance } from "@/lib/types";
 
 /**
@@ -13,25 +13,25 @@ import type { Importance } from "@/lib/types";
  * flagged (the flag button itself also fills, so colour is never the only cue).
  *
  * Like `SectionVisibility`, it only toggles the `hidden` attribute, so every
- * card stays in the prerendered HTML. Props are the opaque id and a closed
+ * card stays in the prerendered HTML. Props are the opaque ids and a closed
  * enum; the card itself arrives as server-rendered children (T-01-07).
  */
 export function CardShell({
-  id,
+  ids,
   importance,
   children,
 }: {
-  id: string;
+  ids: readonly string[];
   importance: Importance;
   children: ReactNode;
 }) {
   const { prefs, read, flags } = useReaderState();
-  const isRead = id in read;
-  const isFlagged = id in flags;
+  const isRead = isMarked(read, ids);
+  const isFlagged = isMarked(flags, ids);
 
   return (
     <div
-      hidden={!isArticleVisible({ id, importance }, prefs, read, flags)}
+      hidden={!isArticleVisible({ id: ids[0], importance }, prefs, read, flags)}
       data-read={isRead ? "" : undefined}
       data-flagged={isFlagged ? "" : undefined}
       className={clsx(

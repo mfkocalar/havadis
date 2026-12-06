@@ -6,6 +6,7 @@ import {
   DEFAULT_PREFS,
   hasArticleFilters,
   isArticleVisible,
+  isMarked,
   MARK_RETENTION_MS,
   meetsImportance,
   parseMarks,
@@ -61,6 +62,13 @@ test("toggleMark adds then removes without mutating its input", () => {
   assert.deepEqual(on, { x: NOW });
   assert.deepEqual(empty, {});
   assert.deepEqual(toggleMark(on, "x", NOW), {});
+});
+
+test("isMarked matches the story id or any member id (D-21)", () => {
+  assert.equal(isMarked({}, ["s", "a"]), false);
+  assert.equal(isMarked({ a: NOW }, ["s", "a"]), true, "a legacy member mark");
+  assert.equal(isMarked({ s: NOW }, ["s", "a"]), true);
+  assert.equal(isMarked({ x: NOW }, []), false);
 });
 
 test("addMarks keeps existing timestamps", () => {
