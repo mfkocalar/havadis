@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SECTION_DISPLAY_ORDER } from "../config/sections.ts";
-import { normalizeTitleForDedupe } from "../pipeline/normalizeTitleForDedupe.ts";
 import { composeFrontPage } from "../pipeline/getFrontPage.ts";
 import { planCveChips } from "../cveChips.ts";
 import { SOURCES } from "../config/sources.ts";
@@ -91,16 +90,19 @@ test("one story has an empty summary", () => {
   assert.equal(row.summary, "");
 });
 
-test("the 3-story cluster stays 3 separate rows after dedupe", () => {
-  assert.equal(FIXTURE_CLUSTER_TITLES.length, 3);
-  assert.equal(new Set(FIXTURE_CLUSTER_TITLES.map(normalizeTitleForDedupe)).size, 3);
-  assert.equal(new Set(FIXTURE_CLUSTER_URLS).size, 3);
-  for (let i = 0; i < 3; i++) {
-    const row = rows.find((a) => a.url === FIXTURE_CLUSTER_URLS[i]);
-    assert.ok(row, `cluster url ${i} missing`);
-    assert.equal(row.title, FIXTURE_CLUSTER_TITLES[i]);
-  }
-  assert.equal(new Set(rows.filter((a) => FIXTURE_CLUSTER_URLS.includes(a.url)).map((a) => a.source)).size, 3);
+test("the 5-copy cluster is one row led by Fixture Labs, with four members in trust-then-time order", () => {
+  assert.equal(FIXTURE_CLUSTER_TITLES.length, 5);
+  assert.equal(new Set(FIXTURE_CLUSTER_URLS).size, 5);
+  const row = rows.find((a) => a.url === FIXTURE_CLUSTER_URLS[2]);
+  assert.ok(row, "the Fixture Labs copy leads");
+  assert.equal(row.title, FIXTURE_CLUSTER_TITLES[2]);
+  assert.equal(row.source, "Fixture Labs");
+  assert.equal(rows.filter((a) => FIXTURE_CLUSTER_URLS.includes(a.url)).length, 1);
+  assert.deepEqual(
+    row.members.map((m) => m.source),
+    ["Fixture Intel Brief", "Fixture Vendor Blog", "Fixture Executive Digest", "Fixture Wire"],
+  );
+  assert.equal(row.independentPublishers, 5);
 });
 
 test("every fixture title and summary is ASCII-only", () => {
