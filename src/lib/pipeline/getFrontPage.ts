@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { fixtureEditionEnabled } from "../config/fixtureMode.ts";
 import { SOURCES } from "../config/sources.ts";
 import { fixtureArticles } from "../fixture/edition.ts";
@@ -11,16 +10,7 @@ import { dedupe } from "./dedupe.ts";
 import { extractCves } from "./extractCves.ts";
 import { groupBySection } from "./groupBySection.ts";
 import { scoreImportance } from "./importance.ts";
-
-/**
- * A short, stable key for a story's client-side read/flag state. Hashing keeps
- * the feed-supplied URL itself out of client component props (T-01-07) and
- * out of the reader's localStorage. Dedupe already guarantees one card per
- * URL, so the key is unique on the page.
- */
-function articleId(url: string): string {
-  return createHash("sha256").update(url).digest("base64url").slice(0, 12);
-}
+import { articleId } from "./storyId.ts";
 
 /**
  * Pure, synchronous seam composing the post-fetch pipeline stages:
