@@ -66,7 +66,11 @@ export const STOPWORDS: readonly string[] = (
    very also still use used using get gets got`
 ).split(/\s+/);
 
-/** Words that name a genre of story, not an event. Never content tokens. LOW confidence until the golden set passes. */
+/**
+ * Words that name a genre of story, not an event. Never content tokens. LOW confidence until the golden set passes.
+ * Plan 25-03 (D-05, tighten only) added `post quantum cryptography cryptographic pqc`: the post-quantum posts of
+ * real-2026-12-05 are separate stories that shared them (CrowdStrike + Zscaler J 0.44, NCSC-UK + Dark Reading J 0.30).
+ */
 export const GENERIC_TOKENS: readonly string[] = (
   `security critical vulnerability vulnerabilities flaw flaws bug bugs attack attacks attacker attackers hackers hacker
    hack hacked hacking data breach breaches cyber cyberattack cyberattacks patch patches patched update updates exploit
@@ -76,6 +80,7 @@ export const GENERIC_TOKENS: readonly string[] = (
    execution zero day days weekly recap week company companies researchers research ransomware gang group claims claim
    claimed confirms confirmed alleged advisory advisories bulletin release
    cisa adds known catalog multiple product products affecting
+   post quantum cryptography cryptographic pqc
    january february march june july august september october november december`
 ).split(/\s+/);
 
