@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
-import type { SourceTier, SourceType } from "../../../src/lib/types.ts";
+import type { ClassifiedArticle, SourceTier, SourceType } from "../../../src/lib/types.ts";
+import { storyId } from "../../../src/lib/pipeline/storyId.ts";
 import { SYNTHETIC_CASES } from "./synthetic.ts";
 
 /**
@@ -60,3 +61,15 @@ export const GOLDEN_CASES: readonly GoldenCase[] = [
   loadGoldenJson("./real-2026-12-05.json"),
   ...SYNTHETIC_CASES,
 ];
+
+/** The rows of a case as classified articles; membership never reads section or importance. */
+export function goldenArticles(c: GoldenCase): ClassifiedArticle[] {
+  return c.rows.map((row) => ({
+    ...row,
+    summary: "",
+    section: "Industry/Policy",
+    importance: "normal",
+    importanceReason: null,
+    id: storyId(row.url),
+  }));
+}
