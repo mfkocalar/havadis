@@ -69,28 +69,32 @@ export const EPSS_EMPHASIS_THRESHOLD = 0.1;
 /** CVE Program API base for one CVE record; Phase 10 CVE-03 builds the same URL (ENR-06). */
 export const SSVC_RECORD_URL_BASE = "https://cveawg.mitre.org/api/cve";
 
-/** Per-edition ceiling on SSVC lookups, counted whether the answer is cached or fetched (D-06, D-08); confirmed by the 07.2-01 spike. */
+/** Per-edition ceiling on CVE record lookups, counted whether the answer is stored or fetched (D-06, D-08); confirmed by the 07.2-01 spike. */
 export const SSVC_MAX_LOOKUPS = 100;
 
-/** Parallel SSVC lookups in flight at once (RESEARCH A7). */
+/** Parallel CVE record lookups in flight at once (RESEARCH A7). */
 export const SSVC_CONCURRENCY = 12;
 
-/** Per-lookup SSVC budget in milliseconds, spanning connect, redirects and the body read; applied inside the producer. */
+/** Per-lookup CVE record budget in milliseconds, spanning connect, redirects and the body read. */
 export const SSVC_TIMEOUT_MS = 5_000;
 
-/** Whole-SSVC-phase budget in milliseconds per regeneration, enforced by `fetchSsvc` (D-13, T-07.2-16). */
+/** Whole CVE record phase budget in milliseconds per regeneration, enforced by `loadCveRecords` (D-13, T-07.2-16). */
 export const SSVC_TOTAL_BUDGET_MS = 6_000;
 
-/** Per-record SSVC body cap: 512 KiB (observed p95 12 KB, max 44 KB). */
+/** Per-record CVE body cap: 512 KiB (observed p95 12 KB, max 44 KB). */
 export const SSVC_MAX_BYTES = 512 * 1024;
 
-/**
- * Window of one cached SSVC result, in seconds: 6 hours (D-13). Must stay at or
- * above 900: `unstable_cache` lowers the route's ISR window to its smallest
- * entry window. Sized against the Runtime Cache write budget on Vercel Hobby
- * (D-14), confirmed by the 07.2-01 spike.
- */
+/** Window of one cached SSVC result, in seconds; deleted with the last SSVC Runtime Cache user in plan 26-10 Task 3. */
 export const SSVC_REVALIDATE_SECONDS = 21_600;
+
+/** A stored CVE record younger than this is used without a request (A3): 6 hours. */
+export const CVE_RECORD_TTL_MS = 6 * 3600 * 1000;
+
+/** A stored CVE record is still used after a failed refresh until it is this old (A3): 72 hours. */
+export const CVE_RECORD_MAX_AGE_MS = 72 * 3600 * 1000;
+
+/** A 429 or 5xx from the CVE Program API pauses new record lookups for this long (A11): 1 hour. */
+export const CVE_BREAKER_PAUSE_MS = 3600 * 1000;
 
 /** The CVE Program organisation id of the CISA-ADP container; the id is compared, never the display name. */
 export const CISA_ADP_ORG_ID = "134c704f-9b21-4f2e-91b3-4a467353bcc0";

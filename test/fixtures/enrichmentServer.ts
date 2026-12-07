@@ -156,7 +156,11 @@ function ssvcOptions(exploitation: string): SsvcOptions {
 }
 
 /** The CISA-ADP container with one ssvc metric, using the real field names. */
-function cisaContainer(id: string, options: SsvcOptions, over: { version?: unknown; contentId?: unknown } = {}) {
+function cisaContainer(
+  id: string,
+  options: SsvcOptions,
+  over: { version?: unknown; contentId?: unknown; extraMetrics?: unknown[] } = {}
+) {
   return {
     providerMetadata: { orgId: CISA_ADP_ORG_ID, shortName: "CISA-ADP" },
     metrics: [
@@ -172,18 +176,31 @@ function cisaContainer(id: string, options: SsvcOptions, over: { version?: unkno
           },
         },
       },
+      ...(over.extraMetrics ?? []),
     ],
   };
 }
 
-function recordOf(cveId: string, adp: unknown[] | undefined) {
+function recordOf(cveId: string, adp: unknown[] | undefined, cnaMetrics?: unknown[]) {
   return {
     dataType: "CVE_RECORD",
     dataVersion: "5.1",
     cveMetadata: { cveId, state: "PUBLISHED" },
-    containers: { cna: {}, ...(adp === undefined ? {} : { adp }) },
+    containers: {
+      cna: cnaMetrics === undefined ? {} : { metrics: cnaMetrics },
+      ...(adp === undefined ? {} : { adp }),
+    },
   };
 }
+
+/** A CVSS metric entry in the CVE JSON 5.1 shape, e.g. `cvssMetric("cvssV3_1", "3.1", 9.8)`. */
+export const cvssMetric = (key: string, version: string, baseScore: unknown): unknown => ({
+  format: "CVSS",
+  [key]: { version, baseScore, vectorString: "x", baseSeverity: "X" },
+});
+
+/** Where a record carries CVSS metrics: the CNA container, the CISA-ADP container, another ADP container. */
+export type CvssPlacement = { cna?: unknown[]; cisa?: unknown[]; otherAdp?: unknown[] };
 
 /**
  * A CVE JSON 5.1 record with the real field names: `containers.cna`, and, when
@@ -191,9 +208,18 @@ function recordOf(cveId: string, adp: unknown[] | undefined) {
  * one ssvc metric (version 2.0.3, the three options) plus the CVE Program's own
  * ADP container. With `null` the record is a published CVE CISA has not assessed.
  */
-export function ssvcRecord(id: string, exploitation: "none" | "poc" | "active" | null): unknown {
-  if (exploitation === null) return recordOf(id, undefined);
-  return recordOf(id, [cisaContainer(id, ssvcOptions(exploitation)), CVE_PROGRAM_ADP]);
+export function ssvcRecord(
+  id: string,
+  exploitation: "none" | "poc" | "active" | null,
+  cvss: CvssPlacement = {}
+): unknown {
+  const other = cvss.otherAdp === undefined ? [] : [{ providerMetadata: { orgId: "other-org" }, metrics: cvss.otherAdp }];
+  if (exploitation === null) return recordOf(id, other.length === 0 ? undefined : other, cvss.cna);
+  return recordOf(
+    id,
+    [cisaContainer(id, ssvcOptions(exploitation), { extraMetrics: cvss.cisa }), CVE_PROGRAM_ADP, ...other],
+    cvss.cna
+  );
 }
 
 /** The ten hostile variants of `/ssvc-hostile`, picked by the ID's last digit. Each must be read as unavailable. */

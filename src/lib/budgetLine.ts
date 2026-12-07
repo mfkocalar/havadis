@@ -39,7 +39,7 @@
 export const BUDGET_PREFIX = "budget ";
 
 /** The producers that emit a line. `render` is one line per `/` render, not a producer. */
-export type BudgetProducer = "edition" | "kev" | "ssvc" | "epss" | "render";
+export type BudgetProducer = "edition" | "kev" | "ssvc" | "epss" | "cve" | "render";
 
 export type SsvcBudgetState = "assessed" | "not-assessed" | "failed";
 
@@ -80,7 +80,7 @@ export type BudgetCounts = {
   st?: SsvcBudgetState;
 };
 
-const PRODUCERS: readonly BudgetProducer[] = ["edition", "kev", "ssvc", "epss", "render"];
+const PRODUCERS: readonly BudgetProducer[] = ["edition", "kev", "ssvc", "epss", "cve", "render"];
 const SSVC_STATES: readonly SsvcBudgetState[] = ["assessed", "not-assessed", "failed"];
 
 /** Whole non-negative integer, or 0 for anything else (NaN, Infinity, negative). */

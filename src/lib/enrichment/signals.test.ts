@@ -1,8 +1,8 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
-import { KV_EPSS_CHECK_KEY, KV_EPSS_KEY, KV_KEV_CHECK_KEY, KV_KEV_KEY, createStore, type KvClient } from "../state/kv.ts";
+import { KV_CVE_CHECK_KEY, KV_EPSS_CHECK_KEY, KV_EPSS_KEY, KV_KEV_CHECK_KEY, KV_KEV_KEY, createStore, kvCveKey, type KvClient } from "../state/kv.ts";
 import { NULL_STORE } from "../state/store.ts";
-import { EPSS_FILE_URL, SIGNAL_RETRY_MS } from "./config.ts";
+import { EPSS_FILE_URL, SIGNAL_RETRY_MS, SSVC_RECORD_URL_BASE } from "./config.ts";
 import type { CheckRecord } from "../state/store.ts";
 import { serializeCheckRecord } from "../state/store.ts";
 import type { KevMap } from "../types.ts";
@@ -58,11 +58,16 @@ const chk = (over: Partial<CheckRecord> = {}): string =>
 const epssDown = () => new Response(null, { status: 503 });
 /** An EPSS check record that is not due, so a test that does not look at EPSS makes no EPSS request. */
 const epssQuiet = (): Record<string, string> => ({ [KV_EPSS_CHECK_KEY]: chk({ nextAt: NOW + HOUR }) });
+/** A CVE record check record that is paused, so a test that does not look at CVE records makes no record request. */
+const cveQuiet = (): Record<string, string> => ({ [KV_CVE_CHECK_KEY]: chk({ nextAt: NOW + HOUR }) });
+/** In stubs that do not look at CVE records, a record request answers an unusable 404: a failure that writes nothing. */
+const cveMiss = () => new Response("{}", { status: 404 });
 
 test("tracer: a due KEV check answers 304, listed and not-listed read from the stored copy, one MGET and one MSET", async () => {
   const fake = fakeClient({
     [KV_KEV_KEY]: storedKev(kevMap({ "CVE-2026-0001": "2026-12-01" })),
     [KV_KEV_CHECK_KEY]: chk(),
+    ...cveQuiet(),
   });
   const store = createStore(PROD, () => fake.client);
   const seen: { url: string; headers: Record<string, string> }[] = [];
@@ -84,7 +89,15 @@ test("tracer: a due KEV check answers 304, listed and not-listed read from the s
   assert.equal(Object.keys(seen[0].headers).some((h) => h.toLowerCase() === "if-none-match"), false);
 
   assert.equal(fake.count("mget"), 1);
-  assert.deepEqual(fake.calls.find((c) => c.op === "mget")?.arg, [KV_KEV_KEY, KV_KEV_CHECK_KEY, KV_EPSS_KEY, KV_EPSS_CHECK_KEY]);
+  assert.deepEqual(fake.calls.find((c) => c.op === "mget")?.arg, [
+    KV_KEV_KEY,
+    KV_KEV_CHECK_KEY,
+    KV_EPSS_KEY,
+    KV_EPSS_CHECK_KEY,
+    KV_CVE_CHECK_KEY,
+    kvCveKey("CVE-2026-0001"),
+    kvCveKey("CVE-2026-0002"),
+  ]);
   assert.equal(fake.count("mset"), 1);
   const written = fake.calls.find((c) => c.op === "mset")?.arg as Record<string, string>;
   assert.deepEqual(Object.keys(written).sort(), ["prod:v1:epss:chk", "prod:v1:kev:chk"]);
@@ -96,6 +109,7 @@ const stub = (status: number, body: string | null = null) => {
   const calls: Record<string, string>[] = [];
   const fetcher = async (url: string, init: RequestInit = {}) => {
     if (url === EPSS_FILE_URL) return epssDown();
+    if (url.startsWith(SSVC_RECORD_URL_BASE)) return cveMiss();
     calls.push({ ...(init.headers as Record<string, string>) });
     return new Response(body, { status });
   };
@@ -177,6 +191,7 @@ test("a not-due check makes no request and no write", async () => {
     [KV_KEV_KEY]: storedKev(kevMap({ "CVE-2026-0001": "2026-12-01" })),
     [KV_KEV_CHECK_KEY]: chk({ nextAt: NOW + 1 }),
     ...epssQuiet(),
+    ...cveQuiet(),
   });
   const s = stub(500);
   const snap = await loadSignals(["CVE-2026-0001"], createStore(PROD, () => fake.client), NOW, { fetcher: s.fetcher });
@@ -230,6 +245,7 @@ test("duplicate ids collapse to their first occurrence and malformed ids are dro
     [KV_KEV_KEY]: storedKev(kevMap({})),
     [KV_KEV_CHECK_KEY]: chk({ nextAt: NOW + HOUR }),
     ...epssQuiet(),
+    ...cveQuiet(),
   });
   const snap = await loadSignals(["CVE-2026-0002", "CVE-2026-0001", "CVE-2026-0002", "../x"], createStore(PROD, () => fake.client), NOW);
   assert.deepEqual(Object.keys(snap.byCve), ["CVE-2026-0002", "CVE-2026-0001"]);

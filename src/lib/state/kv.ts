@@ -1,5 +1,6 @@
 import { Redis } from "@upstash/redis";
 import { fixtureEditionEnabled } from "../config/fixtureMode.ts";
+import { CVE_ID_SHAPE } from "../cveChips.ts";
 import type { HealthRecord } from "../ingest/health.ts";
 import {
   NULL_STORE,
@@ -55,6 +56,12 @@ export const KV_KEV_KEY = `${KV_NAMESPACE}:kev`;
 export const KV_KEV_CHECK_KEY = `${KV_NAMESPACE}:kev:chk`;
 export const KV_EPSS_KEY = `${KV_NAMESPACE}:epss`;
 export const KV_EPSS_CHECK_KEY = `${KV_NAMESPACE}:epss:chk`;
+export const KV_CVE_CHECK_KEY = `${KV_NAMESPACE}:cve:chk`;
+/** The key of one CVE's stored record; an id that is not a CVE id never becomes part of a key. */
+export function kvCveKey(id: string): string {
+  if (typeof id !== "string" || !CVE_ID_SHAPE.test(id)) throw new Error("kv: invalid CVE id");
+  return `${KV_NAMESPACE}:cve:${id}`;
+}
 export const kvItemsKey = (id: string): string => `${KV_NAMESPACE}:items:${id}`;
 
 type Env = Record<string, string | undefined>;
