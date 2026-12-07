@@ -77,4 +77,10 @@ export const CORPUS: CorpusFile = loadCorpus();
  * needs the user's approval of that exact entry, and is added only by the
  * plan 26-08 approved-miss commit. A label is never edited to fit a rule.
  */
-export const ACCEPTED_MISSES: readonly AcceptedMiss[] = [];
+export const ACCEPTED_MISSES: readonly AcceptedMiss[] = [
+  {
+    id: "plex2shell-qnap",
+    reason:
+      "D-27: accepted by the user on 2026-12-07; the title names the flaw only as 'Plex2Shell', with no flaw word and no attacker subject, so the news-claim rule does not fire",
+  },
+];
