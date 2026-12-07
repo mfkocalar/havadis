@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { gunzipSync } from "node:zlib";
 import { parseBudgetLine } from "../budgetLine.ts";
 import { NULL_STORE } from "../state/store.ts";
-import { KV_EPSS_CHECK_KEY, KV_EPSS_KEY, KV_KEV_CHECK_KEY, KV_KEV_KEY, createStore, type KvClient } from "../state/kv.ts";
+import { KV_CVE_CHECK_KEY, KV_EPSS_CHECK_KEY, KV_EPSS_KEY, KV_KEV_CHECK_KEY, KV_KEV_KEY, createStore, type KvClient } from "../state/kv.ts";
 import { serializeCheckRecord } from "../state/store.ts";
 import { epssBulkFile, startEnrichmentServer, type EnrichmentServer } from "../../../test/fixtures/enrichmentServer.ts";
 import { EPSS_FILE_URL, EPSS_MAX_AGE_MS, EPSS_REFRESH_AGE_MS, SIGNAL_RETRY_MS } from "./config.ts";
@@ -52,7 +52,7 @@ function fakeClient(seed: Record<string, string> = {}) {
   return { client, strings, calls, count: (op: "mget" | "mset") => calls.filter((c) => c.op === op).length };
 }
 
-/** KEV is not due, so only the EPSS request can happen. */
+/** KEV is not due and CVE record lookups are paused, so only the EPSS request can happen. */
 const kevQuiet = (): Record<string, string> => ({
   [KV_KEV_KEY]: JSON.stringify({
     v: 1,
@@ -60,6 +60,7 @@ const kevQuiet = (): Record<string, string> => ({
     map: { version: 1, fetchedAt: new Date(NOW - HOUR).toISOString(), catalogVersion: "2026.12.05", entries: {} },
   }),
   [KV_KEV_CHECK_KEY]: serializeCheckRecord({ v: 1, checkedAt: NOW - HOUR, nextAt: NOW + HOUR }),
+  [KV_CVE_CHECK_KEY]: serializeCheckRecord({ v: 1, checkedAt: NOW - HOUR, nextAt: NOW + HOUR }),
 });
 
 /**
