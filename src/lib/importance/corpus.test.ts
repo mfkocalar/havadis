@@ -19,6 +19,20 @@ const REQUIRED_IDS = [
   "neg-not-exploited",
   "zdi-initiative",
   "zdi-0day",
+  "binance-denial",
+  "openemr-question",
+  "sonicwall-possible",
+  "roundup-weekly-recap",
+  "roundup-in-other-news",
+  "uk-ransom-ban",
+  "artexpot-honeypot",
+  "patch-now",
+  "zero-day-vendor",
+  "zero-day-news",
+  "cisa-emergency-directive",
+  "cve-only",
+  "ransomware-1-publisher",
+  "ransomware-3-publishers",
 ];
 
 test("corpus: rows are well-formed", () => {
@@ -63,6 +77,11 @@ test("corpus: labels are well-formed", () => {
 test("corpus: every required case is present", () => {
   const ids = new Set(CORPUS.rows.map((r) => r.id));
   for (const id of REQUIRED_IDS) assert.ok(ids.has(id), `missing corpus row ${id}`);
+});
+
+test("corpus: 30 to 50 real rows", () => {
+  const real = CORPUS.rows.filter((r) => !r.origin.startsWith("synthetic:")).length;
+  assert.ok(real >= 30 && real <= 50, `real rows: ${real}`);
 });
 
 test("corpus: accepted misses name a corpus row and give a reason", () => {
