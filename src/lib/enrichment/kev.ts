@@ -1,10 +1,8 @@
 import { withBudgetLine } from "../budgetLine.ts";
-import { fixtureEditionEnabled } from "../config/fixtureMode.ts";
 import { CVE_ID_SHAPE } from "../cveChips.ts";
-import { fixtureKevMap } from "../fixture/enrichment.ts";
 import { USER_AGENT } from "../config/crawler.ts";
 import { cleanValidator, parseRetryAfter } from "../ingest/outcome.ts";
-import { boundedFetchJson, readBodyWithCap } from "../pipeline/boundedFetch.ts";
+import { readBodyWithCap } from "../pipeline/boundedFetch.ts";
 import { fetchWithValidatedRedirect } from "../pipeline/fetchWithValidatedRedirect.ts";
 import { KV_KEV_CHECK_KEY, KV_KEV_KEY } from "../state/kv.ts";
 import { nextCheckAt, parseCheckRecord, serializeCheckRecord } from "../state/store.ts";
@@ -19,18 +17,6 @@ import {
   KEV_TIMEOUT_MS,
   KEV_URL,
 } from "./config.ts";
-
-/**
- * Cache key of the shared KEV slim map. The `-v1` suffix is the map's schema
- * version, documented like `EDITION_CACHE_KEY`: a shape change bumps the
- * suffix and adds a pinned shape in `kev.test.ts` (the 06-02 rule), because
- * the key otherwise depends only on the callback's source text and Vercel's
- * Data Cache survives deployments. The map deliberately keeps only `added`,
- * `due` and `ransomware` (about 102 KB); Phase 10 may add vendor, product and
- * name with a key bump (RESEARCH Open Question 5). Lives here, not in
- * `snapshot.ts`, so hermetic tests can import it.
- */
-export const KEV_CACHE_KEY = "havadis-kev-v1";
 
 const CATALOG_VERSION_SHAPE = /^[0-9A-Za-z.-]{1,32}$/;
 const DATE_SHAPE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -137,55 +123,6 @@ export function parseKev(
     return reject(`slim map is ${slimBytes} bytes (cap ${maxSlimBytes})`);
   }
   return map;
-}
-
-/**
- * Fetches and validates the KEV feed for the shared cache (ENR-01). Policy:
- * EVERY rejection throws, so `cachedSnapshot` keeps the previous map (stale
- * beats empty, ENR-03) instead of overwriting it with a returned value. It
- * never puts upstream text in a message (reasons name the failure only) and
- * never reads the wall clock. It logs exactly one budget line per call through
- * `withBudgetLine` (numbers and enums only; a rejected feed logs ok 0 and rcW
- * 0), and elapsed time and CPU are measured only there.
- *
- * It passes no `revalidate`: it runs inside a cached callback, where Next
- * forces every fetch uncached, so the 1.78 MB raw body never reaches the Data
- * Cache (RESEARCH Pitfall 3); only the slim map does.
- *
- * Cut point (Phase 22, D-01): when the caller injected neither `url` nor
- * `fetcher`, the fixture switch returns the committed `fixtureKevMap(now)`
- * with no request and no budget line.
- */
-export async function produceKev(
-  now: number,
-  deps: {
-    url?: string;
-    fetcher?: typeof fetchWithValidatedRedirect;
-    maxRawBytes?: number;
-    timeoutMs?: number;
-    minEntries?: number;
-    maxSlimBytes?: number;
-  } = {}
-): Promise<KevMap> {
-  if (deps.url === undefined && deps.fetcher === undefined && fixtureEditionEnabled()) {
-    return fixtureKevMap(now);
-  }
-  return withBudgetLine("kev", async () => {
-    const result = await boundedFetchJson(
-      deps.url ?? KEV_URL,
-      {
-        maxBytes: deps.maxRawBytes ?? KEV_MAX_RAW_BYTES,
-        timeoutMs: deps.timeoutMs ?? KEV_TIMEOUT_MS,
-      },
-      { fetcher: deps.fetcher }
-    );
-    if (!result.ok) return reject(result.reason);
-    return parseKev(result.json, now, deps);
-  }, (map) => ({
-    n: Object.keys(map.entries).length,
-    bytes: Buffer.byteLength(JSON.stringify(map), "utf-8"),
-    rcW: 1,
-  }));
 }
 
 /** The KEV copy kept in KV: the slim map plus the validator that conditional GETs send back (D-06). */

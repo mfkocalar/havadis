@@ -30,7 +30,7 @@ import { CISA_ADP_ORG_ID } from "../../src/lib/enrichment/config.ts";
  * product, vulnerabilityName, dateAdded, shortDescription, requiredAction,
  * dueDate, knownRansomwareCampaignUse, notes, cwes). They are small on purpose:
  * a test lowers the production floors (`minEntries`, `maxSlimBytes`) through
- * `produceKev` deps, so the same rejection rules run over a tiny feed.
+ * `parseKev` and the loader deps, so the same rejection rules run over a tiny feed.
  *
  * SSVC routes (Phase 7.2) are prefix routes of the shape `/ssvc-MODE/ID`, the
  * ID being the last path segment, as the CVE Program API takes it:
