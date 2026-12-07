@@ -75,7 +75,7 @@ export type EpssFileOptions = {
 };
 
 /** FIRST's bulk file shape: a comment line, `cve,epss,percentile`, then rows; gzipped. */
-export function epssBulkFile(o: EpssFileOptions = {}): Buffer {
+export function epssBulkFile(o: EpssFileOptions = {}): Uint8Array<ArrayBuffer> {
   const date = o.scoreDate ?? "2026-12-06T12:55:00Z";
   const comment = o.comment === undefined ? `#model_version:v2025.03.14,score_date:${date}` : o.comment;
   const lines = o.lines ?? [];
@@ -85,7 +85,7 @@ export function epssBulkFile(o: EpssFileOptions = {}): Buffer {
   out.push(o.header ?? "cve,epss,percentile", ...lines);
   for (let i = 0; i < filler; i++) out.push(`CVE-2000-${1000 + i},0.${String(i % 99_999).padStart(5, "0")},0.1`);
   const gz = gzipSync(Buffer.from(out.join("\n") + "\n"));
-  return o.truncate ? gz.subarray(0, gz.length - 10) : gz;
+  return new Uint8Array(o.truncate ? gz.subarray(0, gz.length - 10) : gz);
 }
 
 /** The five CVE IDs `/kev-ok` lists, all valid, in answer order. */

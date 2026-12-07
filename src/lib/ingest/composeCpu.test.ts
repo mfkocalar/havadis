@@ -1,14 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { epssBulkFile } from "../../../test/fixtures/enrichmentServer.ts";
 import { makeSource } from "../../../test/fixtures/makeArticle.ts";
 import { BROAD_VENDORS, CURATED_PRODUCTS, GENERIC_TOKENS, ROUNDUP_TITLE_PATTERNS, STOPWORDS } from "../config/clusterLexicon.ts";
 import { SOURCES } from "../config/sources.ts";
 import { LOOKBACK_HOURS } from "../config/sourceTypes.ts";
 import { parseBudgetLine, type BudgetLine } from "../budgetLine.ts";
 import { produceEdition } from "../edition.ts";
+import { EPSS_FILE_URL, KEV_URL } from "../enrichment/config.ts";
 import { fold } from "../pipeline/clusterRules.ts";
-import { composeFrontPage } from "../pipeline/getFrontPage.ts";
+import { buildEdition } from "../pipeline/getFrontPage.ts";
 import { NULL_STORE } from "../state/store.ts";
 import type { SourceConfig } from "../types.ts";
 import { runIngest } from "./runIngest.ts";
@@ -16,10 +18,12 @@ import { runIngest } from "./runIngest.ts";
 /**
  * SRC-18 (D-13): compose CPU gate. One full edition regeneration over at
  * least 120 synthetic sources is run through the real pipeline (runIngest, then
- * composeFrontPage, wrapped by produceEdition), and the CPU is read from the
- * `budget` line produceEdition logs: the same number production logs. It
- * covers the whole regeneration (fetch handling, XML parse, compose), so it is
- * an upper bound on compose CPU, and it fails above 1,500 ms.
+ * buildEdition: the signal loaders and composeFrontPage, wrapped by
+ * produceEdition), and the CPU is read from the `budget` line produceEdition
+ * logs: the same number production logs. It covers the whole regeneration
+ * (fetch handling, XML parse, the full-size EPSS scan over a 420,000-row gzip,
+ * a 1,500-entry KEV feed, compose), so it is an upper bound on compose CPU, and
+ * it fails above 1,500 ms (D-10, ENR-11).
  *
  * Hermetic: fetch is stubbed (only fixture.test urls answer), the store is
  * NULL_STORE, and nothing here reads the wall clock or the global random
@@ -65,6 +69,41 @@ const between = (rnd: () => number, lo: number, hi: number): number => lo + Math
 const pick = <T,>(rnd: () => number, xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)] as T;
 const cveId = (rnd: () => number): string => `CVE-2026-${String(between(rnd, 1000, 99999)).padStart(5, "0")}`;
 const esc = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+const KEV_MIN_ENTRIES_FEED = 1500;
+
+const KEV_JSON = JSON.stringify({
+  catalogVersion: "2026.12.01",
+  count: KEV_MIN_ENTRIES_FEED,
+  vulnerabilities: Array.from({ length: KEV_MIN_ENTRIES_FEED }, (_, i) => ({
+    cveID: `CVE-2024-${1000 + i}`,
+    dateAdded: "2024-05-01",
+    dueDate: "2024-05-22",
+    knownRansomwareCampaignUse: "Unknown",
+  })),
+});
+
+let epssGz: Uint8Array<ArrayBuffer> | undefined;
+/**
+ * A full-size EPSS bulk file: 420,000 rows, the 99,000 ids the generator can
+ * draw (CVE-2026-01000 to CVE-2026-99999) among them. Built once, before the
+ * measured window.
+ */
+function epssFile(): Uint8Array<ArrayBuffer> {
+  epssGz ??= epssBulkFile({
+    scoreDate: "2026-12-01T06:00:00Z",
+    rows: 420_000,
+    lines: Array.from({ length: 99_000 }, (_, i) => `CVE-2026-${String(1000 + i).padStart(5, "0")},0.0${String(i).padStart(4, "0")},0.5`),
+  });
+  return epssGz;
+}
+
+/** The signal feeds buildEdition requests; null for any other url. */
+function signalResponse(url: string): Response | null {
+  if (url === KEV_URL) return new Response(KEV_JSON, { status: 200, headers: { "content-type": "application/json" } });
+  if (url === EPSS_FILE_URL) return new Response(epssFile(), { status: 200, headers: { "content-type": "application/gzip" } });
+  return null;
+}
 
 const capOf = (s: SourceConfig): number => s.maxBodyBytes ?? SHARED_CAP;
 
@@ -168,12 +207,15 @@ function checkComposeCpu(line: BudgetLine | null, limit = COMPOSE_CPU_LIMIT_MS):
 test("a regeneration over at least 120 fixture sources stays within 1,500 ms of compose CPU (SRC-18)", async (t) => {
   const sources = buildFixtureSources(SOURCES);
   const bodies = buildFixtureBodies(sources, SEED);
+  epssFile();
   assert.ok(sources.length >= FIXTURE_MIN_SOURCES, `fixture has ${sources.length} sources`);
   const totalBytes = [...bodies.values()].reduce((n, b) => n + Buffer.byteLength(b), 0);
   assert.ok(totalBytes >= 30 * MiB && totalBytes <= 60 * MiB, `fixture bodies total ${totalBytes} bytes`);
 
   t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const signal = signalResponse(url);
+    if (signal !== null) return signal;
     const body = bodies.get(url);
     if (body === undefined) throw new Error(`unexpected fetch ${url}`);
     return new Response(body, { status: 200, headers: { "content-type": "application/rss+xml; charset=utf-8" } });
@@ -189,7 +231,7 @@ test("a regeneration over at least 120 fixture sources stays within 1,500 ms of 
     async (now, store) => {
       const ingest = await runIngest(sources, now, { store });
       counts = ingest.counts;
-      return { ...composeFrontPage(ingest.articles, now), sources: ingest.views };
+      return { ...(await buildEdition(ingest.articles, now, store)), sources: ingest.views };
     },
     NULL_STORE
   );
@@ -199,7 +241,9 @@ test("a regeneration over at least 120 fixture sources stays within 1,500 ms of 
   const line = lines[0] ?? null;
   assert.equal(counts?.ok, sources.length, `every fixture source parses ok: ${JSON.stringify(counts)}`);
   assert.ok(edition.articles.length > 0, "the edition has articles");
-  t.diagnostic(`cpuMs ${line?.cpuMs} ms ${line?.ms} sources ${sources.length} bytes ${totalBytes} articles ${edition.articles.length}`);
+  const epss = logged.map(parseBudgetLine).find((l) => l !== null && l.p === "epss");
+  assert.ok(epss?.ok === 1 && epss.n > 0, `the full-size EPSS scan ran for the edition's CVEs: ${JSON.stringify(epss)}`);
+  t.diagnostic(`cpuMs ${line?.cpuMs} ms ${line?.ms} sources ${sources.length} bytes ${totalBytes} articles ${edition.articles.length} epssCpuMs ${epss.cpuMs} epssIds ${epss.n} epssBytes ${epss.bytes}`);
   assert.equal(checkComposeCpu(line), null);
 });
 
@@ -255,6 +299,7 @@ test("a regeneration over at least 120 fixture sources with clustering-active ti
   for (const w of TITLE_POOL) assert.ok(!listed.has(fold(w)), `pool word ${w} is in a clustering list`);
 
   const sources = buildFixtureSources(SOURCES);
+  epssFile();
   const rnd = mulberry32(TITLE_SEED);
   const products = CURATED_PRODUCTS.slice(0, 8);
   const titleOf = (): string =>
@@ -275,6 +320,8 @@ test("a regeneration over at least 120 fixture sources with clustering-active ti
 
   t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const signal = signalResponse(url);
+    if (signal !== null) return signal;
     const body = bodies.get(url);
     if (body === undefined) throw new Error(`unexpected fetch ${url}`);
     return new Response(body, { status: 200, headers: { "content-type": "application/rss+xml; charset=utf-8" } });
@@ -293,7 +340,7 @@ test("a regeneration over at least 120 fixture sources with clustering-active ti
       const ingest = await runIngest(sources, now, { store });
       counts = ingest.counts;
       input = ingest.articles.length;
-      return { ...composeFrontPage(ingest.articles, now), sources: ingest.views };
+      return { ...(await buildEdition(ingest.articles, now, store)), sources: ingest.views };
     },
     NULL_STORE
   );
