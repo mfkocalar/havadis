@@ -5,6 +5,7 @@ import { unavailableSnapshot, uniqueCves } from "../enrichment/enrich.ts";
 import { fixtureArticles } from "../fixture/edition.ts";
 import { fixtureSourceViews } from "../fixture/health.ts";
 import { assessStory } from "../importance/assess.ts";
+import { type Detected, bestClaim, bestIncident, detectClaim, detectIncident } from "../importance/claims.ts";
 import { whyText } from "../importance/why.ts";
 import { runIngest } from "../ingest/runIngest.ts";
 import { NULL_STORE, type Store } from "../state/store.ts";
@@ -36,7 +37,7 @@ import { storyId } from "./storyId.ts";
  * Stage order: classify + extractCves -> clusterStories -> assessStory per
  * story -> groupBySection (ranking within). `enrichment` is the signal
  * snapshot the bands read; without one every CVE reads unavailable, never
- * known-absent (Pitfall 6). Claims and incidents are not detected yet. Uniqueness of the page key now rests on the
+ * known-absent (Pitfall 6). Claims and incidents are detected per article before clustering (IMP-03). Uniqueness of the page key now rests on the
  * story id (D-07), the hash of the earliest member's canonical URL. Retained
  * members replace the silent drop of the old dedupe stage (DUP-03). Every cap
  * hit logs one closed-value line, story id and integers only (T-25-10).
@@ -59,11 +60,24 @@ export function composeFrontPage(
     };
   });
   const snapshot = enrichment ?? unavailableSnapshot(uniqueCves(classified));
+  // Claims and incidents are read per article before clustering, then carried to the story through memberIds (Pattern 5).
+  const detected = new Map<string, Detected>(
+    classified.map((a) => [
+      a.id,
+      { claim: detectClaim(a), incident: detectIncident(a), publishedAt: a.publishedAt, source: a.source },
+    ])
+  );
   const { stories: clustered, capHits } = clusterStories(classified, now);
   for (const { id, n } of capHits) console.warn(`cluster ${JSON.stringify({ cap: 1, id, n })}`);
   const stories = clustered.map((story) => {
+    const members = story.memberIds.flatMap((id) => detected.get(id) ?? []);
     const { importance, why } = assessStory(
-      { cves: story.cves, independentPublishers: story.independentPublishers, claim: null, incident: null },
+      {
+        cves: story.cves,
+        independentPublishers: story.independentPublishers,
+        claim: bestClaim(members),
+        incident: bestIncident(members),
+      },
       snapshot.byCve,
       now
     );

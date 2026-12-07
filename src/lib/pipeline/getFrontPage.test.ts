@@ -303,3 +303,47 @@ test("buildEdition awaits loadSignals: with KV down and the KEV fetch failing, e
   assert.equal(built.enrichment.byCve[CVE_ID].kev.state, "unavailable");
   assert.equal(built.articles[0].importance, "normal");
 });
+
+/** A news outlet leads and a vendor member of the same cluster says "exploited in attacks" (D-12, D-13). */
+function claimCluster(): Article[] {
+  return [
+    article({
+      title: `Widget gateway flaw ${CVE_ID} hits customers`,
+      url: "https://f.test/claim-news",
+      source: "Bleeping Computer",
+      sourceType: "news",
+      publishedAt: new Date(NOW - HOUR).toISOString(),
+    }),
+    article({
+      title: `Security advisory for ${CVE_ID}: exploited in attacks`,
+      url: "https://f.test/claim-vendor",
+      source: "Microsoft Security Blog",
+      sourceType: "vendor",
+      publishedAt: new Date(NOW - 2 * HOUR).toISOString(),
+    }),
+  ];
+}
+
+test("an authority claim from a vendor member makes its cluster Critical with an attributed sentence (D-12)", () => {
+  const stories = composeFrontPage(claimCluster(), NOW, knownAbsent()).articles;
+  assert.equal(stories.length, 1);
+  assert.equal(stories[0].importance, "critical");
+  assert.ok(stories[0].importanceReason?.includes("Microsoft reports exploitation"), String(stories[0].importanceReason));
+});
+
+test("D-34: the same authority claim with KEV unavailable is High, never Critical", () => {
+  const enrichment = unavailableSnapshot([CVE_ID]);
+  enrichment.byCve[CVE_ID] = {
+    kev: { state: "unavailable" },
+    epss: { state: "no-row" },
+    ssvc: { state: "not-assessed" },
+    cvss: { state: "unscored" },
+  };
+  const story = composeFrontPage(claimCluster(), NOW, enrichment).articles[0];
+  assert.equal(story.importance, "high");
+  // Two outlets cover it, so the corroboration part sits before the unavailable sources (D-35).
+  assert.equal(
+    story.importanceReason,
+    "Microsoft reports exploitation · CVSS not yet scored · 2 independent publishers · KEV data unavailable"
+  );
+});
