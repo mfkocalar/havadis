@@ -1,14 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { epssBulkFile } from "../../../test/fixtures/enrichmentServer.ts";
+import { cvssMetric, epssBulkFile, ssvcRecord } from "../../../test/fixtures/enrichmentServer.ts";
 import { makeSource } from "../../../test/fixtures/makeArticle.ts";
 import { BROAD_VENDORS, CURATED_PRODUCTS, GENERIC_TOKENS, ROUNDUP_TITLE_PATTERNS, STOPWORDS } from "../config/clusterLexicon.ts";
 import { SOURCES } from "../config/sources.ts";
 import { LOOKBACK_HOURS } from "../config/sourceTypes.ts";
 import { parseBudgetLine, type BudgetLine } from "../budgetLine.ts";
 import { produceEdition } from "../edition.ts";
-import { EPSS_FILE_URL, KEV_URL } from "../enrichment/config.ts";
+import { EPSS_FILE_URL, KEV_URL, SSVC_RECORD_URL_BASE } from "../enrichment/config.ts";
 import { fold } from "../pipeline/clusterRules.ts";
 import { buildEdition } from "../pipeline/getFrontPage.ts";
 import { NULL_STORE } from "../state/store.ts";
@@ -22,7 +22,7 @@ import { runIngest } from "./runIngest.ts";
  * produceEdition), and the CPU is read from the `budget` line produceEdition
  * logs: the same number production logs. It covers the whole regeneration
  * (fetch handling, XML parse, the full-size EPSS scan over a 420,000-row gzip,
- * a 1,500-entry KEV feed, compose), so it is an upper bound on compose CPU, and
+ * a 1,500-entry KEV feed, up to 100 CVE record lookups, compose), so it is an upper bound on compose CPU, and
  * it fails above 1,500 ms (D-10, ENR-11).
  *
  * Hermetic: fetch is stubbed (only fixture.test urls answer), the store is
@@ -98,8 +98,15 @@ function epssFile(): Uint8Array<ArrayBuffer> {
   return epssGz;
 }
 
+/** A small CVE Program record: a CNA v3.1 score and a CISA-ADP SSVC block, as the real API answers. */
+function cveRecordResponse(id: string): Response {
+  const record = ssvcRecord(id, "poc", { cna: [cvssMetric("cvssV3_1", "3.1", 7.5)] });
+  return new Response(JSON.stringify(record), { status: 200, headers: { "content-type": "application/json" } });
+}
+
 /** The signal feeds buildEdition requests; null for any other url. */
 function signalResponse(url: string): Response | null {
+  if (url.startsWith(`${SSVC_RECORD_URL_BASE}/`)) return cveRecordResponse(url.slice(SSVC_RECORD_URL_BASE.length + 1));
   if (url === KEV_URL) return new Response(KEV_JSON, { status: 200, headers: { "content-type": "application/json" } });
   if (url === EPSS_FILE_URL) return new Response(epssFile(), { status: 200, headers: { "content-type": "application/gzip" } });
   return null;
@@ -243,7 +250,9 @@ test("a regeneration over at least 120 fixture sources stays within 1,500 ms of 
   assert.ok(edition.articles.length > 0, "the edition has articles");
   const epss = logged.map(parseBudgetLine).find((l) => l !== null && l.p === "epss");
   assert.ok(epss?.ok === 1 && epss.n > 0, `the full-size EPSS scan ran for the edition's CVEs: ${JSON.stringify(epss)}`);
-  t.diagnostic(`cpuMs ${line?.cpuMs} ms ${line?.ms} sources ${sources.length} bytes ${totalBytes} articles ${edition.articles.length} epssCpuMs ${epss.cpuMs} epssIds ${epss.n} epssBytes ${epss.bytes}`);
+  const cve = logged.map(parseBudgetLine).find((l) => l !== null && l.p === "cve");
+  assert.ok(cve?.ok === 1 && cve.n > 0, `CVE record lookups ran inside the measured window: ${JSON.stringify(cve)}`);
+  t.diagnostic(`cpuMs ${line?.cpuMs} ms ${line?.ms} sources ${sources.length} bytes ${totalBytes} articles ${edition.articles.length} epssCpuMs ${epss.cpuMs} epssIds ${epss.n} epssBytes ${epss.bytes} cveCpuMs ${cve.cpuMs} cveLookups ${cve.n}`);
   assert.equal(checkComposeCpu(line), null);
 });
 
