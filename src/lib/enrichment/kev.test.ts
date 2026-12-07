@@ -2,7 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { USER_AGENT } from "../config/crawler.ts";
 import { parseBudgetLine } from "../budgetLine.ts";
-import { KEV_CACHE_KEY, parseKev, produceKev } from "./kev.ts";
+import { KEV_CACHE_KEY, fetchKevConditional, loadKev, parseKev, parseStoredKev, produceKev } from "./kev.ts";
+import { KEV_CHECK_INTERVAL_MS, SIGNAL_RETRY_MS } from "./config.ts";
+import { KV_KEV_CHECK_KEY, KV_KEV_KEY } from "../state/kv.ts";
+import { MAX_WAIT_MS } from "../ingest/health.ts";
+import { RETRY_AFTER_CAP_MS } from "../ingest/outcome.ts";
+import { serializeCheckRecord } from "../state/store.ts";
 
 /**
  * Hermetic tests for the KEV validator and producer (ENR-01, D-19): no
@@ -300,4 +305,179 @@ test("the kev line carries no CVE ID and no URL", async (t) => {
   const text = String(info.mock.calls[0].arguments[0]);
   assert.ok(!text.includes("CVE-"));
   assert.ok(!text.includes("http"));
+});
+
+// ---- conditional check and the KV-backed loader (ENR-10, D-05, D-06) ----
+
+const HOUR = 60 * 60 * 1000;
+const LM = "Fri, 05 Dec 2026 10:00:00 GMT";
+const quiet = () => {};
+const goodFeed = () => JSON.stringify(feedOf(validEntries(4)));
+const slim = (ids: string[], fetchedAt = new Date(NOW - 2 * HOUR).toISOString()) => ({
+  version: 1,
+  fetchedAt,
+  catalogVersion: "2026.10.08",
+  entries: Object.fromEntries(ids.map((id) => [id, { added: "2024-05-01", due: "2024-05-22", ransomware: false }])),
+});
+const stored = (ids: string[], lastModified: string | null = LM) =>
+  JSON.stringify({ v: 1, lastModified, map: slim(ids) });
+const check = (checkedAt: number | null, nextAt: number) => serializeCheckRecord({ v: 1, checkedAt, nextAt });
+const respond = (status: number, body: string | null = null, headers: Record<string, string> = {}) => {
+  const calls: { url: string; headers: Record<string, string> }[] = [];
+  const fetcher = async (url: string, init: RequestInit = {}) => {
+    calls.push({ url, headers: { ...(init.headers as Record<string, string>) } });
+    return new Response(body, { status, headers });
+  };
+  return { fetcher, calls };
+};
+const deps = (fetcher: never) => ({ fetcher, minEntries: 3, emit: quiet });
+
+test("fetchKevConditional sends If-Modified-Since only with a stored Last-Modified, never an ETag validator", async () => {
+  const a = respond(200, goodFeed(), { "last-modified": LM });
+  const ok = await fetchKevConditional(LM, NOW, { fetcher: a.fetcher as never });
+  assert.equal(ok.kind, "ok");
+  assert.equal(ok.kind === "ok" && ok.lastModified, LM);
+  assert.equal(a.calls[0].headers["If-Modified-Since"], LM);
+  assert.equal(a.calls[0].headers["User-Agent"], USER_AGENT);
+  assert.equal(Object.keys(a.calls[0].headers).some((h) => h.toLowerCase() === "if-none-match"), false);
+
+  const b = respond(200, goodFeed());
+  await fetchKevConditional(null, NOW, { fetcher: b.fetcher as never });
+  assert.equal("If-Modified-Since" in b.calls[0].headers, false);
+});
+
+test("fetchKevConditional: 304 is not-modified; a bad status carries Retry-After; a Last-Modified with a control character is dropped", async () => {
+  assert.deepEqual(await fetchKevConditional(LM, NOW, { fetcher: respond(304).fetcher as never }), { kind: "not-modified" });
+  assert.deepEqual(
+    await fetchKevConditional(LM, NOW, { fetcher: respond(503, "x", { "retry-after": "7200" }).fetcher as never }),
+    { kind: "error", retryAfterMs: 7_200_000 }
+  );
+  assert.deepEqual(await fetchKevConditional(LM, NOW, { fetcher: respond(500).fetcher as never }), { kind: "error", retryAfterMs: null });
+  const bad = await fetchKevConditional(LM, NOW, {
+    fetcher: (async () => ({
+      status: 200,
+      ok: true,
+      body: null,
+      text: async () => goodFeed(),
+      headers: new Headers({ "last-modified": "ok" }) as Headers,
+    })) as never,
+  });
+  assert.equal(bad.kind, "ok");
+  // The header check itself: a value with a control character fails cleanValidator.
+  const ctl = await fetchKevConditional(LM, NOW, {
+    fetcher: (async () => {
+      const res = new Response(goodFeed(), { status: 200 });
+      Object.defineProperty(res, "headers", { value: { get: (n: string) => (n === "last-modified" ? "bad\x01value" : null) } });
+      return res;
+    }) as never,
+  });
+  assert.equal(ctl.kind === "ok" && ctl.lastModified, null);
+});
+
+test("fetchKevConditional: a throwing fetcher and an invalid JSON body are errors, not throws", async () => {
+  const boom = await fetchKevConditional(LM, NOW, { fetcher: (async () => { throw new Error("net"); }) as never });
+  assert.deepEqual(boom, { kind: "error", retryAfterMs: null });
+  const junk = await fetchKevConditional(LM, NOW, { fetcher: respond(200, "{nope").fetcher as never });
+  assert.deepEqual(junk, { kind: "error", retryAfterMs: null });
+});
+
+test("loadKev: 200 with no stored copy parses, writes both keys, and the entries are readable", async () => {
+  const r = respond(200, goodFeed(), { "last-modified": LM });
+  const out = await loadKev({ kev: null, chk: null }, NOW, deps(r.fetcher as never));
+  assert.equal(out.read.status, "ok");
+  assert.equal(out.read.status === "ok" && Object.keys(out.read.map.entries).length, 4);
+  assert.deepEqual(Object.keys(out.writes).sort(), [KV_KEV_KEY, KV_KEV_CHECK_KEY].sort());
+  const rec = parseStoredKev(out.writes[KV_KEV_KEY]);
+  assert.equal(rec?.lastModified, LM);
+  assert.equal(JSON.parse(out.writes[KV_KEV_CHECK_KEY]).nextAt, NOW + KEV_CHECK_INTERVAL_MS);
+  assert.equal("If-Modified-Since" in r.calls[0].headers, false, "no stored copy, no validator");
+});
+
+test("loadKev: a 200 parseKev rejects keeps the stored copy and writes only the check record", async () => {
+  const r = respond(200, JSON.stringify(feedOf(validEntries(2))));
+  const out = await loadKev(
+    { kev: stored(["CVE-2024-0001"]), chk: check(NOW - 2 * HOUR, NOW - 1) },
+    NOW,
+    deps(r.fetcher as never)
+  );
+  assert.deepEqual(Object.keys(out.writes), [KV_KEV_CHECK_KEY]);
+  const chk = JSON.parse(out.writes[KV_KEV_CHECK_KEY]);
+  assert.equal(chk.checkedAt, NOW - 2 * HOUR, "the old successful check time is kept");
+  assert.equal(chk.nextAt, NOW + SIGNAL_RETRY_MS);
+  assert.equal(out.read.status === "ok" && out.read.map.fetchedAt, new Date(NOW - 2 * HOUR).toISOString());
+});
+
+test("loadKev: failure backs off by Retry-After, capped by MAX_WAIT_MS, else SIGNAL_RETRY_MS", async () => {
+  const run = async (headers: Record<string, string>) => {
+    const out = await loadKev(
+      { kev: stored(["CVE-2024-0001"]), chk: check(NOW - HOUR, NOW - 1) },
+      NOW,
+      deps(respond(503, "x", headers).fetcher as never)
+    );
+    return JSON.parse(out.writes[KV_KEV_CHECK_KEY]).nextAt as number;
+  };
+  assert.equal(await run({ "retry-after": "7200" }), NOW + 7_200_000);
+  // parseRetryAfter caps at 12 h first, which is already under MAX_WAIT_MS (nextCheckAt's own cap is tested in store.test.ts).
+  assert.equal(await run({ "retry-after": "9999999" }), NOW + RETRY_AFTER_CAP_MS);
+  assert.ok(RETRY_AFTER_CAP_MS <= MAX_WAIT_MS);
+  assert.equal(await run({}), NOW + SIGNAL_RETRY_MS);
+});
+
+test("loadKev: 304 with a stored copy rewrites only the check record and refreshes the copy's age", async () => {
+  const r = respond(304);
+  const out = await loadKev({ kev: stored(["CVE-2024-0001"]), chk: check(NOW - 2 * HOUR, NOW - 1) }, NOW, deps(r.fetcher as never));
+  assert.deepEqual(Object.keys(out.writes), [KV_KEV_CHECK_KEY]);
+  const chk = JSON.parse(out.writes[KV_KEV_CHECK_KEY]);
+  assert.deepEqual([chk.checkedAt, chk.nextAt], [NOW, NOW + KEV_CHECK_INTERVAL_MS]);
+  assert.equal(out.read.status === "ok" && out.read.map.fetchedAt, new Date(NOW).toISOString());
+  assert.equal(r.calls[0].headers["If-Modified-Since"], LM);
+});
+
+test("loadKev: 304 with no stored copy is a failure, never an empty map", async () => {
+  const out = await loadKev({ kev: null, chk: null }, NOW, deps(respond(304).fetcher as never));
+  assert.deepEqual(out.read, { status: "unavailable" });
+  assert.deepEqual(Object.keys(out.writes), [KV_KEV_CHECK_KEY]);
+  assert.equal(JSON.parse(out.writes[KV_KEV_CHECK_KEY]).checkedAt, null);
+  assert.equal(JSON.parse(out.writes[KV_KEV_CHECK_KEY]).nextAt, NOW + SIGNAL_RETRY_MS);
+});
+
+test("loadKev: no request at now = nextAt - 1, exactly one at now = nextAt", async () => {
+  const rec = { kev: stored(["CVE-2024-0001"]), chk: check(NOW - HOUR, NOW) };
+  const early = respond(304);
+  const a = await loadKev(rec, NOW - 1, deps(early.fetcher as never));
+  assert.equal(early.calls.length, 0);
+  assert.deepEqual(a.writes, {});
+  assert.equal(a.read.status, "ok");
+  const due = respond(304);
+  await loadKev(rec, NOW, deps(due.fetcher as never));
+  assert.equal(due.calls.length, 1);
+});
+
+test("loadKev: an absent check record is due even when a copy is stored", async () => {
+  const r = respond(304);
+  await loadKev({ kev: stored(["CVE-2024-0001"]), chk: null }, NOW, deps(r.fetcher as never));
+  assert.equal(r.calls.length, 1);
+});
+
+test("stored KEV records that are corrupt parse as absent (T-26-04)", () => {
+  const good = JSON.parse(stored(["CVE-2024-0001"]));
+  type Rec = { v: number; lastModified: string | null; map: { version: number; fetchedAt: string; entries: Record<string, { added: string; due: string; ransomware: unknown }> } };
+  const bad = (mutate: (o: Rec) => void) => {
+    const o = JSON.parse(JSON.stringify(good)) as Rec;
+    mutate(o);
+    return JSON.stringify(o);
+  };
+  assert.ok(parseStoredKev(JSON.stringify(good)));
+  assert.equal(parseStoredKev(null), null);
+  assert.equal(parseStoredKev("{not json"), null);
+  assert.equal(parseStoredKev(bad((o) => (o.v = 2))), null);
+  assert.equal(parseStoredKev(bad((o) => (o.map.version = 2))), null);
+  assert.equal(parseStoredKev(bad((o) => (o.lastModified = "bad\x01"))), null);
+  assert.equal(parseStoredKev(bad((o) => (o.map.entries["not-a-cve"] = o.map.entries["CVE-2024-0001"]))), null);
+  assert.equal(parseStoredKev(bad((o) => (o.map.entries["CVE-2024-0001"].added = "2024-13-40"))), null);
+  assert.equal(parseStoredKev(bad((o) => (o.map.entries["CVE-2024-0001"].ransomware = "yes"))), null);
+  assert.equal(parseStoredKev(bad((o) => (o.map.fetchedAt = "never"))), null);
+  assert.equal(parseStoredKev(JSON.stringify(good).replace(/^\{/, '{"__proto__":{"v":9},')) !== null, true, "a __proto__ member is ignored, not copied");
+  assert.equal(({} as { v?: unknown }).v, undefined);
+  assert.equal(parseStoredKev("x".repeat(300 * 1024)), null, "over the byte cap");
 });

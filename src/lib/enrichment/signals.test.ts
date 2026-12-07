@@ -1,6 +1,8 @@
-import { test } from "node:test";
+import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { KV_KEV_CHECK_KEY, KV_KEV_KEY, createStore, type KvClient } from "../state/kv.ts";
+import { NULL_STORE } from "../state/store.ts";
+import { SIGNAL_RETRY_MS } from "./config.ts";
 import type { CheckRecord } from "../state/store.ts";
 import { serializeCheckRecord } from "../state/store.ts";
 import type { KevMap } from "../types.ts";
@@ -81,4 +83,141 @@ test("tracer: a due KEV check answers 304, listed and not-listed read from the s
   assert.deepEqual(Object.keys(written), ["prod:v1:kev:chk"]);
   assert.equal(JSON.parse(written["prod:v1:kev:chk"]).checkedAt, NOW);
   assert.equal(JSON.parse(written["prod:v1:kev:chk"]).nextAt, NOW + HOUR);
+});
+
+const stub = (status: number, body: string | null = null) => {
+  const calls: Record<string, string>[] = [];
+  const fetcher = async (_url: string, init: RequestInit = {}) => {
+    calls.push({ ...(init.headers as Record<string, string>) });
+    return new Response(body, { status });
+  };
+  return { fetcher: fetcher as never, calls };
+};
+const feed = (n: number) =>
+  JSON.stringify({
+    catalogVersion: "2026.12.06",
+    count: n,
+    vulnerabilities: Array.from({ length: n }, (_, i) => ({
+      cveID: `CVE-2024-${1000 + i}`,
+      dateAdded: "2024-05-01",
+      dueDate: "2024-05-22",
+      knownRansomwareCampaignUse: "Unknown",
+    })),
+  });
+const quietInfo = () => mock.method(console, "info", () => {});
+
+test("D-31: a listed CVE stays listed at any age, not-listed holds at exactly 72 h and is unavailable 1 ms later", async () => {
+  quietInfo();
+  const checkedAt = NOW - 72 * HOUR;
+  const seed = () => ({
+    [KV_KEV_KEY]: storedKev(kevMap({ "CVE-2026-0001": "2026-12-01" }, new Date(checkedAt).toISOString())),
+    [KV_KEV_CHECK_KEY]: chk({ checkedAt, nextAt: NOW + 10 * HOUR }),
+  });
+  const run = async (now: number) => {
+    const fake = fakeClient(seed());
+    return loadSignals(["CVE-2026-0001", "CVE-2026-0002"], createStore(PROD, () => fake.client), now, { fetcher: stub(500).fetcher });
+  };
+  const at = await run(NOW);
+  assert.equal(at.byCve["CVE-2026-0002"].kev.state, "not-listed");
+  assert.equal(at.health.kev.status, "ok");
+  const late = await run(NOW + 1);
+  assert.equal(late.byCve["CVE-2026-0002"].kev.state, "unavailable");
+  assert.equal(late.byCve["CVE-2026-0001"].kev.state, "listed", "a listing never expires");
+  assert.equal(late.health.kev.status, "stale");
+});
+
+test("a failed check keeps the stored copy: only the check record is written and its nextAt is pushed out", async () => {
+  quietInfo();
+  const fake = fakeClient({
+    [KV_KEV_KEY]: storedKev(kevMap({ "CVE-2026-0001": "2026-12-01" })),
+    [KV_KEV_CHECK_KEY]: chk(),
+  });
+  const snap = await loadSignals(["CVE-2026-0001"], createStore(PROD, () => fake.client), NOW, { fetcher: stub(503).fetcher });
+  assert.equal(snap.byCve["CVE-2026-0001"].kev.state, "listed");
+  const written = fake.calls.find((c) => c.op === "mset")?.arg as Record<string, string>;
+  assert.deepEqual(Object.keys(written), [KV_KEV_CHECK_KEY]);
+  assert.equal(JSON.parse(written[KV_KEV_CHECK_KEY]).nextAt, NOW + SIGNAL_RETRY_MS);
+});
+
+test("with no stored copy and a failed fetch every CVE reads unavailable, never not-listed", async () => {
+  quietInfo();
+  const fake = fakeClient();
+  const snap = await loadSignals(["CVE-2026-0001", "CVE-2026-0002"], createStore(PROD, () => fake.client), NOW, { fetcher: stub(500).fetcher });
+  assert.deepEqual(Object.values(snap.byCve).map((c) => c.kev.state), ["unavailable", "unavailable"]);
+  assert.equal(snap.health.kev.status, "unavailable");
+  assert.equal(fake.count("mget"), 1);
+  assert.equal(fake.count("mset"), 1);
+});
+
+test("a 200 with no stored copy writes both keys in one MSET and lists the feed's CVEs", async () => {
+  quietInfo();
+  const fake = fakeClient();
+  const s = stub(200, feed(1600));
+  const snap = await loadSignals(["CVE-2024-1000", "CVE-2026-9999"], createStore(PROD, () => fake.client), NOW, { fetcher: s.fetcher });
+  assert.equal(snap.byCve["CVE-2024-1000"].kev.state, "listed");
+  assert.equal(snap.byCve["CVE-2026-9999"].kev.state, "not-listed");
+  assert.equal(fake.count("mset"), 1);
+  assert.deepEqual(Object.keys(fake.calls.find((c) => c.op === "mset")?.arg as object).sort(), [KV_KEV_CHECK_KEY, KV_KEV_KEY].sort());
+  assert.equal("If-Modified-Since" in s.calls[0], false);
+});
+
+test("a not-due check makes no request and no write", async () => {
+  const fake = fakeClient({
+    [KV_KEV_KEY]: storedKev(kevMap({ "CVE-2026-0001": "2026-12-01" })),
+    [KV_KEV_CHECK_KEY]: chk({ nextAt: NOW + 1 }),
+  });
+  const s = stub(500);
+  const snap = await loadSignals(["CVE-2026-0001"], createStore(PROD, () => fake.client), NOW, { fetcher: s.fetcher });
+  assert.equal(s.calls.length, 0);
+  assert.equal(fake.count("mset"), 0);
+  assert.equal(snap.byCve["CVE-2026-0001"].kev.state, "listed");
+});
+
+test("KV off (NULL_STORE): the request is unconditional, nothing is written, states are computed in memory", async () => {
+  quietInfo();
+  const s = stub(200, feed(1600));
+  const snap = await loadSignals(["CVE-2024-1000", "CVE-2026-9999"], NULL_STORE, NOW, { fetcher: s.fetcher });
+  assert.equal(s.calls.length, 1);
+  assert.equal("If-Modified-Since" in s.calls[0], false);
+  assert.equal(snap.byCve["CVE-2024-1000"].kev.state, "listed");
+  assert.equal(snap.byCve["CVE-2026-9999"].kev.state, "not-listed");
+});
+
+test("a store whose mget throws behaves as KV off and writes nothing", async () => {
+  mock.method(console, "warn", () => {});
+  quietInfo();
+  const fake = fakeClient({}, { failMget: new Error("down") });
+  const s = stub(200, feed(1600));
+  const snap = await loadSignals(["CVE-2024-1000"], createStore(PROD, () => fake.client), NOW, { fetcher: s.fetcher });
+  assert.equal(snap.byCve["CVE-2024-1000"].kev.state, "listed");
+  assert.equal(fake.count("mset"), 0, "KV was unreadable: a failed read must not be followed by a blind write");
+});
+
+test("a read-only store issues no MSET", async () => {
+  quietInfo();
+  const fake = fakeClient();
+  const store = createStore(
+    { KV_REST_API_URL: "https://kv.invalid", KV_REST_API_READ_ONLY_TOKEN: "t-ro", HAVADIS_KV_READ: "1" },
+    () => fake.client
+  );
+  await loadSignals(["CVE-2024-1000"], store, NOW, { fetcher: stub(200, feed(1600)).fetcher });
+  assert.equal(fake.count("mget"), 1);
+  assert.equal(fake.count("mset"), 0);
+});
+
+test("loadSignals never throws: a throwing store reads every CVE unavailable", async () => {
+  const bad = { ...NULL_STORE, getMany: async () => { throw new Error("boom"); } };
+  const snap = await loadSignals(["CVE-2026-0001", "not-a-cve", "CVE-2026-0001"], bad, NOW);
+  assert.deepEqual(Object.keys(snap.byCve), ["CVE-2026-0001"]);
+  assert.equal(snap.byCve["CVE-2026-0001"].kev.state, "unavailable");
+  assert.equal(snap.health.kev.status, "unavailable");
+});
+
+test("duplicate ids collapse to their first occurrence and malformed ids are dropped", async () => {
+  const fake = fakeClient({
+    [KV_KEV_KEY]: storedKev(kevMap({})),
+    [KV_KEV_CHECK_KEY]: chk({ nextAt: NOW + HOUR }),
+  });
+  const snap = await loadSignals(["CVE-2026-0002", "CVE-2026-0001", "CVE-2026-0002", "../x"], createStore(PROD, () => fake.client), NOW);
+  assert.deepEqual(Object.keys(snap.byCve), ["CVE-2026-0002", "CVE-2026-0001"]);
 });

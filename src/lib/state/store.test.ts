@@ -4,14 +4,18 @@ import {
   ITEMS_RECORD_MAX_BYTES,
   NULL_STORE,
   articlesFromRecord,
+  nextCheckAt,
+  parseCheckRecord,
   parseHealthRecord,
   parseItemsRecord,
+  serializeCheckRecord,
   serializeHealthRecord,
   serializeItemsRecord,
   type ItemsRecord,
   type StoredItem,
 } from "./store.ts";
-import type { HealthRecord } from "../ingest/health.ts";
+import { SIGNAL_RETRY_MS } from "../enrichment/config.ts";
+import { MAX_WAIT_MS, type HealthRecord } from "../ingest/health.ts";
 import { SUMMARY_MAX_CHARS } from "../pipeline/truncateSummary.ts";
 import { makeSource } from "../../../test/fixtures/makeArticle.ts";
 
@@ -202,4 +206,54 @@ test("serializeItemsRecord keeps a title of exactly 1000 code points verbatim", 
 test("a small record is serialized unchanged", () => {
   const rec = record([item(), item({ url: "https://example.test/2" })]);
   assert.deepEqual(parseItemsRecord(serializeItemsRecord(rec)), rec);
+});
+
+// ---- check records and the generic KV seam (ENR-10) ----
+
+test("parseCheckRecord round-trips and reads null or a bad value as absent", () => {
+  const rec = { v: 1 as const, checkedAt: 1_000, nextAt: 2_000 };
+  assert.deepEqual(parseCheckRecord(serializeCheckRecord(rec)), rec);
+  assert.deepEqual(parseCheckRecord(serializeCheckRecord({ ...rec, checkedAt: null })), { ...rec, checkedAt: null });
+  assert.equal(parseCheckRecord(null), null);
+  assert.equal(parseCheckRecord("{not json"), null);
+});
+
+test("parseCheckRecord is strict: wrong version, missing or non-integer times, arrays and inherited keys", () => {
+  for (const bad of [
+    '{"v":2,"checkedAt":1,"nextAt":2}',
+    '{"checkedAt":1,"nextAt":2}',
+    '{"v":1,"nextAt":2}',
+    '{"v":1,"checkedAt":1}',
+    '{"v":1,"checkedAt":"1","nextAt":2}',
+    '{"v":1,"checkedAt":1.5,"nextAt":2}',
+    '{"v":1,"checkedAt":1,"nextAt":2.5}',
+    '{"v":1,"checkedAt":1,"nextAt":null}',
+    '{"v":1,"checkedAt":1e400,"nextAt":2}',
+    '{"v":1,"checkedAt":1,"nextAt":9e15}',
+    "[1,2]",
+    "null",
+    '"x"',
+  ]) {
+    assert.equal(parseCheckRecord(bad), null, bad);
+  }
+  // A __proto__ member is not an own "v" or "nextAt", and the result is a fresh literal.
+  assert.equal(parseCheckRecord('{"__proto__":{"v":1,"checkedAt":1,"nextAt":2}}'), null);
+  const parsed = parseCheckRecord('{"v":1,"checkedAt":1,"nextAt":2,"extra":"x"}');
+  assert.deepEqual(parsed, { v: 1, checkedAt: 1, nextAt: 2 });
+});
+
+test("nextCheckAt: success adds the interval; failure waits SIGNAL_RETRY_MS, or the Retry-After capped by MAX_WAIT_MS", () => {
+  assert.equal(nextCheckAt(1_000, true, 3_600_000), 3_601_000);
+  assert.equal(nextCheckAt(1_000, true, 3_600_000, 99_999_999), 3_601_000, "Retry-After is ignored on success");
+  assert.equal(nextCheckAt(1_000, false, 3_600_000), 1_000 + SIGNAL_RETRY_MS);
+  assert.equal(nextCheckAt(1_000, false, 3_600_000, null), 1_000 + SIGNAL_RETRY_MS);
+  assert.equal(nextCheckAt(1_000, false, 3_600_000, 1), 1_000 + SIGNAL_RETRY_MS, "never sooner than SIGNAL_RETRY_MS");
+  assert.equal(nextCheckAt(1_000, false, 3_600_000, 7_200_000), 1_000 + 7_200_000);
+  assert.equal(nextCheckAt(1_000, false, 3_600_000, MAX_WAIT_MS * 10), 1_000 + MAX_WAIT_MS, "capped by MAX_WAIT_MS");
+});
+
+test("NULL_STORE: getMany resolves null and setMany does nothing", async () => {
+  assert.equal(await NULL_STORE.getMany(["a"]), null);
+  assert.equal(await NULL_STORE.setMany({ a: "1" }), undefined);
+  assert.equal(NULL_STORE.commands(), 0);
 });

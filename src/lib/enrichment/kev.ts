@@ -205,8 +205,10 @@ export function parseStoredKev(raw: string | null): StoredKev | null {
   const isObj = (v: unknown): v is Record<string, unknown> =>
     typeof v === "object" && v !== null && !Array.isArray(v);
   if (!isObj(o) || o.v !== 1) return null;
-  const lastModified = o.lastModified === null ? null : typeof o.lastModified === "string" ? cleanValidator(o.lastModified) : undefined;
-  if (lastModified === undefined) return null;
+  // A validator that fails cleanValidator makes the whole record absent, not a copy with a mangled validator.
+  const lastModified =
+    o.lastModified === null ? null : typeof o.lastModified === "string" ? cleanValidator(o.lastModified) : undefined;
+  if (lastModified === undefined || (lastModified === null && o.lastModified !== null)) return null;
   const m = o.map;
   if (!isObj(m) || m.version !== 1 || !isObj(m.entries)) return null;
   if (typeof m.fetchedAt !== "string" || !Number.isFinite(Date.parse(m.fetchedAt))) return null;

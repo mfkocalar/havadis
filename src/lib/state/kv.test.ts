@@ -4,6 +4,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   KV_HEALTH_KEY,
+  KV_KEV_CHECK_KEY,
+  KV_KEV_KEY,
   KV_NAMESPACE,
   KV_READ_OPT_IN,
   classifyKvError,
@@ -70,6 +72,8 @@ test("key names", () => {
   assert.equal(KV_NAMESPACE, "prod:v1");
   assert.equal(KV_HEALTH_KEY, "prod:v1:health");
   assert.equal(kvItemsKey("krebs"), "prod:v1:items:krebs");
+  assert.equal(KV_KEV_KEY, "prod:v1:kev");
+  assert.equal(KV_KEV_CHECK_KEY, "prod:v1:kev:chk");
 });
 
 // ---- a counting in-memory client ----
@@ -502,4 +506,72 @@ test("only src/lib/state/kv.ts imports @upstash/redis, and it carries the pinned
   }
   assert.ok(!kv.includes(".message"), "kv.ts never reads an error message");
   assert.ok(!kv.includes("pipeline(") && !kv.includes("multi("), "no pipeline or multi: each costs an extra command");
+});
+
+// ---- the generic two-call seam (ENR-10) ----
+
+test("getMany: one MGET for any number of keys, a string or null per key, counted by commands()", async () => {
+  const fake = fakeKv();
+  fake.strings.set("prod:v1:kev", "{}");
+  const store = createStore(PROD, () => fake.client);
+  assert.deepEqual(await store.getMany(["prod:v1:kev", "prod:v1:kev:chk"]), ["{}", null]);
+  assert.deepEqual(fake.calls, ["mget"]);
+  assert.equal(store.commands(), 1);
+});
+
+test("getMany([]) issues no command", async () => {
+  const fake = fakeKv();
+  const store = createStore(PROD, () => fake.client);
+  assert.deepEqual(await store.getMany([]), []);
+  assert.deepEqual(fake.calls, []);
+  assert.equal(store.commands(), 0);
+});
+
+test("getMany: a non-string entry reads as null and a non-array reply is KV-down", async () => {
+  mock.method(console, "warn", () => {});
+  const odd = fakeKv({ mgetResult: [42, { a: 1 }, "ok"] });
+  assert.deepEqual(await createStore(PROD, () => odd.client).getMany(["a", "b", "c"]), [null, null, "ok"]);
+  const bad = fakeKv({ mgetResult: "nope" });
+  assert.equal(await createStore(PROD, () => bad.client).getMany(["a"]), null);
+});
+
+test("getMany: a failing MGET logs the operation and class only, never the message, and returns null", async () => {
+  const warn = mock.method(console, "warn", () => {});
+  const fake = fakeKv({ failMget: Object.assign(new Error("secret https://kv.invalid/token"), { name: "TimeoutError" }) });
+  const store = createStore(PROD, () => fake.client);
+  assert.equal(await store.getMany(["a"]), null);
+  assert.equal(warn.mock.calls.length, 1);
+  assert.equal(warn.mock.calls[0].arguments[0], 'kv {"op":"mget","class":"timeout"}');
+});
+
+test("setMany: one MSET, writing the entries", async () => {
+  const fake = fakeKv();
+  const store = createStore(PROD, () => fake.client);
+  await store.setMany({ "prod:v1:kev": "a", "prod:v1:kev:chk": "b" });
+  assert.deepEqual(fake.calls, ["mset"]);
+  assert.equal(fake.strings.get("prod:v1:kev:chk"), "b");
+  assert.equal(store.commands(), 1);
+});
+
+test("setMany: an empty object issues no command, and a read-only store never writes", async () => {
+  const fake = fakeKv();
+  const rw = createStore(PROD, () => fake.client);
+  await rw.setMany({});
+  assert.deepEqual(fake.calls, []);
+  const ro = createStore(
+    { KV_REST_API_URL: "https://kv.invalid", KV_REST_API_READ_ONLY_TOKEN: "t-ro", [KV_READ_OPT_IN]: "1" },
+    () => fake.client
+  );
+  assert.equal(ro.writable, false);
+  await ro.setMany({ "prod:v1:kev": "a" });
+  assert.deepEqual(fake.calls, []);
+});
+
+test("setMany: a failing MSET logs the class only and resolves", async () => {
+  const warn = mock.method(console, "warn", () => {});
+  const fake = fakeKv({ failMset: Object.assign(new Error("body {title}"), { name: "TypeError" }) });
+  const store = createStore(PROD, () => fake.client);
+  await store.setMany({ "prod:v1:kev": "secret feed text" });
+  assert.equal(warn.mock.calls.length, 1);
+  assert.equal(warn.mock.calls[0].arguments[0], 'kv {"op":"mset","class":"network"}');
 });
