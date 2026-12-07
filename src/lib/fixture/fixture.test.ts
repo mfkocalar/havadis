@@ -292,3 +292,11 @@ test("fixtureSignals: KEV dates derive from now, one 5 days old and one 3 years 
   assert.equal(snap.health.epss.status, "ok");
   assert.equal(snap.health.ssvc.status, "ok");
 });
+
+test("band-first order: the Vulnerabilities section lists Critical, then High, then normal stories", () => {
+  const rank = { critical: 0, high: 1, normal: 2 } as const;
+  const vulns = page.sections.find((g) => g.section === "Vulnerabilities")!.articles;
+  const bands = vulns.map((a) => a.importance);
+  assert.deepEqual(bands, [...bands].sort((a, b) => rank[a] - rank[b]));
+  assert.deepEqual([...new Set(bands)], ["critical", "high", "normal"]);
+});

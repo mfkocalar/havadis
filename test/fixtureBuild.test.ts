@@ -266,3 +266,14 @@ test("an id that fails the CVE shape gets no link (nvdUrl returns null)", () => 
   }
   assert.equal(nvdUrl("CVE-2099-10201"), "https://nvd.nist.gov/vuln/detail/CVE-2099-10201");
 });
+
+test("band-first order: Critical stories come before High, and High before normal, in the built Vulnerabilities section", (t) => {
+  if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
+  const bands = articleChunks(mainHtml(html))
+    .filter((c) => c.includes("Fixture ") && /CVE-2099-10[0-3]\d\d|Fixture Labs reports a parser flaw/.test(c))
+    .map((c) => c.match(/data-importance="(\w+)"/)?.[1]);
+  assert.ok(bands.length >= 3, `found ${bands.length} vulnerability chunks`);
+  const rank: Record<string, number> = { critical: 0, high: 1, normal: 2 };
+  assert.deepEqual(bands, [...bands].sort((a, b) => rank[a!] - rank[b!]));
+  assert.ok(bands.includes("critical") && bands.includes("high") && bands.includes("normal"));
+});

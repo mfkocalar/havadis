@@ -11,7 +11,13 @@ import {
   type FeedContext,
 } from "./buildFeed.ts";
 import { unavailableSnapshot } from "../enrichment/enrich.ts";
+import Parser from "rss-parser";
+import { fixtureArticles, FIXTURE_EVERY_PART_TITLE } from "../fixture/edition.ts";
+import { fixtureSignals } from "../fixture/enrichment.ts";
+import { epssLabel } from "../importance/why.ts";
+import { composeFrontPage } from "../pipeline/getFrontPage.ts";
 import { groupBySection } from "../pipeline/groupBySection.ts";
+import { makeArticle } from "../../../test/fixtures/makeArticle.ts";
 import type { ClassifiedArticle, SectionedFrontPageResult, Story } from "../types.ts";
 
 /**
@@ -190,4 +196,69 @@ test("a mixed section lists Critical, High, normal on the page and in both secti
   assert.deepEqual(rssIds, expected);
   assert.deepEqual(jsonIds, expected);
   assert.deepEqual(selectFeedArticles(result, { kind: "all" }).map((a) => a.id), ["normal-newest", "high-new", "crit-old"]);
+});
+
+const NOW = Date.parse("2026-12-07T09:00:00.000Z");
+
+/** The feed sentence a composed story carries; the pipeline, not a literal, builds it. */
+function storyFor(title: string, cves: string[], tweak?: (snap: ReturnType<typeof fixtureSignals>) => void): Story {
+  const article = makeArticle({ title: `${title} ${cves.join(" ")}`, publishedAt: new Date(NOW - 3_600_000).toISOString(), summary: "" });
+  const snap = fixtureSignals(cves, NOW);
+  tweak?.(snap);
+  const [story] = composeFrontPage([article], NOW, snap).articles;
+  return story as Story;
+}
+
+async function readBack(story: Story) {
+  const parser = new Parser({ customFields: { item: ["havadis:reason"] } });
+  const rss = await parser.parseString(toRss(ctx("all", [story])));
+  const json = JSON.parse(toJsonFeed(ctx("all", [story])));
+  return { rss: (rss.items[0] as unknown as Record<string, unknown>)["havadis:reason"], json: json.items[0]._havadis.importance_reason };
+}
+
+test("the longest fixture sentence round-trips through RSS and JSON Feed unchanged (UI-SPEC long-text)", async () => {
+  const now = Date.now();
+  const articles = fixtureArticles(now);
+  const ids = [...new Set(articles.flatMap((a) => a.title.match(/CVE-\d+-\d+/g) ?? []))];
+  const composed = composeFrontPage(articles, now, fixtureSignals(ids, now)).articles;
+  const longest = composed.find((a) => a.title === FIXTURE_EVERY_PART_TITLE) as Story;
+  assert.match(longest.importanceReason ?? "", /^CVE-2099-10201 \(\+1 more CVE\) · /);
+  const { rss, json } = await readBack(longest);
+  assert.equal(rss, longest.importanceReason);
+  assert.equal(json, longest.importanceReason);
+});
+
+test("a sentence with 'EPSS <0.01' is escaped in RSS, parses as XML and reads back equal; JSON carries the plain string (T-26-17)", async () => {
+  const label = epssLabel(0.004);
+  assert.equal(label, "<0.01");
+  const story = article({ id: "lt", importance: "high", importanceReason: `In CISA KEV since 2 Dec · EPSS ${label}` });
+  assert.ok(toRss(ctx("all", [story])).includes("EPSS &lt;0.01</havadis:reason>"));
+  const { rss, json } = await readBack(story);
+  assert.equal(rss, story.importanceReason);
+  assert.equal(json, story.importanceReason);
+});
+
+test("a normal story has importance_reason null in JSON Feed and no havadis:reason element in RSS (UI-SPEC empty)", () => {
+  assert.equal(JSON.parse(toJsonFeed(ctx("all", [NORMAL]))).items[0]._havadis.importance_reason, null);
+  assert.ok(!toRss(ctx("all", [NORMAL])).includes("havadis:reason"));
+});
+
+test("a Critical or High story whose KEV source is down carries a sentence ending 'KEV data unavailable', never empty or null (UI-SPEC error)", async () => {
+  const story = storyFor("Probe", ["CVE-2099-10004"], (snap) => {
+    snap.byCve["CVE-2099-10004"] = { ...snap.byCve["CVE-2099-10004"], kev: { state: "unavailable" } };
+  });
+  assert.notEqual(story.importance, "normal");
+  assert.ok(story.importanceReason?.endsWith("KEV data unavailable"), story.importanceReason ?? "null");
+  const { rss, json } = await readBack(story);
+  assert.equal(rss, story.importanceReason);
+  assert.equal(json, story.importanceReason);
+});
+
+test("feed sentences follow the card's lead-part rule: none for one subject CVE, '(+2 more CVEs)' for three (UI-SPEC zero-one-many)", () => {
+  const one = storyFor("Probe", ["CVE-2099-10001"]);
+  const three = storyFor("Probe", ["CVE-2099-10001", "CVE-2099-10002", "CVE-2099-10003"]);
+  assert.ok(one.importanceReason && !one.importanceReason.includes("more CVE"), one.importanceReason ?? "null");
+  assert.ok(!/^CVE-/.test(one.importanceReason ?? ""));
+  assert.match(three.importanceReason ?? "", /^CVE-2099-\d+ \(\+2 more CVEs\) · /);
+  assert.equal(JSON.parse(toJsonFeed(ctx("all", [three]))).items[0]._havadis.importance_reason, three.importanceReason);
 });

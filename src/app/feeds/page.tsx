@@ -20,7 +20,7 @@ const MUTED = "text-stone-700 dark:text-stone-300";
 const FIELDS: [string, string][] = [
   ["section", "One of the seven front-page sections, e.g. Vulnerabilities."],
   ["importance", "critical, high or normal."],
-  ["importance_reason", "The signal that set the level, e.g. \"Actively exploited\"; null when normal."],
+  ["importance_reason", "One sentence on why the story is labelled, built from the signals in a fixed order, e.g. \"In CISA KEV since 2 Dec · EPSS 0.42 (97th percentile)\"; null when normal."],
   ["cves", "CVE IDs found in the title and summary."],
   ["source / source_tier", "Publisher name and its source category."],
   ["source_type", "news, research, vendor, cert, government or advisory."],
@@ -30,6 +30,11 @@ const FIELDS: [string, string][] = [
 const NOTICE_DATE = "2026-12-06";
 const NOTICE =
   "feed item ids changed. Each item's guid is now a short story id (isPermaLink=\"false\") instead of the article URL, so one story keeps one identity when several outlets report it. This one-time switch re-posts every item already in your reader once, including Slack RSS app subscriptions. Afterwards an individual item can re-post once more in two cases: when the story's earliest copy leaves the lookback window, or when a copy with an earlier publication time joins the story later and becomes its earliest copy.";
+
+// Set to the deploy date when the change ships (Phase 25 D-19 precedent, commit c226e42).
+const REASON_NOTICE_DATE = "2026-12-07";
+const REASON_NOTICE =
+  "importance_reason now carries a full sentence built from exploitation signals, for example \"In CISA KEV since 2 Dec · EPSS 0.42 (97th percentile)\", instead of a short label such as \"Actively exploited\". If a filter or a Slack workflow matches the old values, update it. Stories are now also ordered by importance inside each section.";
 
 /**
  * Human-readable index of the outbound feeds (the `_havadis.about` link in
@@ -112,6 +117,9 @@ export default function FeedsPage() {
         <h2 id="changes" className={H2_CLASSES}>Changes</h2>
         <p className={MUTED}>
           <time dateTime={NOTICE_DATE}>{NOTICE_DATE}</time>: {NOTICE}
+        </p>
+        <p className={MUTED}>
+          <time dateTime={REASON_NOTICE_DATE}>{REASON_NOTICE_DATE}</time>: {REASON_NOTICE}
         </p>
       </section>
     </main>
