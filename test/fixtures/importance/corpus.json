@@ -1,0 +1,117 @@
+{
+  "now": "2026-12-07T12:00:00.000Z",
+  "origin": "Real headlines captured 2026-12-05 to 2026-12-07 from the committed golden files test/fixtures/golden/real-2026-12-05.json and real-2026-11-09.json, the live JSON Feed of 2026-12-07 and the ZDI published-advisories RSS of 2026-12-07 (title, source, source type and CVE ids only), plus synthetic rows marked 'synthetic:' for cases no capture holds. Labels proposed by Claude from D-12 to D-16 and approved by the user at the plan 26-01 checkpoint (D-27).",
+  "rows": [
+    {
+      "id": "critique-kev-unlabelled",
+      "title": "U.S. CISA adds Acronis Backup flaw to its Known Exploited Vulnerabilities catalog",
+      "source": "Security Affairs",
+      "sourceType": "news",
+      "cves": [
+        "CVE-2026-87887"
+      ],
+      "signals": {
+        "CVE-2026-87887": {
+          "kev": {
+            "added": "2026-12-02"
+          }
+        }
+      },
+      "expect": {
+        "band": "critical",
+        "claim": null,
+        "incident": null,
+        "reason": "2026-11-10 critique case (D-09): an actively exploited story with no label. KEV listed 5 days before now (inside the 30-day window, D-17) makes it Critical from the signal alone; 'Known Exploited Vulnerabilities' is the catalog name, not a claim.",
+        "sentence": "In CISA KEV since 2 Dec · CVSS not yet scored"
+      },
+      "origin": "real: golden real-2026-12-05 (title, source, CVE). The 2026-11-10 critique headline itself was not preserved, so this real KEV headline stands in; the KEV date is a recorded input 5 days before now, not the real listing date."
+    },
+    {
+      "id": "critique-cvss-10",
+      "title": "TeamViewer Warns of Critical CVSS 10.0 Flaw That Could Allow Remote Code Execution",
+      "source": "The Hacker News",
+      "sourceType": "news",
+      "cves": [
+        "CVE-2026-125690"
+      ],
+      "signals": {
+        "CVE-2026-125690": {
+          "cvss": {
+            "score": 10,
+            "source": "CNA",
+            "version": "3.1"
+          }
+        }
+      },
+      "expect": {
+        "band": "high",
+        "claim": null,
+        "incident": null,
+        "reason": "2026-11-10 critique case (D-09): a CVSS 10.0 story was labelled HIGH with the reason 'Critical severity'. CVSS >= 9.0 is High, never Critical (D-19), and the reason reads as severity with its source. No exploitation is claimed.",
+        "sentence": "Severity: CVSS 10.0 (CNA, v3.1)"
+      },
+      "origin": "real: live feed 2026-12-07 (title, source, CVE). The 2026-11-10 critique headline itself was not preserved, so this real CVSS 10.0 headline stands in; the CVSS record is a recorded input."
+    },
+    {
+      "id": "neg-no-evidence",
+      "title": "Citrix patches NetScaler flaw, says there is no evidence of exploitation",
+      "source": "Bleeping Computer",
+      "sourceType": "news",
+      "cves": [
+        "CVE-2026-100001"
+      ],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "IMP-03 named phrase 'no evidence of exploitation': a negated claim raises nothing (D-16)."
+      },
+      "origin": "synthetic: IMP-03 names the phrase 'no evidence of exploitation'; no capture holds a headline with it."
+    },
+    {
+      "id": "neg-not-exploited",
+      "title": "Proof-of-concept code published for Veeam Backup flaw",
+      "summary": "Researchers released working code for the flaw. The vendor says the bug has not been exploited in the wild and urges customers to update.",
+      "source": "SecurityWeek",
+      "sourceType": "news",
+      "cves": [
+        "CVE-2026-100002"
+      ],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "IMP-03 named phrase 'not exploited' sits in the summary, not the title: a negation in the summary raises nothing (D-16)."
+      },
+      "origin": "synthetic: IMP-03 names the phrase 'not exploited'; no capture holds it, and the summary is written for the corpus, never publisher text."
+    },
+    {
+      "id": "zdi-initiative",
+      "title": "Trend Micro's Zero Day Initiative publishes details of three unpatched Veeam flaws",
+      "source": "Help Net Security",
+      "sourceType": "news",
+      "cves": [],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "IMP-03 named false trigger: the program name 'Zero Day Initiative' is not zero-day wording (D-15)."
+      },
+      "origin": "synthetic: IMP-03 names the phrase 'Zero Day Initiative' in news text; the captures only hold it as a source name."
+    },
+    {
+      "id": "zdi-0day",
+      "title": "ZDI-26-1069: (0Day) BusyBox ftpd Directory Traversal Arbitrary File Read and Write Vulnerability",
+      "source": "Zero Day Initiative Published Advisories",
+      "sourceType": "advisory",
+      "cves": [],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "RESEARCH Pitfall 2: '(0Day)' means disclosed without a vendor patch, not exploited; an advisory-source rule would otherwise make 56 of 200 ZDI items Critical."
+      },
+      "origin": "real: ZDI RSS 2026-12-07 (title, source, source type)"
+    }
+  ]
+}
