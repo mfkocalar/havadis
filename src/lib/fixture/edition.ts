@@ -34,6 +34,18 @@ export const FIXTURE_TWELVE_CVE_TITLE =
 /** The title of the one story whose summary is the empty string. */
 export const FIXTURE_EMPTY_SUMMARY_TITLE = "Fixture Executive Digest runs a short item with no summary at all";
 
+/** Phase 26 (D-09): the 2026-11-10 critique case where attackers exploit a recently KEV-listed CVE. */
+export const FIXTURE_KEV_CRITIQUE_TITLE = "Fixture CERT says attackers exploit CVE-2099-10101 in the Zorblax file gateway";
+
+/** Phase 26 (D-09): the critique case whose only signal is CVSS 10.0, so it is High, never "Critical severity". */
+export const FIXTURE_CVSS_CRITIQUE_TITLE = "Fixture Wire reports a CVSS 10.0 flaw, CVE-2099-10102, in the Quillmeet meeting tool";
+
+/** Phase 26: the lead title of the every-part story (two sources, the same two subject CVEs, 2 independent publishers). */
+export const FIXTURE_EVERY_PART_TITLE = "Fixture Ministry Bulletin confirms CVE-2099-10201 and CVE-2099-10202 flaws in the Brindle edge gateway";
+
+/** Phase 26: the story whose CVSS source reads unavailable while EPSS raises it. */
+export const FIXTURE_CVSS_UNAVAILABLE_TITLE = "Fixture Intel Brief tracks a flaw, CVE-2099-10301, in the Tarnwick chat server";
+
 /** One fictional incident reported by five sources: five URLs, five titles that normalise differently, one story once clustered (DUP-01). */
 export const FIXTURE_CLUSTER_TITLES: readonly string[] = [
   "Fixtureland Freight confirms breach of its dispatch portal",
@@ -80,12 +92,14 @@ export const FIXTURE_MENTIONED_CVES: Record<string, string[]> = {
  * `publishedAt` is `now` minus a fixed number of minutes, so the same `now`
  * always gives the same edition.
  *
- * Composed, the edition fills all 7 sections: Vulnerabilities 10 and
+ * Composed, the edition fills all 7 sections: Vulnerabilities 14 and
  * Advisories 9 (both collapse behind an expander), Ransomware exactly 8 (the
  * no-collapse boundary), Breaches 1 (the 5-copy cluster), and the rest small. It
  * covers all 6 source tiers and 6 source types, and critical, high and normal
  * importance. The CVE stories use CVE-2099-10001 to 10005 (10001 and 10003 KEV,
- * 10002 SSVC active, 10004 SSVC poc, 10005 no EPSS row) and the 12-CVE title
+ * 10002 SSVC active, 10004 SSVC poc, 10005 no EPSS row), 10101 (recent KEV),
+ * 10102 (CVSS 10.0 only), 10201 and 10202 (one story from two sources, every
+ * signal part on 10201) and 10301 (CVSS unavailable), and the 12-CVE title
  * uses CVE-2099-30001 to 30012.
  */
 export function fixtureArticles(now: number): Article[] {
@@ -122,6 +136,12 @@ export function fixtureArticles(now: number): Article[] {
     story(CERT, "twelve-cves", 3, FIXTURE_TWELVE_CVE_TITLE, "A fictional bulletin that names twelve fictional identifiers in its headline."),
     story(INTEL, "cve-2099-10003-10004", 15, "Fixture Intel Brief links CVE-2099-10003 and CVE-2099-10004 to a fictional gateway", "A fictional brief on two fictional identifiers affecting one fictional gateway."),
     story(MINISTRY, "router-flaw", 8, "Fixture Ministry Bulletin says a fictional router flaw is actively exploited", "Tracked as CVE-2099-10005 in a fictional router line, with no fix date given."),
+    // Phase 26 (D-09, UI-SPEC): the two 2026-11-10 critique cases, the every-part story (two sources, the same two CVEs) and the CVSS-unavailable story.
+    story(CERT, "attackers-exploit", 18, FIXTURE_KEV_CRITIQUE_TITLE, "A fictional bulletin on a fictional flaw used against fictional gateways."),
+    story(WIRE, "cvss-ten", 26, FIXTURE_CVSS_CRITIQUE_TITLE, "A fictional report on a fictional flaw with a fictional top score."),
+    story(CERT, "gateway-two-cves", 2, "Fixture CERT details attacks on CVE-2099-10201 and CVE-2099-10202 in the Brindle edge gateway", "A fictional write-up of two fictional flaws in one fictional gateway."),
+    story(MINISTRY, "gateway-two-cves-confirmed", 4, FIXTURE_EVERY_PART_TITLE, "A fictional vendor confirms two fictional flaws in its fictional gateway."),
+    story(INTEL, "cvss-unavailable", 38, FIXTURE_CVSS_UNAVAILABLE_TITLE, "A fictional brief on a fictional flaw in a fictional chat server."),
     story(LABS, "login-library", 55, "Fixture Labs explains a fictional vulnerability in a sample login library", "A calm explainer on how a fictional library mishandles a fictional token."),
     story(VENDOR, "storage-vulnerability", 70, "Fixture Vendor Blog describes a vulnerability in a demo storage appliance", "A fictional vendor describes a fictional fix for a fictional appliance."),
     story(WIRE, "plugin-flaw", 85, "Fixture Wire covers a flaw in a sample content plugin", "A fictional report on a fictional plugin used by fictional sites."),

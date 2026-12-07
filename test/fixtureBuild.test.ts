@@ -5,7 +5,11 @@ import path from "node:path";
 import {
   FIXTURE_CLUSTER_TITLES,
   FIXTURE_CLUSTER_URLS,
+  FIXTURE_CVSS_CRITIQUE_TITLE,
+  FIXTURE_CVSS_UNAVAILABLE_TITLE,
   FIXTURE_EMPTY_SUMMARY_TITLE,
+  FIXTURE_EVERY_PART_TITLE,
+  FIXTURE_KEV_CRITIQUE_TITLE,
   FIXTURE_LONG_TITLE,
   FIXTURE_MARKER_TITLE,
   FIXTURE_TOKEN,
@@ -13,6 +17,7 @@ import {
   FIXTURE_TWELVE_CVE_TITLE,
   FIXTURE_UNBROKEN_TITLE,
 } from "../src/lib/fixture/edition.ts";
+import { nvdUrl } from "../src/lib/cveChips.ts";
 import { storyId } from "../src/lib/pipeline/storyId.ts";
 
 /**
@@ -215,4 +220,49 @@ test("built feeds carry the story id as guid and id, and /feeds announces the ch
   assert.equal(jsonItem?.id, id);
   assert.ok(FEEDS_HTML.includes('id="changes"'));
   assert.ok(FEEDS_HTML.includes("Slack RSS"));
+});
+
+/** The `data-why-it-matters` paragraph of the article holding `title`: its inner HTML and its visible text. */
+function whyLine(title: string): { inner: string; text: string } | null {
+  const chunk = articleChunks(mainHtml(html)).find((c) => c.includes(title));
+  assert.ok(chunk, `no article for ${title.slice(0, 40)}`);
+  const m = chunk.match(/<p data-why-it-matters[^>]*>([\s\S]*?)<\/p>/);
+  if (m === null) return null;
+  return { inner: m[1], text: m[1].replace(/<!-- -->/g, "").replace(/<[^>]+>/g, "") };
+}
+
+test("the critique stories show their sentence under the title, with the exact classes and no accent colour", (t) => {
+  if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
+  const kev = whyLine(FIXTURE_KEV_CRITIQUE_TITLE);
+  assert.ok(kev, "the KEV critique story has a sentence");
+  assert.match(kev.text, /^In CISA KEV since \d{1,2} [A-Z][a-z]{2} \u00b7 CVSS not yet scored$/);
+  assert.equal(whyLine(FIXTURE_CVSS_CRITIQUE_TITLE)?.text, "Severity: CVSS 10.0 (CNA, v3.1)");
+  assert.ok(whyLine(FIXTURE_CVSS_UNAVAILABLE_TITLE)?.text.endsWith("CVSS data unavailable"));
+  const chunk = articleChunks(mainHtml(html)).find((c) => c.includes(FIXTURE_KEV_CRITIQUE_TITLE)) ?? "";
+  const tag = chunk.match(/<p data-why-it-matters[^>]*>/)?.[0] ?? "";
+  assert.match(tag, /class="mt-1 max-w-prose text-meta text-ink-muted break-words"/);
+  assert.doesNotMatch(tag, /red|accent|line-clamp/);
+});
+
+test("a normal story renders no sentence line and no placeholder", (t) => {
+  if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
+  assert.equal(whyLine(FIXTURE_EMPTY_SUMMARY_TITLE), null);
+  assert.equal(whyLine(FIXTURE_LONG_TITLE), null);
+});
+
+test("the every-part story leads with the strongest CVE as the only link in its sentence", (t) => {
+  if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
+  const line = whyLine(FIXTURE_EVERY_PART_TITLE);
+  assert.ok(line, "the every-part story has a sentence");
+  assert.match(line.text, /^CVE-2099-10201 \(\+1 more CVE\) \u00b7 In CISA KEV since /);
+  assert.match(line.text, / \u00b7 CISA SSVC: exploitation active \u00b7 EPSS 0\.42 \(97th percentile\) \u00b7 CVSS 9\.8 \(CNA, v3\.1\) \u00b7 2 independent publishers$/);
+  assert.equal([...line.inner.matchAll(/<a\b/g)].length, 1);
+  assert.match(line.inner, /<a href="https:\/\/nvd\.nist\.gov\/vuln\/detail\/CVE-2099-10201" target="_blank" rel="noopener noreferrer" class="[^"]*min-h-6[^"]*font-mono"/);
+});
+
+test("an id that fails the CVE shape gets no link (nvdUrl returns null)", () => {
+  for (const bad of ["CVE-2099-123", "cve-2099-10201", "CVE-2099-10201 ", "CVE-2099-10201\"><b>", "", "javascript:alert(1)"]) {
+    assert.equal(nvdUrl(bad), null, bad);
+  }
+  assert.equal(nvdUrl("CVE-2099-10201"), "https://nvd.nist.gov/vuln/detail/CVE-2099-10201");
 });

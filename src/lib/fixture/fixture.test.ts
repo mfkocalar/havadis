@@ -8,8 +8,13 @@ import { fixtureSourceViews } from "./health.ts";
 import { fixtureEpssStates, fixtureKevMap, fixtureSignals, fixtureSsvcState } from "./enrichment.ts";
 import { uniqueCves } from "../enrichment/enrich.ts";
 import { extractCves } from "../pipeline/extractCves.ts";
+import { kevRecentDate, whyText } from "../importance/why.ts";
 import {
   FIXTURE_CLUSTER_TITLES,
+  FIXTURE_CVSS_CRITIQUE_TITLE,
+  FIXTURE_CVSS_UNAVAILABLE_TITLE,
+  FIXTURE_EVERY_PART_TITLE,
+  FIXTURE_KEV_CRITIQUE_TITLE,
   FIXTURE_CLUSTER_URLS,
   FIXTURE_EMPTY_SUMMARY_TITLE,
   FIXTURE_LONG_TITLE,
@@ -39,6 +44,12 @@ test("all 7 sections are non-empty, in display order", () => {
     page.sections.map((g) => g.section),
     [...SECTION_DISPLAY_ORDER],
   );
+});
+
+test("the section counts match the fixture's stories: Vulnerabilities 14, Advisories 9, Ransomware 8", () => {
+  assert.equal(countBySection.get("Vulnerabilities"), 14);
+  assert.equal(countBySection.get("Advisories"), 9);
+  assert.equal(countBySection.get("Ransomware"), 8);
 });
 
 test("two sections hold 9 or more rows and one holds exactly 8", () => {
@@ -144,6 +155,61 @@ test("stories name no real outlet or vendor: fixture.test URLs, CVE IDs in 2099"
     for (const id of `${a.title} ${a.summary}`.match(/CVE-\d{4}-\d+/g) ?? []) {
       assert.match(id, /^CVE-2099-/, id);
     }
+  }
+});
+
+const storyOf = (title: string) => {
+  const row = rows.find((a) => a.title === title);
+  assert.ok(row, `missing ${title.slice(0, 40)}`);
+  return row;
+};
+const sentenceOf = (title: string) => {
+  const row = storyOf(title);
+  assert.ok(row.why !== null, `no sentence for ${title.slice(0, 40)}`);
+  return whyText(row.why);
+};
+
+test("critique case 1: the KEV-listed story is Critical and its sentence starts In CISA KEV since", () => {
+  assert.equal(storyOf(FIXTURE_KEV_CRITIQUE_TITLE).importance, "critical");
+  assert.equal(sentenceOf(FIXTURE_KEV_CRITIQUE_TITLE), `In CISA KEV since ${kevRecentDate("2099-05-30")} \u00b7 CVSS not yet scored`);
+});
+
+test("critique case 2: CVSS 10.0 alone is High with the Severity sentence, never Critical severity", () => {
+  assert.equal(storyOf(FIXTURE_CVSS_CRITIQUE_TITLE).importance, "high");
+  assert.equal(sentenceOf(FIXTURE_CVSS_CRITIQUE_TITLE), "Severity: CVSS 10.0 (CNA, v3.1)");
+});
+
+test("a listed CVSS source that reads unavailable ends the sentence with CVSS data unavailable", () => {
+  assert.equal(storyOf(FIXTURE_CVSS_UNAVAILABLE_TITLE).importance, "high");
+  const text = sentenceOf(FIXTURE_CVSS_UNAVAILABLE_TITLE);
+  assert.ok(text.startsWith("EPSS 0.18 (88th percentile)"), text);
+  assert.ok(text.endsWith("CVSS data unavailable"), text);
+});
+
+test("the every-part story has 2 subject CVEs, 2 independent publishers and every signal part in order", () => {
+  const row = storyOf(FIXTURE_EVERY_PART_TITLE);
+  assert.equal(row.cves.length, 2);
+  assert.equal(row.independentPublishers, 2);
+  assert.equal(row.importance, "critical");
+  assert.equal(
+    sentenceOf(FIXTURE_EVERY_PART_TITLE),
+    [
+      "CVE-2099-10201 (+1 more CVE)",
+      `In CISA KEV since ${kevRecentDate("2099-05-23")}`,
+      "CISA SSVC: exploitation active",
+      "EPSS 0.42 (97th percentile)",
+      "CVSS 9.8 (CNA, v3.1)",
+      "2 independent publishers",
+    ].join(" \u00b7 "),
+  );
+  const lead = row.why?.[0][0];
+  assert.deepEqual(lead, { text: "CVE-2099-10201", mono: true, cve: "CVE-2099-10201" });
+});
+
+test("no fixture sentence contains Critical severity, and a normal story has no sentence", () => {
+  for (const a of rows) {
+    if (a.importance === "normal") assert.equal(a.why, null, a.title);
+    else assert.ok(!whyText(a.why ?? []).includes("Critical severity"), a.title);
   }
 });
 

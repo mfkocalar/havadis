@@ -26,6 +26,10 @@ export function fixtureKevMap(now: number): KevMap {
     entries: {
       "CVE-2099-10001": { added: isoDay(now - 5 * DAY_MS), due: isoDay(now + 16 * DAY_MS), ransomware: true },
       "CVE-2099-10003": { added: isoDay(now - 3 * 365 * DAY_MS), due: "", ransomware: false },
+      // The 2026-11-10 critique case: attackers exploit it, so it is recent and Critical (D-09).
+      "CVE-2099-10101": { added: isoDay(now - 2 * DAY_MS), due: isoDay(now + 19 * DAY_MS), ransomware: false },
+      // The every-part story's strongest CVE.
+      "CVE-2099-10201": { added: isoDay(now - 9 * DAY_MS), due: isoDay(now + 12 * DAY_MS), ransomware: false },
     },
   };
 }
@@ -33,6 +37,8 @@ export function fixtureKevMap(now: number): KevMap {
 const FIXTURE_EPSS: Readonly<Record<string, { score: number; percentile: number }>> = {
   "CVE-2099-10002": { score: 0.42, percentile: 0.97 },
   "CVE-2099-10004": { score: 0.03, percentile: 0.62 },
+  "CVE-2099-10201": { score: 0.42, percentile: 0.97 },
+  "CVE-2099-10301": { score: 0.18, percentile: 0.88 },
 };
 
 /** Scored CVSS for some fixture IDs; an ID outside the table reads `unscored`. */
@@ -40,13 +46,19 @@ const FIXTURE_CVSS: Readonly<Record<string, Extract<CvssState, { state: "scored"
   "CVE-2099-10001": { state: "scored", score: 9.8, source: "CNA", version: "3.1" },
   "CVE-2099-10002": { state: "scored", score: 8.1, source: "CISA-ADP", version: "3.1" },
   "CVE-2099-10004": { state: "scored", score: 6.5, source: "CNA", version: "3.1" },
+  // The CVSS-only critique case: High, never "Critical severity" (D-09).
+  "CVE-2099-10102": { state: "scored", score: 10, source: "CNA", version: "3.1" },
+  "CVE-2099-10201": { state: "scored", score: 9.8, source: "CNA", version: "3.1" },
 };
 
 /**
  * Per-ID sources that read `unavailable` in `fixtureSignals`, over any other
- * table. Empty until plan 26-05 adds the first entry.
+ * table. The one entry has EPSS raising the story, so its sentence ends
+ * `CVSS data unavailable`.
  */
-export const FIXTURE_UNAVAILABLE: Readonly<Record<string, readonly ("kev" | "ssvc" | "epss" | "cvss")[]>> = {};
+export const FIXTURE_UNAVAILABLE: Readonly<Record<string, readonly ("kev" | "ssvc" | "epss" | "cvss")[]>> = {
+  "CVE-2099-10301": ["cvss"],
+};
 
 /**
  * A state for every input ID that matches `CVE_ID_SHAPE`, each ID once:
@@ -66,11 +78,12 @@ export function fixtureEpssStates(ids: readonly string[], now: number = Date.UTC
 }
 
 /**
- * `assessed` with exploitation `active` for CVE-2099-10002, `assessed` with
- * `poc` for CVE-2099-10004, and `not-assessed` for every other ID.
+ * `assessed` with exploitation `active` for CVE-2099-10002 and CVE-2099-10201,
+ * `assessed` with `poc` for CVE-2099-10004, and `not-assessed` for every other
+ * ID.
  */
 export function fixtureSsvcState(id: string): CacheableSsvcState {
-  if (id === "CVE-2099-10002") {
+  if (id === "CVE-2099-10002" || id === "CVE-2099-10201") {
     return { state: "assessed", exploitation: "active", automatable: "yes", technicalImpact: "total" };
   }
   if (id === "CVE-2099-10004") {

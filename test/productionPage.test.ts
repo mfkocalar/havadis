@@ -278,9 +278,12 @@ test("every article card shows exactly one source-type label after the tier pill
     assert.ok(pillIndex !== -1, "expected the tier tag (title=\"Source category: ...\") in the card");
     assert.ok(labelIndex > pillIndex, "the type label must come after the tier tag");
 
-    const nvdIndex = card.indexOf("nvd.nist.gov");
+    // The why-it-matters sentence sits above the source line and may hold the
+    // strongest CVE link (Phase 26 D-22); it is not a chip, so it is skipped here.
+    const chipsHtml = card.replace(/<p data-why-it-matters[^>]*>[\s\S]*?<\/p>/, "");
+    const nvdIndex = chipsHtml.indexOf("nvd.nist.gov");
     if (nvdIndex !== -1) {
-      assert.ok(labelIndex < nvdIndex, "the type label must come before the first CVE chip");
+      assert.ok(chipsHtml.indexOf(label[0]) < nvdIndex, "the type label must come before the first CVE chip");
     }
   }
   t.diagnostic(`checked ${cards.length} cards`);

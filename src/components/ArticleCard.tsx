@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import clsx from "clsx";
 import { AlsoReportedMore } from "@/components/AlsoReportedMore";
 import { ArticleActions } from "@/components/ArticleActions";
@@ -7,8 +8,8 @@ import { SourceTierBadge } from "@/components/SourceTierBadge";
 import { SourceTypeLabel } from "@/components/SourceTypeLabel";
 import { CveChips } from "@/components/CveChips";
 import { planAlsoReported } from "@/lib/alsoReported";
-import { planMentionedCves } from "@/lib/cveChips";
-import type { CveEnrichment, Importance, Story, StoryMember } from "@/lib/types";
+import { nvdUrl, planMentionedCves } from "@/lib/cveChips";
+import type { CveEnrichment, Importance, Story, StoryMember, WhyRun } from "@/lib/types";
 
 /**
  * The complete UI-02 article, laid out as one row of the hazard manifest:
@@ -24,7 +25,7 @@ import type { CveEnrichment, Importance, Story, StoryMember } from "@/lib/types"
  * feed fields are untrusted external input (threat T-01-07). This stays a
  * Server Component, so no client JavaScript is needed anywhere in this file.
  *
- * Layout: the story cell reads headline, the importance reason, summary,
+ * Layout: the story cell reads headline, the why-it-matters sentence, summary,
  * then the source line (source, tier tag, source-type label: SRC-01, see
  * `SourceTypeLabel.tsx`), then, only when the story names other CVEs, the quiet
  * plain-text "Also mentions" line (ENR-09). The CVE panels follow in their own signal cell, so
@@ -63,11 +64,6 @@ const IMPORTANCE_PLACARD: Record<Exclude<Importance, "normal">, { label: string;
   },
 };
 
-const REASON_TONE: Record<Exclude<Importance, "normal">, string> = {
-  critical: "text-red-700 dark:text-red-400",
-  high: "text-stone-800 dark:text-stone-200",
-};
-
 /**
  * Grid areas per width. Below 768px: placard + age, story, signals + actions.
  * From 768px a placard column opens on the left. From 1280px every field has
@@ -86,6 +82,24 @@ function OutletLink({ member }: { member: StoryMember }) {
       {member.source}
     </a>
   );
+}
+
+/**
+ * One run of the "why it matters" sentence as plain JSX text (D-22, D-23). A
+ * `cve` run is a link only when `nvdUrl` re-validates the id; otherwise, like
+ * any other value token, it is mono text. The href never comes from a string
+ * built here.
+ */
+function WhyRunView({ run }: { run: WhyRun }) {
+  const href = run.cve === undefined ? null : nvdUrl(run.cve);
+  if (href !== null) {
+    return (
+      <a href={href} target="_blank" rel="noopener noreferrer" className={clsx(OUTLET_LINK, "font-mono")}>
+        {run.text}
+      </a>
+    );
+  }
+  return run.mono === true || run.cve !== undefined ? <span className="font-mono">{run.text}</span> : <>{run.text}</>;
 }
 
 export function ArticleCard({
@@ -146,9 +160,21 @@ export function ArticleCard({
             </a>
           </h3>
 
-          {level !== null ? (
-            <p className={clsx("mt-1 text-sm font-semibold", REASON_TONE[level])}>
-              {article.importanceReason}
+          {/*
+           * D-23: the sentence only for Critical and High, one ink-muted Meta
+           * line with no clamp (a clamp could hide an "unavailable" tail). Both
+           * bands look the same; the placard carries the band.
+           */}
+          {level !== null && article.why !== null ? (
+            <p data-why-it-matters className="mt-1 max-w-prose text-meta text-ink-muted break-words">
+              {article.why.map((part, i) => (
+                <Fragment key={i}>
+                  {i > 0 ? " · " : null}
+                  {part.map((run, j) => (
+                    <WhyRunView key={j} run={run} />
+                  ))}
+                </Fragment>
+              ))}
             </p>
           ) : null}
 

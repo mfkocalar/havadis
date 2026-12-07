@@ -96,7 +96,7 @@ test("HAVADIS_FIXTURE_EDITION is not set in the npm test process", () => {
   );
 });
 
-test("snapshot.ts routes both cache seams through fixtureCacheKey exactly twice", () => {
+test("snapshot.ts routes its one cache seam through fixtureCacheKey exactly once", () => {
   const text = readFileSync(new URL("../snapshot.ts", import.meta.url), "utf8");
-  assert.equal(text.split("[fixtureCacheKey(key)]").length - 1, 2);
+  assert.equal(text.split("[fixtureCacheKey(key)]").length - 1, 1);
 });
