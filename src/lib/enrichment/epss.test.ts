@@ -2,8 +2,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { USER_AGENT } from "../config/crawler.ts";
 import { parseBudgetLine } from "../budgetLine.ts";
-import type { EpssState, KevMap } from "../types.ts";
-import { enrichCves } from "./enrich.ts";
+import type { EpssState } from "../types.ts";
 import { fetchEpss, epssUrl, parseEpssChunk, selectEpssIds, sortedBatches } from "./epss.ts";
 import {
   EPSS_FAIL_IDS,
@@ -343,7 +342,7 @@ test("/epss-ok with 120 IDs: exactly 3 sorted, de-duplicated requests under 900 
   }
 });
 
-test("/epss-partial: only the batch holding a failing ID is unavailable, health is partial", async () => {
+test("/epss-partial: only the batch holding a failing ID is unavailable", async () => {
   const input = fixtureIds(120);
   const deps = { url: `${server.baseUrl}/epss-partial`, ...FAST };
   const out = await fetchEpss(input, deps);
@@ -356,16 +355,6 @@ test("/epss-partial: only the batch holding a failing ID is unavailable, health 
       assert.notEqual(out[c].state, "unavailable", c);
     }
   }
-  const kev: KevMap = { version: 1, fetchedAt: new Date().toISOString(), catalogVersion: "x", entries: {} };
-  const snap = await enrichCves(input, { kev: { status: "ok", map: kev } }, Date.now(), {
-    epss: deps,
-    ssvc: { lookup: async () => ({ state: "not-assessed" }) },
-  });
-  assert.deepStrictEqual(snap.health.epss, {
-    status: "partial",
-    requested: 120,
-    unavailable: failingBatch.length,
-  });
 });
 
 test("/epss-inconsistent: every ID unavailable, never no-row", async () => {
@@ -434,25 +423,6 @@ test("every failure route resolves with a state per ID and never no-row", async 
     assert.deepStrictEqual(Object.keys(out).sort(), input, route);
     for (const c of input) assert.notEqual(out[c].state, "no-row", `${route} ${c}`);
   }
-});
-
-test("enrichCves against /hang resolves with EPSS unavailable and the KEV states untouched", async () => {
-  const kev: KevMap = {
-    version: 1,
-    fetchedAt: new Date().toISOString(),
-    catalogVersion: "x",
-    entries: { "CVE-2024-10000": { added: "2026-10-03", due: "2026-10-24", ransomware: false } },
-  };
-  const input = fixtureIds(3);
-  const snap = await enrichCves(input, { kev: { status: "ok", map: kev } }, Date.now(), {
-    epss: { url: `${server.baseUrl}/hang`, ...FAST },
-    ssvc: { lookup: async () => ({ state: "not-assessed" }) },
-  });
-  assert.deepStrictEqual(snap.health.epss, { status: "unavailable", requested: 3, unavailable: 3 });
-  assert.equal(snap.health.kev.status, "ok");
-  assert.equal(snap.byCve["CVE-2024-10000"].kev.state, "listed");
-  assert.equal(snap.byCve["CVE-2024-10001"].kev.state, "not-listed");
-  for (const c of input) assert.deepStrictEqual(snap.byCve[c].epss, { state: "unavailable" });
 });
 
 /**

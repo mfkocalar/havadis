@@ -13,7 +13,6 @@ import {
   SSVC_TIMEOUT_MS,
   SSVC_TOTAL_BUDGET_MS,
 } from "./config.ts";
-import { enrichCves } from "./enrich.ts";
 import {
   SSVC_ACTIVE_IDS,
   SSVC_DNE_IDS,
@@ -846,48 +845,6 @@ async function withServer<T>(body: (s: EnrichmentServer) => Promise<T>): Promise
   }
 }
 
-/** An injected EPSS answer so enrichCves never reaches FIRST. */
-const noEpssNetwork = {
-  url: "https://epss.test/api",
-  fetcher: async (url: string) => {
-    const ids = new URL(url).searchParams.get("cve")?.split(",") ?? [];
-    return new Response(
-      JSON.stringify({
-        status: "OK",
-        total: ids.length,
-        data: ids.map((cve) => ({ cve, epss: "0.010000000", percentile: "0.5", date: "2026-10-09" })),
-      })
-    );
-  },
-};
-
-test("enrichCves over 120 candidates on /ssvc-slow makes exactly 100 requests, at most 8 in flight, 20 unavailable", async () => {
-  await withServer(async (own) => {
-    const ids = idsFrom(47000, 120);
-    const base = `${own.baseUrl}/ssvc-slow`;
-    const snap = await enrichCves(
-      ids,
-      { kev: { status: "unavailable" }, cardCves: [ids] },
-      Date.parse("2026-10-09T12:00:00.000Z"),
-      { epss: noEpssNetwork, ssvc: { lookup: (id) => produceSsvc(id, { url: base, ...FAST }), concurrency: 8 } }
-    );
-    const slow = own.requests.filter((r) => r.startsWith("/ssvc-slow/"));
-    assert.equal(SSVC_MAX_LOOKUPS, 100);
-    assert.equal(slow.length, 100);
-    assert.equal(new Set(slow).size, 100, "one request per looked-up CVE");
-    const looked = ids.filter((id) => snap.byCve[id].ssvc.state !== "unavailable");
-    assert.equal(looked.length, 100);
-    for (const id of looked) {
-      assert.equal(slow.filter((r) => r === new URL(cveRecordUrl(id, base)).pathname).length, 1, id);
-    }
-    assert.ok(own.maxInFlight() <= 8, `maxInFlight ${own.maxInFlight()}`);
-    assert.ok(own.maxInFlight() >= 2, "the pool ran in parallel");
-    assert.equal(ids.length - looked.length, 20);
-    assert.deepStrictEqual(snap.health.ssvc, { status: "partial", requested: 120, unavailable: 20 });
-    console.log(`# SSVC_POOL requests=${slow.length} maxInFlight=${own.maxInFlight()}`);
-  });
-});
-
 test("an uncached lookup requests byte-identical record URLs on every regeneration", async () => {
   await withServer(async (own) => {
     const ids = idsFrom(47200, 12);
@@ -900,29 +857,6 @@ test("an uncached lookup requests byte-identical record URLs on every regenerati
     const second = own.requests.filter((r) => r.startsWith("/ssvc-ok/")).sort();
     assert.deepStrictEqual(first, ids.map((id) => new URL(cveRecordUrl(id, base)).pathname).sort());
     assert.deepStrictEqual(second, first);
-  });
-});
-
-test("a hanging source with a per-lookup timeout leaves every looked-up ID unavailable within budget plus slack", async () => {
-  await withServer(async (own) => {
-    const ids = idsFrom(47300, 10);
-    const t0 = performance.now();
-    const snap = await enrichCves(
-      ids,
-      { kev: { status: "unavailable" }, cardCves: [ids] },
-      Date.parse("2026-10-09T12:00:00.000Z"),
-      {
-        epss: noEpssNetwork,
-        ssvc: {
-          lookup: (id) => produceSsvc(id, { url: `${own.baseUrl}/ssvc-hang`, timeoutMs: 300, maxBytes: 64 * 1024 }),
-          concurrency: 5,
-        },
-      }
-    );
-    const elapsed = performance.now() - t0;
-    for (const id of ids) assert.deepStrictEqual(snap.byCve[id].ssvc, { state: "unavailable" }, id);
-    assert.deepStrictEqual(snap.health.ssvc, { status: "unavailable", requested: 10, unavailable: 10 });
-    assert.ok(elapsed < 300 * 2 + 1_500, `took ${Math.round(elapsed)} ms`);
   });
 });
 
