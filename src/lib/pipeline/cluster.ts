@@ -5,7 +5,7 @@ import {
   TRUST_RANK,
 } from "../config/clusterLexicon.ts";
 import { SOURCES } from "../config/sources.ts";
-import type { ClassifiedArticle, Importance, Story } from "../types.ts";
+import type { ClassifiedArticle, Story } from "../types.ts";
 import { canonicalizeUrl } from "./canonicalizeUrl.ts";
 import { isDistinctive, matches, toMatchSide } from "./clusterRules.ts";
 import type { MatchSide } from "./clusterRules.ts";
@@ -32,7 +32,6 @@ const isRewriter = (source: string): boolean => BY_NAME.get(source)?.relation ==
 const familyOf = (source: string): string => BY_NAME.get(source)?.family ?? source;
 
 const WINDOW_MS = CLUSTER_WINDOW_HOURS * 3_600_000;
-const IMPORTANCE_RANK: Record<Importance, number> = { critical: 2, high: 1, normal: 0 };
 
 type Copy = { a: ClassifiedArticle; canon: string; time: number };
 type Unit = { canon: string; copies: Copy[]; anchor: Copy; side: MatchSide };
@@ -78,9 +77,6 @@ function buildStory(c: Cluster): Story {
 
   const families = new Set(copies.filter((x) => !isRewriter(x.a.source)).map((x) => familyOf(x.a.source)));
 
-  let strongest = lead;
-  for (const x of leadFirst) if (IMPORTANCE_RANK[x.a.importance] > IMPORTANCE_RANK[strongest.a.importance]) strongest = x;
-
   const id = c.id;
   const memberIds = [...new Set([id, ...leadFirst.flatMap((x) => [storyId(x.a.url), articleId(x.a.url)])])];
 
@@ -88,11 +84,10 @@ function buildStory(c: Cluster): Story {
     ...lead.a,
     id,
     cves: [...new Set(leadFirst.flatMap((x) => x.a.cves))],
-    importance: strongest.a.importance,
-    importanceReason: strongest.a.importanceReason,
     members,
     independentPublishers: families.size,
     memberIds,
+    // D-04: the band is assessed after clustering; the lead's placeholders stand until then.
     why: null,
   };
 }

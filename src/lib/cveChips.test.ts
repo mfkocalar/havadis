@@ -372,7 +372,7 @@ test("planMentionedCves: a subject ID is never repeated", () => {
 test("invariant: only subject CVEs reach enrichment, importance, chips and feeds (ENR-09)", () => {
   for (const file of [
     "src/lib/enrichment/enrich.ts",
-    "src/lib/pipeline/importance.ts",
+    "src/lib/importance/assess.ts",
     "src/components/CveChips.tsx",
     "src/lib/feeds/buildFeed.ts",
   ]) {

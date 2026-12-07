@@ -126,7 +126,7 @@ Failure policy, one sentence each. Edition: the last good edition is kept, and a
 | Ranking weights | `src/lib/config/ranking.ts` |
 | Per-section story cap (6 shown, the rest behind "Show all" once at least 3 would be hidden) | `src/lib/config/frontPageLayout.ts` |
 | KEV, EPSS and SSVC tunables (feed URLs, cache windows, lookup cap, size caps, timeouts, batch size) | `src/lib/enrichment/config.ts` |
-| Importance rules (critical / high / normal) | `src/lib/pipeline/importance.ts` |
+| Importance rules (critical / high / normal) | `src/lib/importance/assess.ts` |
 
 `SITE_URL` sets the public origin used for absolute links in feeds and metadata (e.g. `https://havadis-news.vercel.app`). It falls back to `http://localhost:4000`; set it in production. The crawler's contact URL points at this site's `/about` page.
 

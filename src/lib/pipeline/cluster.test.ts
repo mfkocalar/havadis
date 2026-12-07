@@ -273,7 +273,7 @@ test("stories are JSON-safe and the input is not mutated", () => {
   assert.deepStrictEqual(JSON.parse(JSON.stringify(stories)), stories);
 });
 
-test("D-24: the story takes the strongest importance and its reason, and the union of cves, lead first", () => {
+test("D-04: the story carries the lead's placeholder importance, a null why, and the union of cves, lead first", () => {
   const lead = article({
     title: "Quillon Verge router takeover",
     url: "https://a.test/q",
@@ -293,8 +293,9 @@ test("D-24: the story takes the strongest importance and its reason, and the uni
   const { stories } = clusterStories([member, lead], NOW);
   assert.equal(stories.length, 1);
   assert.equal(stories[0].url, lead.url);
-  assert.equal(stories[0].importance, "critical");
-  assert.equal(stories[0].importanceReason, "known exploited");
+  assert.equal(stories[0].importance, lead.importance);
+  assert.equal(stories[0].importanceReason, lead.importanceReason);
+  assert.equal(stories[0].why, null);
   assert.deepEqual(stories[0].cves, ["CVE-2026-20001", "CVE-2026-20002"]);
 });
 
