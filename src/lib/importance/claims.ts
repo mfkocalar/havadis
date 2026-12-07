@@ -21,6 +21,19 @@ const AUTHORITY_TYPES: ReadonlySet<SourceType> = new Set<SourceType>(["vendor", 
 // A7: claim phrase families; zero-day wording is a claim, the program name Zero Day Initiative is not (D-15, D-16).
 const CLAIM =
   /\b(?:actively exploited|exploited in the wild|exploited in attacks|exploited as an? zero-day|in[- ]the[- ]wild exploitation|under active exploitation|(?:zero[- ]|0-?)days?)\b/g;
+// User-approved rule change (26-08, IMP-03, D-27): a news or research source also claims exploitation when
+// exploited/exploiting is a verb about a flaw, or when a hacker, attacker or threat actor exploits something.
+// Bare "exploit"/"exploits" is a noun too ("exploit code"), so it only counts after an attacker subject, and that
+// needs a direct object that is not a gap ("attackers are exploiting - and how to close it" claims nothing).
+const FLAW = "(?:flaws?|bugs?|vulnerabilit(?:y|ies)|cve-\\d{4}-\\d{4,7})";
+const NEWS_EXPLOIT: readonly RegExp[] = [
+  new RegExp(`\\b${FLAW}\\b (?:(?:is|are|was|were|being|been|now|also|still|again) )*exploited\\b`, "g"),
+  new RegExp(`\\bexploit(?:ed|ing) (?:[\\w.+/'-]+ ){0,3}${FLAW}\\b`, "g"),
+  /\b(?:hackers?|attackers?|threat actors?) (?:[\w'-]+ ){0,4}exploit(?:ed|ing)? (?!(?:[\w-]+ ){0,2}gaps?\b)[a-z0-9]/g,
+];
+// Not claims: the KEV catalog name, and a honeypot or hack-back doing the exploiting.
+const KEV_NAME = /known exploited/g;
+const HACK_BACK = /\bhoneypots?\b|\bhack(?:ing)?[- ]back\b/;
 // D-15: an emergency directive from a CERT or government source is an authority claim.
 const DIRECTIVE = /\bemergency directive\b/g;
 const DIRECTIVE_TYPES: ReadonlySet<SourceType> = new Set<SourceType>(["cert", "government"]);
@@ -38,7 +51,7 @@ const WINDOW_BEFORE = 40;
 const WINDOW_AFTER = 20;
 const NEGATOR = /\b(?:no|not|never|without|nor|denies|denied|denying)\b|n['\u2019]t\b/;
 const HEDGE =
-  /\b(?:could|can|may|might|would|possible|possibly|potential|potentially|if|whether|allegedly|suspected|unconfirmed)\b/;
+  /\b(?:could|can|may|might|would|possible|possibly|potential|potentially|if|whether|allegedly|suspected|unconfirmed|needs?|must|able|tr(?:y|ies|ying)|attempts?)\b/;
 const CLAUSE_END = /[.;?!]/;
 
 /**
@@ -76,7 +89,9 @@ function live(text: string, pattern: RegExp): boolean {
     const before = text.slice(Math.max(0, m.index - WINDOW_BEFORE), m.index);
     const after = text.slice(m.index + m[0].length, m.index + m[0].length + WINDOW_AFTER);
     const stop = after.search(CLAUSE_END);
+    // The match itself is searched too: "hackers could exploit ..." holds its hedge between subject and verb.
     const near = [
+      m[0],
       before.slice(Math.max(before.search(/[.;?!][^.;?!]*$/) + 1, 0)),
       after.slice(0, stop === -1 ? undefined : stop),
     ];
@@ -90,6 +105,10 @@ export function detectClaim(article: Pick<Article, "title" | "summary" | "source
   if (text === null) return null;
   const speaker = () => speakerOf(article.source);
   if (live(text, CLAIM)) return { speaker: speaker(), authority: AUTHORITY_TYPES.has(article.sourceType) };
+  if (!AUTHORITY_TYPES.has(article.sourceType) && !HACK_BACK.test(text)) {
+    const claimText = text.replace(KEV_NAME, " ");
+    if (NEWS_EXPLOIT.some((p) => live(claimText, p))) return { speaker: speaker(), authority: false };
+  }
   if (DIRECTIVE_TYPES.has(article.sourceType) && live(text, DIRECTIVE)) return { speaker: speaker(), authority: true };
   return null;
 }

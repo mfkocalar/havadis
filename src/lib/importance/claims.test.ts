@@ -226,3 +226,47 @@ test("a 20,000-character adversarial input runs both detectors in under 50 ms ea
     }
   }
 });
+
+test("user-approved rule (26-08): a news source claims when exploited/exploiting is a verb about a flaw, or an attacker exploits", () => {
+  for (const title of [
+    "Acme backup bugs exploited for credential theft",
+    "Acme gateway flaw exploited to steal tokens",
+    "Exploited Acme SSL-VPN flaw lets attackers bypass MFA",
+    "Hackers now exploiting critical Acme flaws patched in August",
+    "Hackers exploit Acme OpenSSH flaw to breach Linux systems",
+    "Attackers move swiftly to exploit flaws in Acme, open-source tool",
+    "Threat actors exploit Acme gateway",
+    "CVE-2026-1234 now exploited, says report",
+  ]) {
+    assert.deepEqual(claimOf(title), { speaker: "SecurityWeek", authority: false }, title);
+  }
+});
+
+test("user-approved rule (26-08): the same wording from a vendor, advisory or CERT source is not a claim", () => {
+  const title = "Acme gateway flaw exploited to steal tokens";
+  for (const sourceType of ["vendor", "advisory", "cert", "government"] as const) {
+    assert.equal(detectClaim({ title, summary: "", source: "Cisco Security Advisories", sourceType }), null, sourceType);
+  }
+});
+
+test("user-approved rule (26-08): the KEV catalog name, honeypots, gaps, exploit code, hedges and questions stay out", () => {
+  for (const title of [
+    "CISA adds Acme Backup flaw to its Known Exploited Vulnerabilities catalog",
+    "Acme honeypot exploits flaws to hack back attackers",
+    "Acme tool hacks back: honeypot exploited vulnerabilities in attacker kit",
+    "The Detection Gap AI-driven Attackers Are Exploiting—And How to Close It",
+    "Attackers are exploiting the detection gap in your SOC",
+    "Proof-of-concept exploit for Acme flaw published",
+    "New exploits for Acme flaws appear on forums",
+    "Hackers could exploit flaws in Acme",
+    "Hackers may be exploiting Acme flaws",
+    "An attacker needs to exploit this vulnerability to gain access",
+    "Acme flaw possibly exploited",
+    "Are hackers exploiting Acme flaws?",
+    "No evidence that hackers exploited the Acme flaw",
+    "Vendor says Acme bugs were not exploited",
+    "Weekly Recap: Hackers exploit Acme flaws, bugs exploited",
+  ]) {
+    assert.equal(claimOf(title), null, title);
+  }
+});
