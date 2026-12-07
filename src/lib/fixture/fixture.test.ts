@@ -197,6 +197,7 @@ test("the every-part story has 2 subject CVEs, 2 independent publishers and ever
       "CVE-2099-10201 (+1 more CVE)",
       `In CISA KEV since ${kevRecentDate("2099-05-23")}`,
       "CISA SSVC: exploitation active",
+      "Fixture Ministry Bulletin reports exploitation",
       "EPSS 0.42 (97th percentile)",
       "CVSS 9.8 (CNA, v3.1)",
       "2 independent publishers",

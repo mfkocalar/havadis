@@ -1,12 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ACCEPTED_MISSES, CORPUS } from "../../../test/fixtures/importance/corpus.ts";
+import { evaluateRow, mismatches } from "../../../test/fixtures/importance/corpusEvaluate.ts";
 import { SOURCE_TYPES } from "../config/sourceTypes.ts";
 
 /**
  * Integrity test over the negation corpus (IMP-08, IMP-03, D-27). Hermetic:
  * fixtures only, no clock, no network. It proves the labels are well-formed
- * and complete; the rules are held to them in plan 26-08.
+ * and complete, and (plan 26-08) holds the claim and incident rules and
+ * `assessStory` to them: every row is evaluated and any mismatch fails unless
+ * the row is a named accepted miss the user approved.
  */
 
 const CVE_ID = /^CVE-\d{4}-\d{4,7}$/;
@@ -90,4 +93,14 @@ test("corpus: accepted misses name a corpus row and give a reason", () => {
     assert.ok(ids.has(m.id), `accepted miss names a corpus row: ${m.id}`);
     assert.ok(m.reason.length > 0, `accepted miss reason: ${m.id}`);
   }
+});
+
+test("corpus: every row meets its approved label unless it is a named accepted miss (IMP-08, D-27)", () => {
+  const accepted = new Set(ACCEPTED_MISSES.map((m) => m.id));
+  const failures: string[] = [];
+  for (const r of CORPUS.rows) {
+    const diff = mismatches(r, evaluateRow(r));
+    if (diff.length > 0 && !accepted.has(r.id)) failures.push(`${r.id}: ${diff.join("; ")}`);
+  }
+  assert.deepEqual(failures, [], `unaccepted corpus misses:\n${failures.join("\n")}`);
 });

@@ -99,7 +99,7 @@ export const FIXTURE_MENTIONED_CVES: Record<string, string[]> = {
  * importance. The CVE stories use CVE-2099-10001 to 10005 (10001 and 10003 KEV,
  * 10002 SSVC active, 10004 SSVC poc, 10005 no EPSS row), 10101 (recent KEV),
  * 10102 (CVSS 10.0 only), 10201 and 10202 (one story from two sources, every
- * signal part on 10201) and 10301 (CVSS unavailable), and the 12-CVE title
+ * signal part on 10201, the claim part from the ministry member's summary) and 10301 (CVSS unavailable), and the 12-CVE title
  * uses CVE-2099-30001 to 30012.
  */
 export function fixtureArticles(now: number): Article[] {
@@ -140,7 +140,7 @@ export function fixtureArticles(now: number): Article[] {
     story(CERT, "attackers-exploit", 18, FIXTURE_KEV_CRITIQUE_TITLE, "A fictional bulletin on a fictional flaw used against fictional gateways."),
     story(WIRE, "cvss-ten", 26, FIXTURE_CVSS_CRITIQUE_TITLE, "A fictional report on a fictional flaw with a fictional top score."),
     story(CERT, "gateway-two-cves", 2, "Fixture CERT details attacks on CVE-2099-10201 and CVE-2099-10202 in the Brindle edge gateway", "A fictional write-up of two fictional flaws in one fictional gateway."),
-    story(MINISTRY, "gateway-two-cves-confirmed", 4, FIXTURE_EVERY_PART_TITLE, "A fictional vendor confirms two fictional flaws in its fictional gateway."),
+    story(MINISTRY, "gateway-two-cves-confirmed", 4, FIXTURE_EVERY_PART_TITLE, "A fictional vendor confirms two fictional flaws in its fictional gateway, one exploited in the wild."),
     story(INTEL, "cvss-unavailable", 38, FIXTURE_CVSS_UNAVAILABLE_TITLE, "A fictional brief on a fictional flaw in a fictional chat server."),
     story(LABS, "login-library", 55, "Fixture Labs explains a fictional vulnerability in a sample login library", "A calm explainer on how a fictional library mishandles a fictional token."),
     story(VENDOR, "storage-vulnerability", 70, "Fixture Vendor Blog describes a vulnerability in a demo storage appliance", "A fictional vendor describes a fictional fix for a fictional appliance."),

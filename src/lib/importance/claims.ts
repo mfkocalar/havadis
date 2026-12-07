@@ -1,4 +1,7 @@
+import { ROUNDUP_TITLE_PATTERNS } from "../config/clusterLexicon.ts";
 import { SOURCES } from "../config/sources.ts";
+import { normalizeTitleForDedupe } from "../pipeline/normalizeTitleForDedupe.ts";
+import { stripTitleDecor } from "../pipeline/clusterRules.ts";
 import type { Article, Claim, IncidentKind, SourceType } from "../types.ts";
 
 /**
@@ -15,7 +18,28 @@ const BY_NAME = new Map(SOURCES.map((s) => [s.name, s]));
 /** Source types whose own claim is an authority claim (D-12); news and research claims are news claims (D-13). */
 const AUTHORITY_TYPES: ReadonlySet<SourceType> = new Set<SourceType>(["vendor", "advisory", "cert", "government"]);
 
-const EXPLOITATION = /\b(?:actively exploited|exploited in the wild|exploited in attacks)\b/;
+// A7: claim phrase families; zero-day wording is a claim, the program name Zero Day Initiative is not (D-15, D-16).
+const CLAIM =
+  /\b(?:actively exploited|exploited in the wild|exploited in attacks|exploited as an? zero-day|in[- ]the[- ]wild exploitation|under active exploitation|(?:zero[- ]|0-?)days?)\b/g;
+// D-15: an emergency directive from a CERT or government source is an authority claim.
+const DIRECTIVE = /\bemergency directive\b/g;
+const DIRECTIVE_TYPES: ReadonlySet<SourceType> = new Set<SourceType>(["cert", "government"]);
+
+// A8: narrow incident wording, not the Breaches section keyword list. "ransomware" alone is policy talk
+// ("ransomware payment ban"), so it needs an attack, actor or victim word beside it.
+const INCIDENTS: readonly [IncidentKind, RegExp][] = [
+  ["ransomware", /\b(?:ransomware (?:attacks?|gangs?|groups?|incidents?|operators?|hits?|strikes?)|by ransomware)\b/g],
+  ["breach", /\b(?:data breach|breached|data leak)\b/g],
+  ["supply-chain", /\bsupply[- ]chain (?:attack|compromise)s?\b/g],
+];
+
+// A7: a match is cancelled by a negator or hedge within this many characters before or after it, in the same clause.
+const WINDOW_BEFORE = 40;
+const WINDOW_AFTER = 20;
+const NEGATOR = /\b(?:no|not|never|without|nor|denies|denied|denying)\b|n['\u2019]t\b/;
+const HEDGE =
+  /\b(?:could|can|may|might|would|possible|possibly|potential|potentially|if|whether|allegedly|suspected|unconfirmed)\b/;
+const CLAUSE_END = /[.;?!]/;
 
 /**
  * The speaker printed in the sentence (A9, T-26-20): the registry publisher of
@@ -29,16 +53,51 @@ function speakerOf(source: string): string {
   return /\(([A-Za-z0-9-]{2,12})\)\s*$/.exec(publisher)?.[1] ?? publisher;
 }
 
-export function detectClaim(article: Pick<Article, "title" | "summary" | "source" | "sourceType">): Claim | null {
-  const text = `${article.title} ${article.summary}`.toLowerCase();
-  if (!EXPLOITATION.test(text)) return null;
-  return { speaker: speakerOf(article.source), authority: AUTHORITY_TYPES.has(article.sourceType) };
+/**
+ * The text the rules read, or null when none applies: empty text, a question
+ * title, or a roundup title (D-16). Hyphen variants fold to ASCII, a leading ZDI
+ * "(0Day)" tag (disclosed without a patch, not exploited) and the program name
+ * "Zero Day Initiative" are removed, and title and summary are one clause apart.
+ */
+function readable(article: Pick<Article, "title" | "summary">): string | null {
+  const title = article.title.trim();
+  if (title.endsWith("?")) return null;
+  if (ROUNDUP_TITLE_PATTERNS.some((p) => p.test(normalizeTitleForDedupe(stripTitleDecor(title))))) return null;
+  const fold = (t: string) => t.replace(/[\u2010\u2011]/g, "-").replace(/\s+/g, " ").toLowerCase();
+  const text = `${fold(title).replace(/^(zdi-\d{2}-\d{1,6}:\s*)?\(0-?day\)\s*/, "$1")} . ${fold(article.summary)}`
+    .replace(/zero-day initiative/g, " ")
+    .replace(/zero day initiative/g, " ");
+  return text.replace(/[.\s]+/g, " ").trim() === "" ? null : text;
 }
 
-// Incident wording arrives with the full rule set in the next task.
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-export function detectIncident(_article: Pick<Article, "title" | "summary">): IncidentKind | null {
+/** True when `pattern` matches `text` somewhere that no negator or hedge in its own clause window cancels. */
+function live(text: string, pattern: RegExp): boolean {
+  for (const m of text.matchAll(pattern)) {
+    const before = text.slice(Math.max(0, m.index - WINDOW_BEFORE), m.index);
+    const after = text.slice(m.index + m[0].length, m.index + m[0].length + WINDOW_AFTER);
+    const stop = after.search(CLAUSE_END);
+    const near = [
+      before.slice(Math.max(before.search(/[.;?!][^.;?!]*$/) + 1, 0)),
+      after.slice(0, stop === -1 ? undefined : stop),
+    ];
+    if (!near.some((side) => NEGATOR.test(side) || HEDGE.test(side))) return true;
+  }
+  return false;
+}
+
+export function detectClaim(article: Pick<Article, "title" | "summary" | "source" | "sourceType">): Claim | null {
+  const text = readable(article);
+  if (text === null) return null;
+  const speaker = () => speakerOf(article.source);
+  if (live(text, CLAIM)) return { speaker: speaker(), authority: AUTHORITY_TYPES.has(article.sourceType) };
+  if (DIRECTIVE_TYPES.has(article.sourceType) && live(text, DIRECTIVE)) return { speaker: speaker(), authority: true };
   return null;
+}
+
+export function detectIncident(article: Pick<Article, "title" | "summary">): IncidentKind | null {
+  const text = readable(article);
+  if (text === null) return null;
+  return INCIDENTS.find(([, pattern]) => live(text, pattern))?.[0] ?? null;
 }
 
 /** One article's detected text signals, carried to its story through memberIds (Pattern 5). */

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bestClaim, detectClaim, type Detected } from "./claims.ts";
+import { bestClaim, detectClaim, detectIncident, type Detected } from "./claims.ts";
 
 /**
  * Hermetic tests for the claim and incident text rules (IMP-03, D-12 to D-16).
@@ -59,4 +59,170 @@ test("bestClaim: authority before news, then earliest publishedAt, then source n
   const x = { speaker: "X", authority: true };
   const y = { speaker: "Y", authority: true };
   assert.deepEqual(bestClaim([det("b", y, "2026-01-01T00:00:00Z"), det("a", x, "2026-01-01T00:00:00Z")]), x);
+});
+
+const news = (title: string, summary = "") => ({ title, summary, source: "SecurityWeek", sourceType: "news" as const });
+const claimOf = (title: string, summary = "") => detectClaim(news(title, summary));
+
+test("every claim phrase family is a claim (D-15)", () => {
+  for (const phrase of [
+    "actively exploited",
+    "exploited in the wild",
+    "in-the-wild exploitation",
+    "in the wild exploitation",
+    "under active exploitation",
+    "exploited in attacks",
+    "exploited as a zero-day",
+    "zero-day",
+    "zero day",
+    "0-day",
+    "0day",
+  ]) {
+    assert.ok(claimOf(`Acme gateway flaw ${phrase} says report`), phrase);
+  }
+});
+
+test("zero-day wording matches with an ASCII hyphen, U+2010 and U+2011, each variant (IMP-03 encoding)", () => {
+  for (const hyphen of ["-", "\u2010", "\u2011"]) {
+    for (const word of [`zero${hyphen}day`, `0${hyphen}day`, `Zero${hyphen}Day`, "0day", "Zero Day", "ZERO DAY"]) {
+      assert.ok(claimOf(`Acme gateway ${word} under attack`), JSON.stringify(word));
+    }
+    assert.ok(claimOf(`Acme flaw actively${hyphen}exploited`) === null, "only the documented phrases match");
+  }
+});
+
+test("negation, hedges and hypotheticals never produce a claim (IMP-03, D-16)", () => {
+  for (const title of [
+    "Citrix patches NetScaler flaw, says there is no evidence of exploitation in the wild",
+    "Veeam flaw has not been exploited in the wild",
+    "Vendor says the bug is not actively exploited",
+    "Vendor denies the flaw is actively exploited",
+    "The flaw could be exploited in attacks",
+    "The flaw can be exploited in the wild, researchers say",
+    "The flaw may be actively exploited soon",
+    "Possible zero-day under investigation",
+    "Reports of possible in-the-wild exploitation",
+    "Vendor won't confirm the flaw is exploited in attacks",
+  ]) {
+    assert.equal(claimOf(title), null, title);
+  }
+  assert.equal(claimOf("Veeam flaw", "Researchers found no sign that it is actively exploited."), null);
+});
+
+test("a negator in another clause, or beyond the window, does not cancel a claim (A7)", () => {
+  assert.ok(claimOf("Not all users are affected. The flaw is actively exploited"));
+  assert.ok(claimOf("Vendor confirms: no patch needed for old builds; flaw actively exploited"));
+  const far = `Not a single customer was notified of the incident ${"x".repeat(10)} and the flaw is actively exploited`;
+  assert.ok(claimOf(far), "a negator more than 40 characters before is out of window");
+});
+
+test("a title ending in a question mark never claims, even with a claim phrase in the summary", () => {
+  assert.equal(claimOf("Is the OpenEMR flaw exploited in the wild?"), null);
+  assert.equal(claimOf("Attackers exploit OpenEMR flaws?", "It is actively exploited."), null);
+});
+
+test("Zero Day Initiative is not zero-day wording, and a leading ZDI (0Day) tag is not a claim (D-15, Pitfall 2)", () => {
+  assert.equal(claimOf("Trend Micro's Zero Day Initiative publishes details of three Veeam flaws"), null);
+  assert.equal(claimOf("Zero-Day Initiative reports a patched bug"), null);
+  const zdi = (title: string) =>
+    detectClaim({ title, summary: "", source: "Zero Day Initiative Published Advisories", sourceType: "advisory" });
+  assert.equal(zdi("ZDI-26-1069: (0Day) BusyBox ftpd Directory Traversal Vulnerability"), null);
+  assert.equal(zdi("(0Day) Firebird SQL SRP Authentication Bypass Vulnerability"), null);
+  assert.ok(zdi("ZDI-26-1070: Acme server zero-day exploited in the wild"), "a claim after the tag still counts");
+});
+
+test("roundup titles never claim and never raise an incident (D-16)", () => {
+  for (const title of [
+    "Weekly Recap: SSHole Exploited, APT Root RCE, Robot Takeovers",
+    "In Other News: Exploited Veeam Bugs, AI-Assisted Linux Hacking",
+    "CISA Adds Three Known Exploited Vulnerabilities to Catalog",
+    "Patch Tuesday for December: three zero-days exploited in attacks",
+    "Week in review: zero-day exploited in attacks, ransomware attack on hospital",
+  ]) {
+    assert.equal(claimOf(title), null, title);
+    assert.equal(detectIncident({ title, summary: "" }), null, title);
+  }
+});
+
+test("patch now, honeypots and hedged exploit wording promote nothing (D-15)", () => {
+  for (const title of [
+    "Patch now: Citrix NetScaler flaw needs immediate update",
+    "TeamViewer urges customers to patch max severity RCE chain",
+    "Patch immediately, vendor says",
+    "ArtexPot honeypot exploits ARTEX AI flaws to hack back attackers",
+    "An attacker needs to exploit this vulnerability to gain access",
+  ]) {
+    assert.equal(claimOf(title), null, title);
+  }
+});
+
+test("a CERT or government emergency directive is an authority claim spoken by the registry publisher (D-15)", () => {
+  const title = "CISA issues Emergency Directive 26-03 ordering agencies to mitigate Fortinet FortiOS flaw";
+  assert.deepEqual(detectClaim({ title, summary: "", source: "CISA Alerts", sourceType: "cert" }), {
+    speaker: "CISA",
+    authority: true,
+  });
+  assert.deepEqual(detectClaim({ title, summary: "", source: "CERT-EU Security Advisories", sourceType: "cert" }), {
+    speaker: "CERT-EU",
+    authority: true,
+  });
+  assert.equal(detectClaim({ title, summary: "", source: "SecurityWeek", sourceType: "news" }), null, "news is not a directive");
+  assert.equal(
+    detectClaim({
+      title: "Cisco Informational for Emergency Distrust of eMudhra Root Certificate Authorities",
+      summary: "",
+      source: "Cisco Security Advisories",
+      sourceType: "advisory",
+    }),
+    null
+  );
+});
+
+test("incidents: narrow ransomware, breach and supply-chain wording (A8)", () => {
+  const incident = (title: string, summary = "") => detectIncident({ title, summary });
+  assert.equal(incident("Ransomware attack halts operations at regional hospital network"), "ransomware");
+  assert.equal(incident("Ransomware gang claims attack on Midwest school district"), "ransomware");
+  assert.equal(incident("School district hit by ransomware"), "ransomware");
+  assert.equal(incident("Woolworths discloses data breach affecting up to 14 million Australians"), "breach");
+  assert.equal(incident("DoorDash breached by attackers using AI, user data accessed"), "breach");
+  assert.equal(incident("Retailer confirms data leak"), "breach");
+  assert.equal(incident("Trojanized npm package hits hundreds of projects in supply chain attack"), "supply-chain");
+  assert.equal(incident("Vendor reveals supply-chain compromise"), "supply-chain");
+  assert.equal(incident("UK Advances Targeted Ransomware Payment Ban"), null, "policy is not an incident");
+  assert.equal(incident("Binance denies data breach after alleged ShinyHunters claims"), null);
+  assert.equal(incident("Company says no data breach occurred"), null);
+  assert.equal(incident("Could the airline have been breached?"), null);
+  assert.equal(incident("Quarterly earnings", "A ransomware attack was a possible cause."), null);
+  assert.equal(incident("Quarterly earnings", "The firm was hit by ransomware."), "ransomware");
+});
+
+test("empty and whitespace-only title and summary give no claim and no incident (IMP-03 empty)", () => {
+  for (const [title, summary] of [["", ""], ["   ", "\n\t "], ["", "  "]]) {
+    assert.equal(claimOf(title, summary), null);
+    assert.equal(detectIncident({ title, summary }), null);
+  }
+});
+
+test("a 20,000-character adversarial input runs both detectors in under 50 ms each (T-26-19)", () => {
+  const inputs = [
+    "not actively exploited zero day exploited in the wild no evidence of ransomware attack breached ".repeat(220),
+    "zero-day".repeat(2500),
+    "a ".repeat(10_000),
+    "exploited in ".repeat(1600),
+    "!".repeat(20_000),
+    `[${"x".repeat(20)}] ${"in the wild exploitation ".repeat(800)}`,
+  ];
+  for (const text of inputs) {
+    for (const article of [
+      { title: text.slice(0, 20_000), summary: "" },
+      { title: "T", summary: text.slice(0, 20_000) },
+    ]) {
+      let t = performance.now();
+      detectClaim({ ...article, source: "SecurityWeek", sourceType: "news" });
+      assert.ok(performance.now() - t < 50, "detectClaim under 50 ms");
+      t = performance.now();
+      detectIncident(article);
+      assert.ok(performance.now() - t < 50, "detectIncident under 50 ms");
+    }
+  }
 });

@@ -255,7 +255,7 @@ test("the every-part story leads with the strongest CVE as the only link in its 
   const line = whyLine(FIXTURE_EVERY_PART_TITLE);
   assert.ok(line, "the every-part story has a sentence");
   assert.match(line.text, /^CVE-2099-10201 \(\+1 more CVE\) \u00b7 In CISA KEV since /);
-  assert.match(line.text, / \u00b7 CISA SSVC: exploitation active \u00b7 EPSS 0\.42 \(97th percentile\) \u00b7 CVSS 9\.8 \(CNA, v3\.1\) \u00b7 2 independent publishers$/);
+  assert.match(line.text, / \u00b7 CISA SSVC: exploitation active \u00b7 Fixture Ministry Bulletin reports exploitation \u00b7 EPSS 0\.42 \(97th percentile\) \u00b7 CVSS 9\.8 \(CNA, v3\.1\) \u00b7 2 independent publishers$/);
   assert.equal([...line.inner.matchAll(/<a\b/g)].length, 1);
   assert.match(line.inner, /<a href="https:\/\/nvd\.nist\.gov\/vuln\/detail\/CVE-2099-10201" target="_blank" rel="noopener noreferrer" class="[^"]*min-h-6[^"]*font-mono"/);
 });
