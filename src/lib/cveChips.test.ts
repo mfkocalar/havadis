@@ -104,8 +104,8 @@ test("formatEpss: two decimals from 0.01 up, 1.00 at the top", () => {
 
 /** Enrichment literal builders for the D-03 ordering tests. */
 const kevOf = (added: string): KevState => ({ state: "listed", added, due: "2026-12-01", ransomware: false });
-const scored = (score: number): EpssState => ({ state: "scored", score, date: "2026-10-16" });
-const enr = (kev: KevState, epss: EpssState): CveEnrichment => ({ kev, epss, ssvc: { state: "not-assessed" } });
+const scored = (score: number): EpssState => ({ state: "scored", score, percentile: 0.5, date: "2026-10-16" });
+const enr = (kev: KevState, epss: EpssState): CveEnrichment => ({ kev, epss, ssvc: { state: "not-assessed" }, cvss: { state: "unavailable" } });
 const NOT_LISTED: KevState = { state: "not-listed" };
 const UNAVAILABLE = { state: "unavailable" } as const;
 const A = "CVE-2026-0001";
@@ -242,7 +242,7 @@ const assessed = (exploitation: "none" | "poc" | "active"): SsvcState => ({
   automatable: "no",
   technicalImpact: "partial",
 });
-const enrS = (kev: KevState, epss: EpssState, ssvc: SsvcState): CveEnrichment => ({ kev, epss, ssvc });
+const enrS = (kev: KevState, epss: EpssState, ssvc: SsvcState): CveEnrichment => ({ kev, epss, ssvc, cvss: { state: "unavailable" } });
 
 test("planCveChips: the CONTEXT example card orders KEV, SSVC active, EPSS and folds two behind +N (D-03)", () => {
   const K = "CVE-2026-1111";

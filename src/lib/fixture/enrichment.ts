@@ -24,9 +24,9 @@ export function fixtureKevMap(now: number): KevMap {
   };
 }
 
-const FIXTURE_EPSS: Readonly<Record<string, { score: number; date: string }>> = {
-  "CVE-2099-10002": { score: 0.42, date: "2099-01-15" },
-  "CVE-2099-10004": { score: 0.03, date: "2099-01-15" },
+const FIXTURE_EPSS: Readonly<Record<string, { score: number; percentile: number; date: string }>> = {
+  "CVE-2099-10002": { score: 0.42, percentile: 0.97, date: "2099-01-15" },
+  "CVE-2099-10004": { score: 0.03, percentile: 0.62, date: "2099-01-15" },
 };
 
 /**
@@ -40,7 +40,7 @@ export function fixtureEpssStates(ids: readonly string[]): Record<string, EpssSt
   for (const id of ids) {
     if (typeof id !== "string" || !CVE_ID_SHAPE.test(id) || Object.hasOwn(out, id)) continue;
     const row = Object.hasOwn(FIXTURE_EPSS, id) ? FIXTURE_EPSS[id] : undefined;
-    out[id] = row ? { state: "scored", score: row.score, date: row.date } : { state: "no-row" };
+    out[id] = row ? { state: "scored", score: row.score, percentile: row.percentile, date: row.date } : { state: "no-row" };
   }
   return out;
 }

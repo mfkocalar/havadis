@@ -89,8 +89,8 @@ export type EpssChunk = { ok: true; states: Record<string, EpssState> } | { ok: 
  * only invalid rows is `unavailable`, and one with no row is `no-row`. A row is
  * considered only when its `cve`, uppercased, is a requested ID; it is valid
  * when `epss` is a plain non-negative decimal (clamped to [0, 1]) and `date` is
- * `YYYY-MM-DD`. The first valid row for an ID wins. `percentile` is ignored
- * (D-05). States are written into a fresh object only under requested IDs, so a
+ * `YYYY-MM-DD`. The first valid row for an ID wins. `percentile` is read like `epss`
+ * (a bad one makes the row invalid). States are written into a fresh object only under requested IDs, so a
  * hostile row can never add a key.
  */
 export function parseEpssChunk(json: unknown, batch: readonly string[]): EpssChunk {
@@ -102,11 +102,11 @@ export function parseEpssChunk(json: unknown, batch: readonly string[]): EpssChu
   if (data.length > batch.length) return { ok: false };
 
   const requested = new Set(batch);
-  const scored = new Map<string, { score: number; date: string }>();
+  const scored = new Map<string, { score: number; percentile: number; date: string }>();
   const sawRow = new Set<string>();
   for (const row of data) {
     if (typeof row !== "object" || row === null || Array.isArray(row)) continue;
-    const r = row as { cve?: unknown; epss?: unknown; date?: unknown };
+    const r = row as { cve?: unknown; epss?: unknown; percentile?: unknown; date?: unknown };
     if (typeof r.cve !== "string") continue;
     const id = r.cve.toUpperCase();
     if (!requested.has(id)) continue;
@@ -116,15 +116,19 @@ export function parseEpssChunk(json: unknown, batch: readonly string[]): EpssChu
     if (!EPSS_ROW_NUMBER.test(epss)) continue;
     const n = Number(epss);
     if (!Number.isFinite(n)) continue;
+    const pct = typeof r.percentile === "string" || typeof r.percentile === "number" ? String(r.percentile) : "";
+    if (!EPSS_ROW_NUMBER.test(pct)) continue;
+    const p = Number(pct);
+    if (!Number.isFinite(p)) continue;
     if (typeof r.date !== "string" || !EPSS_ROW_DATE.test(r.date)) continue;
-    scored.set(id, { score: Math.min(1, Math.max(0, n)), date: r.date });
+    scored.set(id, { score: Math.min(1, Math.max(0, n)), percentile: Math.min(1, Math.max(0, p)), date: r.date });
   }
 
   const states: Record<string, EpssState> = {};
   for (const id of batch) {
     const hit = scored.get(id);
     if (hit !== undefined) {
-      states[id] = { state: "scored", score: hit.score, date: hit.date };
+      states[id] = { state: "scored", score: hit.score, percentile: hit.percentile, date: hit.date };
     } else if (sawRow.has(id)) {
       states[id] = { state: "unavailable" };
     } else {

@@ -163,7 +163,7 @@ test("enrichCves maps scored, no-row and unavailable EPSS states into byCve, hea
   assert.deepStrictEqual(snap.byCve[lonely].epss, { state: "unavailable" });
   assert.deepStrictEqual(snap.byCve[ids[1]].epss, { state: "no-row" });
   const other = sorted.find((c) => c !== lonely && c !== ids[1]) as string;
-  assert.deepStrictEqual(snap.byCve[other].epss, { state: "scored", score: 0.5, date: "2026-10-09" });
+  assert.deepStrictEqual(snap.byCve[other].epss, { state: "scored", score: 0.5, percentile: 0.5, date: "2026-10-09" });
   assert.deepStrictEqual(snap.health.epss, { status: "partial", requested: 51, unavailable: 1 });
   assert.equal(snap.health.kev.status, "ok");
   assert.deepStrictEqual(JSON.parse(JSON.stringify(snap)), snap);

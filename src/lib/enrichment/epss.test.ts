@@ -45,7 +45,8 @@ function okFetcher(noRow: ReadonlySet<string> = new Set()) {
   return { requests, fetcher };
 }
 
-const scored = (score: number): EpssState => ({ state: "scored", score, date: "2026-10-09" });
+// percentile follows the rows: 0.9 from `row`, 0.99 from `okFetcher`, 0.5 from the server fixture.
+const scored = (score: number, percentile = 0.9): EpssState => ({ state: "scored", score, percentile, date: "2026-10-09" });
 
 function body(rows: unknown[], extra: Record<string, unknown> = {}): unknown {
   return { status: "OK", total: rows.length, data: rows, ...extra };
@@ -103,7 +104,7 @@ test("one ID makes exactly one request for that one ID", async () => {
   const out = await fetchEpss([id(7)], { url: BASE, fetcher });
   assert.equal(requests.length, 1);
   assert.equal(requests[0].url, `${BASE}?cve=${id(7)}&limit=100`);
-  assert.deepStrictEqual(out, { [id(7)]: scored(0.91) });
+  assert.deepStrictEqual(out, { [id(7)]: scored(0.91, 0.99) });
 });
 
 test("120 IDs in two input orders make the same 3 URLs byte for byte", async () => {
@@ -164,7 +165,7 @@ test("every request carries the crawler User-Agent and next.revalidate 3600", as
 test("a consistent answer maps listed IDs to scored and requested IDs without a row to no-row", async () => {
   const { fetcher } = okFetcher(new Set([id(1)]));
   const out = await fetchEpss([id(0), id(1)], { url: BASE, fetcher });
-  assert.deepStrictEqual(out[id(0)], scored(0.91));
+  assert.deepStrictEqual(out[id(0)], scored(0.91, 0.99));
   assert.deepStrictEqual(out[id(1)], { state: "no-row" });
 });
 
@@ -378,8 +379,8 @@ test("/epss-hostile: no key outside the requested IDs, clamped and invalid rows 
   assert.deepStrictEqual(Object.keys(out).sort(), input);
   assert.equal(Object.getPrototypeOf(out), Object.prototype);
   for (const bad of input.slice(0, 3)) assert.deepStrictEqual(out[bad], { state: "unavailable" }, bad);
-  assert.deepStrictEqual(out[input[3]], { state: "scored", score: 1, date: "2026-10-09" });
-  assert.deepStrictEqual(out[input[4]], { state: "scored", score: 0.4, date: "2026-10-09" });
+  assert.deepStrictEqual(out[input[3]], { state: "scored", score: 1, percentile: 0.5, date: "2026-10-09" });
+  assert.deepStrictEqual(out[input[4]], { state: "scored", score: 0.4, percentile: 0.5, date: "2026-10-09" });
   for (const c of input.slice(5)) assert.deepStrictEqual(out[c], { state: "no-row" }, c);
 });
 

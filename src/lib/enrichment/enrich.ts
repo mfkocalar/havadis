@@ -67,6 +67,7 @@ export function unavailableSnapshot(ids: readonly string[]): EnrichmentSnapshot 
       kev: { state: "unavailable" },
       epss: { state: "unavailable" },
       ssvc: { state: "unavailable" },
+      cvss: { state: "unavailable" },
     };
   }
   return {
@@ -211,7 +212,7 @@ export async function enrichCves(
         ssvc = Object.hasOwn(looked, id) ? looked[id] : { state: "unavailable" };
         if (ssvc.state === "unavailable") ssvcUnavailable++;
       }
-      byCve[id] = { kev, epss: e, ssvc };
+      byCve[id] = { kev, epss: e, ssvc, cvss: { state: "unavailable" } };
     }
 
     return {

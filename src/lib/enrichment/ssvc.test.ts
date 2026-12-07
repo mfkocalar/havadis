@@ -207,7 +207,7 @@ test("selectSsvcIds: drops duplicates and invalid IDs, orders unscored candidate
   });
 });
 
-const scored = (score: number): EpssState => ({ state: "scored", score, date: "2026-10-09" });
+const scored = (score: number): EpssState => ({ state: "scored", score, percentile: 0.5, date: "2026-10-09" });
 
 test("selectSsvcIds D-07: a visible CVE with a low EPSS score is looked up before a non-visible CVE with a high one", () => {
   const card = ["CVE-2024-0001", "CVE-2024-0002", "CVE-2024-0003"];

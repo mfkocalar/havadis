@@ -275,6 +275,7 @@ export function selectSsvcIds(
       kev: entry !== undefined ? entry.kev : { state: "unavailable" },
       epss: entry !== undefined ? entry.epss : { state: "unavailable" },
       ssvc: { state: "unavailable" },
+      cvss: { state: "unavailable" },
     };
     if (opts.kevKnown && entry !== undefined && entry.kev.state === "listed") {
       skipped.push(id);
