@@ -1,4 +1,5 @@
-import type { CveEnrichment, CvssState, WhyPart, WhyRun } from "../types.ts";
+import { CVE_ID_SHAPE } from "../cveChips.ts";
+import type { Claim, CveEnrichment, CvssState, IncidentKind, WhyPart, WhyRun } from "../types.ts";
 
 /**
  * The "why it matters" sentence (IMP-04, D-21, D-25). Parts are built in the
@@ -48,6 +49,12 @@ export function whyText(parts: readonly WhyPart[]): string {
   return parts.map((p) => p.map((r) => r.text).join("")).join(" · ");
 }
 
+const INCIDENT_LABEL: Record<IncidentKind, string> = {
+  ransomware: "Ransomware incident",
+  breach: "Data breach",
+  "supply-chain": "Supply-chain incident",
+};
+
 export type WhyInput = {
   /** The strongest subject CVE and its signals; null for a CVE-less story. */
   strongest: { id: string; e: CveEnrichment } | null;
@@ -55,19 +62,48 @@ export type WhyInput = {
   cveCount: number;
   /** The strongest CVE's KEV listing is within the recent window (prints as a date, not a year). */
   kevRecent: boolean;
+  /** CVSS is the only reason for the band, so its part moves to the front (D-29). */
+  cvssOnly: boolean;
+  claim: Claim | null;
+  incident: IncidentKind | null;
   independentPublishers: number;
 };
 
+/** Parts in the IMP-04 order, then the unavailable sources after corroboration (D-35). */
 export function buildWhy(i: WhyInput): WhyPart[] {
   const parts: WhyPart[] = [];
-  const corroboration: WhyPart | null =
-    i.independentPublishers >= 2 ? [m(String(i.independentPublishers)), t(" independent publishers")] : null;
+  const n = i.independentPublishers;
+  const claim: WhyPart | null = i.claim === null ? null : [t(`${i.claim.speaker} reports exploitation`)];
+  const corroboration: WhyPart | null = n >= 2 ? [m(String(n)), t(" independent publishers")] : null;
+
   if (i.strongest === null) {
-    if (corroboration) parts.push(corroboration);
+    if (claim) {
+      parts.push(claim);
+      if (corroboration) parts.push(corroboration);
+    } else if (i.incident !== null) {
+      parts.push([t(INCIDENT_LABEL[i.incident])], [t("reported by "), m(String(n)), t(" independent publishers")]);
+    }
     return parts;
   }
-  const { e } = i.strongest;
+
+  const { id, e } = i.strongest;
   const unavailable: WhyPart[] = [];
+
+  if (i.cveCount >= 2) {
+    const more = i.cveCount - 1;
+    parts.push([
+      CVE_ID_SHAPE.test(id) ? { text: id, mono: true, cve: id } : m(id),
+      m(` (+${more} more CVE${more > 1 ? "s" : ""})`),
+    ]);
+  }
+
+  let cvss: WhyPart | null = null;
+  if (e.cvss.state === "scored") {
+    cvss = [t("CVSS "), m(e.cvss.score.toFixed(1)), t(` (${e.cvss.source}, v${e.cvss.version})`)];
+  } else if (e.cvss.state === "unscored") {
+    cvss = [t("CVSS not yet scored")];
+  }
+  if (i.cvssOnly && cvss) parts.push([t("Severity: "), ...cvss]);
 
   if (e.kev.state === "listed") {
     parts.push([t("In CISA KEV since "), m(i.kevRecent ? kevRecentDate(e.kev.added) : kevYear(e.kev.added))]);
@@ -75,19 +111,25 @@ export function buildWhy(i: WhyInput): WhyPart[] {
     unavailable.push([t("KEV data unavailable")]);
   }
 
+  // A skipped lookup is not an answer, so it reads as unavailable.
+  if (e.ssvc.state === "assessed" && e.ssvc.exploitation === "active") {
+    parts.push([t("CISA SSVC: exploitation active")]);
+  } else if (e.ssvc.state === "assessed" && e.ssvc.exploitation === "poc") {
+    parts.push([t("CISA SSVC: public proof of concept")]);
+  } else if (e.ssvc.state === "unavailable" || e.ssvc.state === "skipped") {
+    unavailable.push([t("SSVC data unavailable")]);
+  }
+
+  if (claim) parts.push(claim);
+
   if (e.epss.state === "scored") {
     parts.push([t("EPSS "), m(epssLabel(e.epss.score)), t(" ("), m(ordinal(e.epss.percentile)), t(" percentile)")]);
   } else if (e.epss.state === "unavailable") {
     unavailable.push([t("EPSS data unavailable")]);
   }
 
-  if (e.cvss.state === "scored") {
-    parts.push([t("CVSS "), m(e.cvss.score.toFixed(1)), t(` (${e.cvss.source}, v${e.cvss.version})`)]);
-  } else if (e.cvss.state === "unscored") {
-    parts.push([t("CVSS not yet scored")]);
-  } else {
-    unavailable.push([t("CVSS data unavailable")]);
-  }
+  if (!i.cvssOnly && cvss) parts.push(cvss);
+  else if (e.cvss.state === "unavailable") unavailable.push([t("CVSS data unavailable")]);
 
   if (corroboration) parts.push(corroboration);
   return [...parts, ...unavailable];
