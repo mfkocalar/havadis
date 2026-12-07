@@ -49,7 +49,7 @@ export default function FeedsPage() {
         <p className={MUTED}>
           Every story on the front page is published as <strong>RSS 2.0</strong> for feed readers and
           as <strong>JSON Feed 1.1</strong> for services and agents. Feeds cover the last 24 hours,
-          newest first, refresh every 15 minutes, need no key and allow cross-origin requests.
+          newest first, sections by band first, refresh every 15 minutes, need no key and allow cross-origin requests.
         </p>
       </div>
 
