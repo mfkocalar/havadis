@@ -1,5 +1,6 @@
 import { CVE_ID_SHAPE } from "../cveChips.ts";
-import type { HealthRecord } from "../ingest/health.ts";
+import { SIGNAL_RETRY_MS } from "../enrichment/config.ts";
+import { MAX_WAIT_MS, type HealthRecord } from "../ingest/health.ts";
 import { cleanValidator } from "../ingest/outcome.ts";
 import { MENTIONED_CVE_CAP } from "../pipeline/extractCves.ts";
 import { SUMMARY_MAX_CHARS } from "../pipeline/truncateSummary.ts";
@@ -41,6 +42,10 @@ export type Store = {
   /** Null means "no state available": the caller behaves as if the store were down. */
   load(ids: readonly string[]): Promise<StateSnapshot | null>;
   save(writes: StateWrites): Promise<void>;
+  /** One MGET of arbitrary keys; null on any failure, else a string or null per key. */
+  getMany(keys: readonly string[]): Promise<(string | null)[] | null>;
+  /** One MSET; a no-op unless `writable`. */
+  setMany(entries: Record<string, string>): Promise<void>;
   /** Commands issued so far, for the budget line. */
   commands(): number;
   writable: boolean;
@@ -49,6 +54,8 @@ export type Store = {
 export const NULL_STORE: Store = {
   load: async () => null,
   save: async () => {},
+  getMany: async () => null,
+  setMany: async () => {},
   commands: () => 0,
   writable: false,
 };
@@ -125,6 +132,31 @@ export function serializeHealthRecord(rec: HealthRecord): string {
     checkedAt: rec.checkedAt,
     fullAt: rec.fullAt,
   });
+}
+
+/** When a signal was last checked and when the next check is due; shared by the signal loaders. */
+export type CheckRecord = { v: 1; checkedAt: number | null; nextAt: number };
+
+/** A check record, or null for anything that is not exactly one. */
+export function parseCheckRecord(raw: string | null): CheckRecord | null {
+  if (raw === null) return null;
+  const o = tryParse(raw);
+  if (!isObject(o) || !Object.hasOwn(o, "v") || o.v !== 1) return null;
+  const checkedAt = Object.hasOwn(o, "checkedAt") ? timeOrNull(o.checkedAt) : undefined;
+  if (checkedAt === undefined || !Object.hasOwn(o, "nextAt") || !isTime(o.nextAt)) return null;
+  if (checkedAt !== null && !Number.isInteger(checkedAt)) return null;
+  if (!Number.isInteger(o.nextAt)) return null;
+  return { v: 1, checkedAt, nextAt: o.nextAt };
+}
+
+export function serializeCheckRecord(rec: CheckRecord): string {
+  return JSON.stringify({ v: 1, checkedAt: rec.checkedAt, nextAt: rec.nextAt });
+}
+
+/** The next check time: `intervalMs` after a success; after a failure the Retry-After (capped), never sooner than `SIGNAL_RETRY_MS`. */
+export function nextCheckAt(now: number, ok: boolean, intervalMs: number, retryAfterMs?: number | null): number {
+  if (ok) return now + intervalMs;
+  return now + Math.max(SIGNAL_RETRY_MS, Math.min(retryAfterMs ?? 0, MAX_WAIT_MS));
 }
 
 function parseItem(v: unknown): StoredItem | null {

@@ -1,0 +1,58 @@
+import { CVE_ID_SHAPE } from "../cveChips.ts";
+import type { fetchWithValidatedRedirect } from "../pipeline/fetchWithValidatedRedirect.ts";
+import { KV_KEV_CHECK_KEY, KV_KEV_KEY } from "../state/kv.ts";
+import type { Store } from "../state/store.ts";
+import type { EnrichmentSnapshot, KevState } from "../types.ts";
+import { kevHealth, unavailableSnapshot } from "./enrich.ts";
+import { loadKev } from "./kev.ts";
+
+export type SignalDeps = { fetcher?: typeof fetchWithValidatedRedirect; kevUrl?: string };
+
+/**
+ * The exploitation signals for one regeneration, read from KV and refreshed
+ * by conditional requests (ENR-10, D-03). One `getMany` and at most one
+ * `setMany`. Never throws: any failure is the tri-state `unavailable`, never
+ * `not-listed` (D-07). KEV is real; EPSS and SSVC stay `unavailable` until
+ * plans 26-09 and 26-10. It calls no cache wrapper: it runs inside the
+ * edition callback, and a nested one would be bypassed (Phase 21 S1).
+ *
+ * A listed CVE reads listed whatever the copy's age; an absent one reads
+ * `not-listed` only while the last successful check is within `kevHealth`'s
+ * 72 h window (D-31).
+ */
+export async function loadSignals(
+  ids: readonly string[],
+  store: Store,
+  now: number,
+  deps: SignalDeps = {}
+): Promise<EnrichmentSnapshot> {
+  const unique = [...new Set(ids.filter((id) => typeof id === "string" && CVE_ID_SHAPE.test(id)))];
+  try {
+    const got = await store.getMany([KV_KEV_KEY, KV_KEV_CHECK_KEY]);
+    const { read, writes } = await loadKev(
+      { kev: got?.[0] ?? null, chk: got?.[1] ?? null },
+      now,
+      { fetcher: deps.fetcher, url: deps.kevUrl }
+    );
+    // With KV down nothing was read, so nothing is written: a failed check must not overwrite a good record.
+    if (got !== null && Object.keys(writes).length > 0) await store.setMany(writes);
+
+    const base = unavailableSnapshot(unique);
+    const health = kevHealth(read, now);
+    const entries = read.status === "ok" ? read.map.entries : {};
+    for (const id of unique) {
+      let kev: KevState = { state: "unavailable" };
+      if (Object.hasOwn(entries, id)) {
+        const e = entries[id];
+        kev = { state: "listed", added: e.added, due: e.due, ransomware: e.ransomware };
+      } else if (health.status === "ok") {
+        kev = { state: "not-listed" };
+      }
+      base.byCve[id].kev = kev;
+    }
+    base.health.kev = health;
+    return base;
+  } catch {
+    return unavailableSnapshot(unique);
+  }
+}

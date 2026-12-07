@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { makeArticle } from "../../test/fixtures/makeArticle.ts";
 import { EDITION_SCHEMA_KEY, editionCacheKey, produceEdition } from "./edition.ts";
+import { NULL_STORE } from "./state/store.ts";
 import { unknownSourceView } from "./ingest/health.ts";
 import { parseBudgetLine } from "./budgetLine.ts";
 import { SECTION_DISPLAY_ORDER } from "./config/sections.ts";
@@ -305,7 +306,7 @@ test("a zero-article load logs one budget line with ok 0 and rcW 0 and still rej
 
 test("produceEdition passes its own store to the loader and logs the store's command count as kvCmd", async (t) => {
   const info = t.mock.method(console, "info", () => {});
-  const store = { load: async () => null, save: async () => {}, commands: () => 3, writable: false };
+  const store = { ...NULL_STORE, load: async () => null, save: async () => {}, commands: () => 3, writable: false };
   let seen: unknown;
   await produceEdition(
     NOW,
@@ -324,7 +325,7 @@ test("produceEdition passes its own store to the loader and logs the store's com
 test("a loader that throws after the store counted 2 commands logs ok 0 and kvCmd 2", async (t) => {
   const info = t.mock.method(console, "info", () => {});
   let commands = 0;
-  const store = { load: async () => null, save: async () => {}, commands: () => commands, writable: false };
+  const store = { ...NULL_STORE, load: async () => null, save: async () => {}, commands: () => commands, writable: false };
   const load = async (): Promise<SectionedFrontPageResult> => {
     commands = 2;
     throw new Error("kv exploded");

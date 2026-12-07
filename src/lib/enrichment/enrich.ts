@@ -60,7 +60,7 @@ export function kevHealth(read: KevRead, now: number): EnrichmentHealth["kev"] {
   return { status: age <= KEV_MAX_AGE_MS ? "ok" : "stale", fetchedAt: m.fetchedAt };
 }
 
-function unavailableSnapshot(ids: readonly string[]): EnrichmentSnapshot {
+export function unavailableSnapshot(ids: readonly string[]): EnrichmentSnapshot {
   const byCve: Record<string, CveEnrichment> = {};
   for (const id of ids) {
     byCve[id] = {

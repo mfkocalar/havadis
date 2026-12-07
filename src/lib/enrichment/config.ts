@@ -30,6 +30,12 @@ export const KEV_MAX_SKIPPED_RATIO = 0.01;
 /** The oldest KEV `dateAdded` in the live data; anything earlier is rejected. */
 export const KEV_EARLIEST_DATE_ADDED = "2021-11-03";
 
+/** KEV is checked by conditional GET when the stored check record is older than this (D-06): 1 hour. */
+export const KEV_CHECK_INTERVAL_MS = 60 * 60 * 1000;
+
+/** A failed signal check retries no sooner than this (A11): about the regeneration cadence. */
+export const SIGNAL_RETRY_MS = 15 * 60 * 1000;
+
 /** KEV fetch budget in milliseconds, spanning connect, redirects and the body read. */
 export const KEV_TIMEOUT_MS = 10_000;
 
