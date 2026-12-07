@@ -27,8 +27,8 @@ const ROW_LIST_CLASSES = "flex flex-col";
 
 /**
  * The public front page. Awaits `getFrontPageData()` once (the shared cached
- * edition from `src/lib/snapshot.ts`, plus KEV and EPSS enrichment merged at
- * render; enrichment never removes an article). The error variant no longer
+ * edition from `src/lib/snapshot.ts`, which carries its own signal snapshot as
+ * `enrichment`; enrichment never removes an article). The error variant no longer
  * reaches this page: `getSnapshot` throws when no edition exists, so ISR keeps
  * serving the last good HTML and a cold build during a total feed outage fails
  * (failure policy, `snapshot.ts` header item 7; Phase 6 WR-03). The empty-state
@@ -36,7 +36,7 @@ const ROW_LIST_CLASSES = "flex flex-col";
  * mounts no filter provider and no bar, and none of any failure's internal
  * diagnostic detail is ever surfaced in the rendered output (threat T-01-10 /
  * T-03-04). The notice beside "Updated" and the CVE chips come from the
- * render-time enrichment merge; the notice is a fixed-vocabulary string about
+ * cached edition's enrichment; the notice is a fixed-vocabulary string about
  * data availability only.
  *
  * Sections and within-section order arrive fully resolved from that

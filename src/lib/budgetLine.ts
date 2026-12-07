@@ -1,6 +1,3 @@
-import { EPSS_BATCH_SIZE, EPSS_MAX_IDS, SSVC_MAX_LOOKUPS } from "./enrichment/config.ts";
-import type { EnrichmentHealth } from "./types.ts";
-
 /**
  * The budget log line (PLAT-04, D-01 to D-04, D-13): one structured line per
  * producer call, so the platform budget table can be recomputed from runtime
@@ -16,7 +13,7 @@ import type { EnrichmentHealth } from "./types.ts";
  *   ok     1 when the producer resolved (epss: no batch failed), else 0
  *   ms     elapsed wall time of the producer, whole milliseconds
  *   cpuMs  process.cpuUsage() user plus system delta around the producer, whole ms
- *   n      items handled (articles, KEV entries, 1 CVE, EPSS ids, EPSS ids at render)
+ *   n      items handled (articles, KEV entries, 1 CVE, EPSS ids, CVEs in the edition at render)
  *   bytes  JSON size of the stored or fetched payload, where the producer has one
  *   rcW    Runtime Cache writes (exact for the three unstable_cache producers,
  *          an upper bound for epss, where `fetch` cache hits are not observable)
@@ -245,16 +242,4 @@ export async function withBudgetLine<T>(
     // logging must never change the producer's value
   }
   return value;
-}
-
-/**
- * The modelled Runtime Cache read operations of one `/` render: the edition
- * (1), the KEV map (1), one per SSVC lookup and one per EPSS batch fetch.
- */
-export function renderReadOps(health: EnrichmentHealth): number {
-  return (
-    2 +
-    Math.min(health.ssvc.requested, SSVC_MAX_LOOKUPS) +
-    Math.ceil(Math.min(health.epss.requested, EPSS_MAX_IDS) / EPSS_BATCH_SIZE)
-  );
 }

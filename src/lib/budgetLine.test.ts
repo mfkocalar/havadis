@@ -4,11 +4,9 @@ import {
   BUDGET_PREFIX,
   formatBudgetLine,
   parseBudgetLine,
-  renderReadOps,
   withBudgetLine,
   type BudgetLine,
 } from "./budgetLine.ts";
-import type { EnrichmentHealth } from "./types.ts";
 
 /**
  * Hermetic tests of the budget line (PLAT-04, D-02, D-13): an injected `emit`
@@ -308,26 +306,4 @@ test("withBudgetLine: the default emit writes one console.info line", async (t) 
   );
   assert.equal(info.mock.calls.length, 1);
   assert.equal(parseBudgetLine(String(info.mock.calls[0].arguments[0]))?.p, "kev");
-});
-
-function health(ssvcRequested: number, epssRequested: number): EnrichmentHealth {
-  return {
-    kev: { status: "ok", fetchedAt: null },
-    epss: { status: "ok", requested: epssRequested, unavailable: 0 },
-    ssvc: { status: "ok", requested: ssvcRequested, unavailable: 0 },
-  };
-}
-
-test("renderReadOps: 16 SSVC and 16 EPSS candidates model 19 reads", () => {
-  assert.equal(renderReadOps(health(16, 16)), 19);
-});
-
-test("renderReadOps: SSVC lookups are capped at 100", () => {
-  assert.equal(renderReadOps(health(150, 0)), 102);
-});
-
-test("renderReadOps: EPSS batches round up and are capped at 500 ids", () => {
-  assert.equal(renderReadOps(health(0, 50)), 3);
-  assert.equal(renderReadOps(health(0, 51)), 4);
-  assert.equal(renderReadOps(health(0, 501)), 12);
 });
