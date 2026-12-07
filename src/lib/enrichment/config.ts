@@ -84,9 +84,6 @@ export const SSVC_TOTAL_BUDGET_MS = 6_000;
 /** Per-record CVE body cap: 512 KiB (observed p95 12 KB, max 44 KB). */
 export const SSVC_MAX_BYTES = 512 * 1024;
 
-/** Window of one cached SSVC result, in seconds; deleted with the last SSVC Runtime Cache user in plan 26-10 Task 3. */
-export const SSVC_REVALIDATE_SECONDS = 21_600;
-
 /** A stored CVE record younger than this is used without a request (A3): 6 hours. */
 export const CVE_RECORD_TTL_MS = 6 * 3600 * 1000;
 

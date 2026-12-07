@@ -31,6 +31,7 @@ const PRODUCERS: BudgetLine[] = [
   { ...BASE, p: "kev", n: 1500, bytes: 180000 },
   { ...BASE, p: "ssvc", n: 1, bytes: 90, st: "assessed" },
   { ...BASE, p: "epss", n: 120, bytes: 40000, rcW: 3 },
+  { ...BASE, p: "cve", n: 100, bytes: 31000, rcW: 0 },
   { ...BASE, p: "render", n: 120, bytes: 0, rcW: 0, rcR: 19 },
 ];
 
@@ -119,6 +120,15 @@ for (const [name, text] of BAD_CASES) {
 
 test("parse: an ssvc line with an unknown st is rejected", () => {
   assert.equal(parseBudgetLine(wire({ ...OK_FIELDS, p: "ssvc", st: "weird" })), null);
+});
+
+test("parse: a cve line carries the plain key set, st on it is rejected, and an old ssvc line still parses (D-10)", () => {
+  const cve = { ...BASE, p: "cve", n: 100, bytes: 31000, rcW: 0 } as BudgetLine;
+  assert.deepStrictEqual(parseBudgetLine(formatBudgetLine(cve)), cve);
+  assert.equal(parseBudgetLine(wire({ ...cve, st: "assessed" })), null);
+  assert.equal(formatBudgetLine({ ...cve, st: "assessed" }).includes('"st"'), false);
+  const oldSsvc = wire({ p: "ssvc", ok: 1, ms: 40, cpuMs: 2, n: 1, bytes: 90, rcW: 1, rcR: 0, kvCmd: 0, st: "assessed" });
+  assert.deepStrictEqual(parseBudgetLine(oldSsvc)?.st, "assessed");
 });
 
 test("parse: trailing whitespace is tolerated", () => {

@@ -1,13 +1,12 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { produceSsvc } from "../enrichment/ssvc.ts";
 import { produceEdition } from "../edition.ts";
 import { loadSignals } from "../enrichment/signals.ts";
 import { getFrontPage } from "../pipeline/getFrontPage.ts";
 import { FIXTURE_MARKER_TITLE } from "./edition.ts";
 
 /**
- * With the fixture switch on, the four cut points make zero outbound requests,
+ * With the fixture switch on, the cut points make zero outbound requests,
  * and an injected fetcher still wins at each producer (D-01, D-02, MOB-01).
  *
  * The switch is set here at file top, in this file's own process only:
@@ -36,28 +35,10 @@ after(() => {
   delete process.env.HAVADIS_FIXTURE_LOCAL;
 });
 
-/** A stub fetcher that records each call and answers 500, so a producer rejects or degrades without a network. */
-function recordingFetcher() {
-  const calls: string[] = [];
-  const fetcher = async (url: string): Promise<Response> => {
-    calls.push(url);
-    return new Response("nope", { status: 500 });
-  };
-  return { calls, fetcher: fetcher as never };
-}
-
 test("getFrontPage composes the fixture edition with no request", async () => {
   const result = await getFrontPage(NOW);
   assert.equal(result.status, "ok");
   assert.ok(result.status === "ok" && result.articles.some((a) => a.title === FIXTURE_MARKER_TITLE));
-  assert.equal(fetchCalls.length, 0);
-});
-
-test("produceSsvc answers from the fixture with no request, and still rejects an invalid ID", async () => {
-  const state = await produceSsvc("CVE-2099-10002");
-  assert.equal(state.state, "assessed");
-  assert.ok(state.state === "assessed" && state.exploitation === "active");
-  await assert.rejects(produceSsvc("not-a-cve"), /ssvc: invalid id/);
   assert.equal(fetchCalls.length, 0);
 });
 
@@ -78,10 +59,4 @@ test("loadSignals returns the fixture snapshot with no request and no KV call", 
 
 test("no producer touched globalThis.fetch across the whole file", () => {
   assert.deepEqual(fetchCalls, []);
-});
-
-test("an injected fetcher still wins in produceSsvc with the switch on", async () => {
-  const { calls, fetcher } = recordingFetcher();
-  await produceSsvc("CVE-2099-10002", { fetcher }).catch(() => undefined);
-  assert.ok(calls.length >= 1);
 });
