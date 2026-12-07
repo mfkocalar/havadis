@@ -321,6 +321,37 @@ test("a zero-article load logs one budget line with ok 0 and rcW 0 and still rej
   assert.equal(lines[0]?.rcW, 0);
 });
 
+test("produceEdition logs the Critical story count as crit, and none for a rejected edition (D-26)", async (t) => {
+  const info = t.mock.method(console, "info", () => {});
+  const titles = [
+    "Botnet takes down regional ISP",
+    "Phishing kit targets Okta customers",
+    "Kernel bug lets local users escalate",
+    "Router firmware ships with default password",
+    "Ransomware crew leaks hospital records",
+  ];
+  const articles = titles.map((title, i) =>
+    makeArticle({ title, url: `https://example.com/story-${i}`, publishedAt: new Date(NOW - (i + 1) * HOUR).toISOString() })
+  );
+  const composed = compose(articles, NOW);
+  assert.equal(composed.articles.length, 5);
+  composed.articles.slice(0, 2).forEach((a) => {
+    a.importance = "critical";
+  });
+  await produceEdition(NOW, async () => composed);
+  const none = compose(articles, NOW);
+  await produceEdition(NOW, async () => none);
+  await assert.rejects(produceEdition(NOW, async () => ({ status: "error", reason: "boom" })));
+
+  const lines = budgetLinesOf(info);
+  assert.equal(lines[0]?.n, 5);
+  assert.equal(lines[0]?.crit, 2);
+  assert.equal(lines[1]?.crit, 0);
+  assert.equal(lines[2]?.ok, 0);
+  assert.equal(lines[2]?.crit, undefined);
+  assert.equal(String(info.mock.calls[2]?.arguments[0]).includes("crit"), false);
+});
+
 test("produceEdition passes its own store to the loader and logs the store's command count as kvCmd", async (t) => {
   const info = t.mock.method(console, "info", () => {});
   const store = { ...NULL_STORE, load: async () => null, save: async () => {}, commands: () => 3, writable: false };

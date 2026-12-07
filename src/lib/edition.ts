@@ -80,5 +80,6 @@ export async function produceEdition(
     bytes: Buffer.byteLength(JSON.stringify(edition), "utf-8"),
     rcW: 1,
     kvCmd: store.commands(),
+    crit: edition.articles.filter((a) => a.importance === "critical").length,
   }), undefined, () => ({ kvCmd: store.commands() }));
 }

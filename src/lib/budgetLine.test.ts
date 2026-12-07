@@ -131,6 +131,51 @@ test("parse: a cve line carries the plain key set, st on it is rejected, and an 
   assert.deepStrictEqual(parseBudgetLine(oldSsvc)?.st, "assessed");
 });
 
+test("format: an edition line with crit ends with crit, and crit -1, NaN and 2.6 write 0, 0 and 3 (D-26)", () => {
+  const text = formatBudgetLine({ ...BASE, crit: 3 });
+  assert.ok(text.endsWith('"kvCmd":0,"crit":3}'));
+  for (const [given, written] of [[-1, 0], [Number.NaN, 0], [2.6, 3]] as const) {
+    assert.equal(parseBudgetLine(formatBudgetLine({ ...BASE, crit: given }))?.crit, written);
+  }
+});
+
+test("format: an edition line without crit writes no crit key, and crit on other producers is dropped (D-26)", () => {
+  assert.equal(formatBudgetLine(BASE).includes("crit"), false);
+  for (const p of ["kev", "ssvc", "epss", "cve", "render"] as const) {
+    assert.equal(formatBudgetLine({ ...BASE, p, crit: 2 }).includes("crit"), false);
+  }
+});
+
+test("parse: an edition line with crit or an old one without it round-trips unchanged (D-26)", () => {
+  for (const line of [{ ...BASE, crit: 3 }, { ...BASE, crit: 0 }, BASE]) {
+    const text = formatBudgetLine(line);
+    assert.deepStrictEqual(parseBudgetLine(text), line);
+    assert.equal(formatBudgetLine(parseBudgetLine(text) as BudgetLine), text);
+  }
+});
+
+test("parse: an edition crit of a string, a float or a negative, crit before kvCmd, and crit on any other producer are rejected (D-26, T-26-30)", () => {
+  const withCrit = { ...BASE, crit: 3 } as Record<string, unknown>;
+  assert.equal(parseBudgetLine(wire({ ...withCrit, crit: "3" })), null);
+  assert.equal(parseBudgetLine(wire({ ...withCrit, crit: 3.5 })), null);
+  assert.equal(parseBudgetLine(wire({ ...withCrit, crit: -1 })), null);
+  const { kvCmd, crit, ...rest } = withCrit;
+  assert.equal(parseBudgetLine(wire({ ...rest, crit, kvCmd })), null);
+  for (const p of ["kev", "ssvc", "epss", "cve", "render"]) {
+    assert.equal(parseBudgetLine(wire({ ...withCrit, p, ...(p === "ssvc" ? { st: "assessed" } : {}) })), null);
+  }
+});
+
+test("withBudgetLine: crit from describe is emitted on success and never on failure (D-26)", async () => {
+  const lines: string[] = [];
+  await withBudgetLine("edition", async () => 1, () => ({ n: 5, bytes: 1, rcW: 1, crit: 2 }), (l) => lines.push(l));
+  await assert.rejects(
+    withBudgetLine("edition", async () => { throw new Error("x"); }, () => ({ n: 5, bytes: 1, rcW: 1, crit: 2 }), (l) => lines.push(l))
+  );
+  assert.equal(parseBudgetLine(lines[0])?.crit, 2);
+  assert.equal(lines[1].includes("crit"), false);
+});
+
 test("parse: trailing whitespace is tolerated", () => {
   assert.deepStrictEqual(parseBudgetLine(`${formatBudgetLine(BASE)}\n`), BASE);
 });
