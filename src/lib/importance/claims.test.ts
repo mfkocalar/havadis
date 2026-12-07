@@ -212,17 +212,22 @@ test("a 20,000-character adversarial input runs both detectors in under 50 ms ea
     "!".repeat(20_000),
     `[${"x".repeat(20)}] ${"in the wild exploitation ".repeat(800)}`,
   ];
+  // Best of 3: a backtracking blow-up is slow on every run, while a busy parallel test run only slows one.
+  const best = (run: () => void): number =>
+    Math.min(
+      ...[0, 1, 2].map(() => {
+        const t = performance.now();
+        run();
+        return performance.now() - t;
+      })
+    );
   for (const text of inputs) {
     for (const article of [
       { title: text.slice(0, 20_000), summary: "" },
       { title: "T", summary: text.slice(0, 20_000) },
     ]) {
-      let t = performance.now();
-      detectClaim({ ...article, source: "SecurityWeek", sourceType: "news" });
-      assert.ok(performance.now() - t < 50, "detectClaim under 50 ms");
-      t = performance.now();
-      detectIncident(article);
-      assert.ok(performance.now() - t < 50, "detectIncident under 50 ms");
+      assert.ok(best(() => detectClaim({ ...article, source: "SecurityWeek", sourceType: "news" })) < 50, "detectClaim under 50 ms");
+      assert.ok(best(() => detectIncident(article)) < 50, "detectIncident under 50 ms");
     }
   }
 });
