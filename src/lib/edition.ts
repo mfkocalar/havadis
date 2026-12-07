@@ -13,9 +13,10 @@ import type { SectionedFrontPageResult } from "./types.ts";
  * projects sharing the Hobby Data Cache (Pitfall 9b). Lives here, not in
  * `snapshot.ts`, so hermetic tests can import it (`snapshot.ts` cannot load
  * under `node --test`). v4 (Phase 25) adds the story fields `members`,
- * `independentPublishers` and `memberIds` to every article.
+ * `independentPublishers` and `memberIds` to every article. v5 (Phase 26)
+ * adds `why` to every article and `enrichment` to the edition.
  */
-export const EDITION_SCHEMA_KEY = "havadis-snapshot-v4";
+export const EDITION_SCHEMA_KEY = "havadis-snapshot-v5";
 
 /**
  * The environment-scoped cache key (D-09). Deployments with the same key and

@@ -10,6 +10,7 @@ import {
   toRss,
   type FeedContext,
 } from "./buildFeed.ts";
+import { unavailableSnapshot } from "../enrichment/enrich.ts";
 import type { ClassifiedArticle, SectionedFrontPageResult, Story } from "../types.ts";
 
 /**
@@ -37,6 +38,7 @@ function article(overrides: Partial<Story>): Story {
     members: [],
     independentPublishers: 1,
     memberIds: [id],
+    why: null,
     ...overrides,
   };
 }
@@ -59,6 +61,7 @@ const RESULT: SectionedFrontPageResult = {
   articles: [CRIT, HIGH, NORMAL],
   sections: [],
   generatedAt: "2026-10-22T09:30:00.000Z",
+  enrichment: unavailableSnapshot([]),
   sources: [],
 };
 

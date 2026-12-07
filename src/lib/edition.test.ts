@@ -194,13 +194,21 @@ test("the edition survives a JSON round trip unchanged (D-02)", async () => {
 /**
  * Key sets of the cached edition, per snapshot cache-key version. NEVER edit
  * an existing entry: a shape change adds a new entry under the next version
- * (havadis-snapshot-v4) and bumps EDITION_SCHEMA_KEY in src/lib/edition.ts in
+ * (havadis-snapshot-v5) and bumps EDITION_SCHEMA_KEY in src/lib/edition.ts in
  * the same commit, because Vercel's Data Cache persists across deployments
  * and an unchanged key would serve old-shape JSON to new code.
  */
 const PINNED_SHAPES: Record<
   string,
-  { edition: string[]; group: string[]; article: string[]; source?: string[] }
+  {
+    edition: string[];
+    group: string[];
+    article: string[];
+    source?: string[];
+    enrichment?: string[];
+    byCve?: string[];
+    health?: string[];
+  }
 > = {
   "havadis-snapshot-v1": {
     edition: ["articles", "generatedAt", "sections", "status"],
@@ -223,6 +231,15 @@ const PINNED_SHAPES: Record<
     group: ["articles", "section"],
     article: ["cves", "id", "importance", "importanceReason", "independentPublishers", "memberIds", "members", "mentionedCves", "publishedAt", "section", "source", "sourceTier", "sourceType", "summary", "title", "url"],
     source: ["id", "lastNewItemAt", "lastSuccessAt", "nextTryAt", "reason", "status"],
+  },
+  "havadis-snapshot-v5": {
+    edition: ["articles", "enrichment", "generatedAt", "sections", "sources", "status"],
+    group: ["articles", "section"],
+    article: ["cves", "id", "importance", "importanceReason", "independentPublishers", "memberIds", "members", "mentionedCves", "publishedAt", "section", "source", "sourceTier", "sourceType", "summary", "title", "url", "why"],
+    source: ["id", "lastNewItemAt", "lastSuccessAt", "nextTryAt", "reason", "status"],
+    enrichment: ["byCve", "health"],
+    byCve: ["cvss", "epss", "kev", "ssvc"],
+    health: ["epss", "kev", "ssvc"],
   },
 };
 

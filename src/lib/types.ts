@@ -216,7 +216,11 @@ export type Importance = "critical" | "high" | "normal";
 
 export type ClassifiedArticle = Article & {
   section: Section;
-  /** Urgency level from `scoreImportance`, and the signal that set it (null for normal). */
+  /**
+   * Urgency band and its one-sentence reason (null for normal). Placeholders
+   * (normal, null) until `composeFrontPage` calls `assessStory` on the
+   * clustered story; the reason is then `whyText(why)`.
+   */
   importance: Importance;
   importanceReason: string | null;
   /** Stable, opaque story key for client-side read/flag state: the hash of the canonical URL of the story's earliest member (D-07). */
@@ -244,6 +248,8 @@ export type Story = ClassifiedArticle & {
   members: StoryMember[];
   independentPublishers: number;
   memberIds: string[];
+  /** The "why it matters" sentence as structured parts from `assessStory`; null for a normal story. */
+  why: WhyPart[] | null;
 };
 
 /** One non-empty section's ranked stories, in `SECTION_DISPLAY_ORDER` position. */
@@ -267,6 +273,8 @@ export type SectionedFrontPageResult =
       articles: Story[];
       sections: SectionGroup[];
       generatedAt: string;
+      /** The exploitation signals the bands were assessed from, for every subject CVE of the edition (D-03). */
+      enrichment: EnrichmentSnapshot;
       /**
        * One entry per enabled registry source: derived health only (never raw
        * upstream text), all `unknown` when no health store answered (SRC-14).

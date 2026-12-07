@@ -93,6 +93,7 @@ function buildStory(c: Cluster): Story {
     members,
     independentPublishers: families.size,
     memberIds,
+    why: null,
   };
 }
 

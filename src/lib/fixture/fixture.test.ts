@@ -5,7 +5,9 @@ import { composeFrontPage } from "../pipeline/getFrontPage.ts";
 import { planCveChips } from "../cveChips.ts";
 import { SOURCES } from "../config/sources.ts";
 import { fixtureSourceViews } from "./health.ts";
-import { fixtureEpssStates, fixtureKevMap, fixtureSsvcState } from "./enrichment.ts";
+import { fixtureEpssStates, fixtureKevMap, fixtureSignals, fixtureSsvcState } from "./enrichment.ts";
+import { uniqueCves } from "../enrichment/enrich.ts";
+import { extractCves } from "../pipeline/extractCves.ts";
 import {
   FIXTURE_CLUSTER_TITLES,
   FIXTURE_CLUSTER_URLS,
@@ -27,7 +29,8 @@ import {
 
 const NOW = Date.parse("2099-06-01T12:00:00.000Z");
 
-const page = composeFrontPage(fixtureArticles(NOW), NOW);
+const signals = fixtureSignals(uniqueCves(fixtureArticles(NOW).map((a) => ({ cves: extractCves(a) }))), NOW);
+const page = composeFrontPage(fixtureArticles(NOW), NOW, signals);
 const rows = page.articles;
 const countBySection = new Map(page.sections.map((g) => [g.section, g.articles.length]));
 
@@ -145,7 +148,7 @@ test("stories name no real outlet or vendor: fixture.test URLs, CVE IDs in 2099"
 });
 
 test("the same clock gives a deep-equal edition", () => {
-  assert.deepEqual(composeFrontPage(fixtureArticles(NOW), NOW), composeFrontPage(fixtureArticles(NOW), NOW));
+  assert.deepEqual(composeFrontPage(fixtureArticles(NOW), NOW, signals), composeFrontPage(fixtureArticles(NOW), NOW, signals));
 });
 
 const ENABLED = SOURCES.filter((s) => s.enabled);
@@ -204,4 +207,22 @@ test("the same now gives deep-equal views and every time derives from now", () =
       else assert.equal(Date.parse(b as string) - Date.parse(a), DAY, `${v.id}.${key}`);
     }
   }
+});
+
+test("fixtureSignals: KEV dates derive from now, one 5 days old and one 3 years old, and health is ok", () => {
+  const snap = fixtureSignals(["CVE-2099-10001", "CVE-2099-10003", "CVE-2099-10099"], NOW);
+  const recent = snap.byCve["CVE-2099-10001"].kev;
+  const older = snap.byCve["CVE-2099-10003"].kev;
+  assert.ok(recent.state === "listed" && older.state === "listed");
+  assert.equal(recent.state === "listed" && recent.added, "2099-05-27");
+  assert.equal(older.state === "listed" && older.added, "2096-06-01");
+  assert.deepEqual(snap.byCve["CVE-2099-10099"], {
+    kev: { state: "not-listed" },
+    epss: { state: "no-row" },
+    ssvc: { state: "not-assessed" },
+    cvss: { state: "unscored" },
+  });
+  assert.equal(snap.health.kev.status, "ok");
+  assert.equal(snap.health.epss.status, "ok");
+  assert.equal(snap.health.ssvc.status, "ok");
 });

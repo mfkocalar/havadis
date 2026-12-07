@@ -1,4 +1,6 @@
+import { fixtureEditionEnabled } from "../config/fixtureMode.ts";
 import { CVE_ID_SHAPE } from "../cveChips.ts";
+import { fixtureSignals } from "../fixture/enrichment.ts";
 import type { fetchWithValidatedRedirect } from "../pipeline/fetchWithValidatedRedirect.ts";
 import { KV_KEV_CHECK_KEY, KV_KEV_KEY } from "../state/kv.ts";
 import type { Store } from "../state/store.ts";
@@ -16,6 +18,9 @@ export type SignalDeps = { fetcher?: typeof fetchWithValidatedRedirect; kevUrl?:
  * plans 26-09 and 26-10. It calls no cache wrapper: it runs inside the
  * edition callback, and a nested one would be bypassed (Phase 21 S1).
  *
+ * Cut point (Phase 22, D-01): with no injected `fetcher`, the fixture switch
+ * returns `fixtureSignals(ids, now)` with no request and no KV call.
+ *
  * A listed CVE reads listed whatever the copy's age; an absent one reads
  * `not-listed` only while the last successful check is within `kevHealth`'s
  * 72 h window (D-31).
@@ -26,6 +31,7 @@ export async function loadSignals(
   now: number,
   deps: SignalDeps = {}
 ): Promise<EnrichmentSnapshot> {
+  if (deps.fetcher === undefined && fixtureEditionEnabled()) return fixtureSignals(ids, now);
   const unique = [...new Set(ids.filter((id) => typeof id === "string" && CVE_ID_SHAPE.test(id)))];
   try {
     const got = await store.getMany([KV_KEV_KEY, KV_KEV_CHECK_KEY]);

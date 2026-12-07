@@ -318,10 +318,10 @@ test("D-23: a rewriter never leads while a non-rewriter copy exists", () => {
   assert.equal(stories[0].id, storyId(rewriter.url), "the id still follows the earliest member");
 });
 
-test("the lead's Article fields are unchanged; the story adds exactly members, independentPublishers, memberIds", () => {
+test("the lead's Article fields are unchanged; the story adds exactly members, independentPublishers, memberIds, why", () => {
   const a = article({ title: "Solo Story", url: "https://solo.test/story", source: "Bleeping Computer" });
   const s = clusterStories([a], NOW).stories[0];
-  assert.deepEqual(Object.keys(s).sort(), [...Object.keys(a), "independentPublishers", "memberIds", "members"].sort());
+  assert.deepEqual(Object.keys(s).sort(), [...Object.keys(a), "independentPublishers", "memberIds", "members", "why"].sort());
   for (const k of ["title", "url", "source", "sourceTier", "sourceType", "publishedAt", "summary", "mentionedCves", "section"] as const) {
     assert.deepStrictEqual(s[k], a[k], k);
   }

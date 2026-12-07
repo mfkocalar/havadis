@@ -4,7 +4,12 @@ import { readFileSync } from "node:fs";
 import { makeArticle } from "../../../test/fixtures/makeArticle.ts";
 import type { Article } from "../types.ts";
 import { SECTION_DISPLAY_ORDER } from "../config/sections.ts";
-import { composeFrontPage } from "./getFrontPage.ts";
+import { buildEdition, composeFrontPage } from "./getFrontPage.ts";
+import { unavailableSnapshot } from "../enrichment/enrich.ts";
+import { whyText } from "../importance/why.ts";
+import { findFeedVariant, toJsonFeed } from "../feeds/buildFeed.ts";
+import { NULL_STORE } from "../state/store.ts";
+import type { EnrichmentSnapshot } from "../types.ts";
 
 /**
  * Hermetic tests proving the composed pipeline (classify -> cluster ->
@@ -212,4 +217,89 @@ test("D-06 copy contract: page.tsx still renders the verbatim Phase 1 empty-stat
     /No articles in the last 24 hours\./,
     "the D-06 all-sources-failed presentation reuses this exact Phase 1 copy verbatim"
   );
+});
+
+const DAY = 24 * HOUR;
+const CVE_ID = "CVE-2026-4242";
+
+/** A snapshot for CVE_ID with every provider answering and nothing exploited or scored. */
+function knownAbsent(): EnrichmentSnapshot {
+  const snap = unavailableSnapshot([CVE_ID]);
+  snap.byCve[CVE_ID] = {
+    kev: { state: "not-listed" },
+    epss: { state: "no-row" },
+    ssvc: { state: "not-assessed" },
+    cvss: { state: "unscored" },
+  };
+  return snap;
+}
+
+const cveStory = (url: string) =>
+  article({ title: `Emergency patch for ${CVE_ID}`, url, source: "Source D", summary: "A fixture summary." });
+
+test("D-16: a CVE alone no longer makes a story High, whether the signals read absent or unavailable", () => {
+  for (const enrichment of [knownAbsent(), undefined]) {
+    const story = composeFrontPage([cveStory("https://f.test/cve-alone")], NOW, enrichment).articles[0];
+    assert.equal(story.importance, "normal");
+    assert.equal(story.why, null);
+    assert.equal(story.importanceReason, null);
+  }
+});
+
+test("a CVE listed in KEV 5 days before now is Critical and importanceReason is whyText(why)", () => {
+  const enrichment = knownAbsent();
+  const added = new Date(NOW - 5 * DAY).toISOString().slice(0, 10);
+  enrichment.byCve[CVE_ID].kev = { state: "listed", added, due: "", ransomware: false };
+  const story = composeFrontPage([cveStory("https://f.test/kev-recent")], NOW, enrichment).articles[0];
+  assert.equal(story.importance, "critical");
+  assert.ok(story.why !== null);
+  assert.equal(story.importanceReason, whyText(story.why));
+  assert.deepEqual(composeFrontPage([cveStory("https://f.test/kev-recent")], NOW, enrichment).enrichment, enrichment);
+});
+
+test("IMP-06: every feed item carries the importance and importance_reason of the edition's own story", () => {
+  const enrichment = knownAbsent();
+  enrichment.byCve[CVE_ID].kev = { state: "listed", added: new Date(NOW - 5 * DAY).toISOString().slice(0, 10), due: "", ransomware: false };
+  const edition = composeFrontPage(
+    [cveStory("https://f.test/imp06-a"), article({ title: "Quarterly earnings call", url: "https://f.test/imp06-b", source: "Source E" })],
+    NOW,
+    enrichment
+  );
+  const feed = JSON.parse(
+    toJsonFeed({
+      variant: findFeedVariant("all")!,
+      articles: edition.articles,
+      generatedAt: edition.generatedAt,
+      siteUrl: "https://news.example",
+      siteName: "Havadis",
+      siteDescription: "Desc",
+    })
+  );
+  assert.equal(feed.items.length, edition.articles.length);
+  assert.ok(edition.articles.some((a) => a.importance === "critical") && edition.articles.some((a) => a.importance === "normal"));
+  for (const a of edition.articles) {
+    const item = feed.items.find((i: { id: string }) => i.id === a.id);
+    assert.equal(item._havadis.importance, a.importance);
+    assert.equal(item._havadis.importance_reason, a.importanceReason);
+  }
+});
+
+test("IMP-06 empty: no articles, or articles naming no subject CVE, give an ok edition with an empty byCve", async () => {
+  const none = composeFrontPage([], NOW);
+  assert.equal(none.status, "ok");
+  assert.deepEqual(none.enrichment.byCve, {});
+  const noCve = composeFrontPage([article({ title: "Quarterly earnings call", url: "https://f.test/no-cve" })], NOW);
+  assert.deepEqual(noCve.enrichment.byCve, {});
+  assert.equal(noCve.articles[0].importance, "normal");
+  const built = await buildEdition([article({ title: "Quarterly earnings call", url: "https://f.test/no-cve-2" })], NOW, NULL_STORE);
+  assert.equal(built.status, "ok");
+  assert.deepEqual(built.enrichment.byCve, {});
+});
+
+test("buildEdition awaits loadSignals: with KV down and the KEV fetch failing, every subject CVE reads unavailable", async () => {
+  const fetcher = (async () => new Response("nope", { status: 500 })) as never;
+  const built = await buildEdition([cveStory("https://f.test/outage")], NOW, NULL_STORE, { fetcher });
+  assert.deepEqual(Object.keys(built.enrichment.byCve), [CVE_ID]);
+  assert.equal(built.enrichment.byCve[CVE_ID].kev.state, "unavailable");
+  assert.equal(built.articles[0].importance, "normal");
 });

@@ -1,22 +1,26 @@
 import { fixtureEditionEnabled } from "../config/fixtureMode.ts";
 import { SOURCES } from "../config/sources.ts";
+import { type SignalDeps, loadSignals } from "../enrichment/signals.ts";
+import { unavailableSnapshot, uniqueCves } from "../enrichment/enrich.ts";
 import { fixtureArticles } from "../fixture/edition.ts";
 import { fixtureSourceViews } from "../fixture/health.ts";
+import { assessStory } from "../importance/assess.ts";
+import { whyText } from "../importance/why.ts";
 import { runIngest } from "../ingest/runIngest.ts";
 import { NULL_STORE, type Store } from "../state/store.ts";
-import type { Article, ComposedFrontPage, SectionedFrontPageResult } from "../types.ts";
+import type { Article, ComposedFrontPage, EnrichmentSnapshot, SectionedFrontPageResult } from "../types.ts";
 import { classify } from "./classify.ts";
 import { clusterStories } from "./cluster.ts";
 import { extractCves } from "./extractCves.ts";
 import { groupBySection } from "./groupBySection.ts";
-import { scoreImportance } from "./importance.ts";
 import { storyId } from "./storyId.ts";
 
 /**
  * Pure, synchronous seam composing the post-fetch pipeline stages:
  * classify each article into its `Section`, extract its CVE IDs (UI-03,
- * D-13) and score its importance, then cluster the same story arriving from
- * more than one outlet into one `Story` (DUP-01, DUP-02), then group into
+ * D-13), then cluster the same story arriving from more than one outlet into
+ * one `Story` (DUP-01, DUP-02), assess each story's band and "why it matters"
+ * sentence once from the signals (IMP-06, D-03), then group into
  * non-empty `SectionGroup`s, ranked within each section by tier weight x
  * recency decay (CLASSIFY-02) and ordered by `SECTION_DISPLAY_ORDER` (D-12).
  * `sections` is the runtime authority; the flat `articles` field is always
@@ -29,38 +33,68 @@ import { storyId } from "./storyId.ts";
  * Exists as its own export so later plans (and this plan's own tests) can
  * prove the composed pipeline hermetically, without touching the network.
  *
- * Stage order: classify + extractCves + scoreImportance -> clusterStories ->
- * groupBySection (ranking within). Uniqueness of the page key now rests on the
+ * Stage order: classify + extractCves -> clusterStories -> assessStory per
+ * story -> groupBySection (ranking within). `enrichment` is the signal
+ * snapshot the bands read; without one every CVE reads unavailable, never
+ * known-absent (Pitfall 6). Claims and incidents are not detected yet. Uniqueness of the page key now rests on the
  * story id (D-07), the hash of the earliest member's canonical URL. Retained
  * members replace the silent drop of the old dedupe stage (DUP-03). Every cap
  * hit logs one closed-value line, story id and integers only (T-25-10).
  */
 export function composeFrontPage(
   articles: Article[],
-  now: number
+  now: number,
+  enrichment?: EnrichmentSnapshot
 ): ComposedFrontPage {
   const classified = articles.map((article) => {
     const section = classify(article);
     const cves = extractCves(article);
-    const { importance, reason } = scoreImportance(article, section, cves);
     return {
       ...article,
       section,
       cves,
-      importance,
-      importanceReason: reason,
+      importance: "normal" as const,
+      importanceReason: null,
       id: storyId(article.url),
     };
   });
-  const { stories, capHits } = clusterStories(classified, now);
+  const snapshot = enrichment ?? unavailableSnapshot(uniqueCves(classified));
+  const { stories: clustered, capHits } = clusterStories(classified, now);
   for (const { id, n } of capHits) console.warn(`cluster ${JSON.stringify({ cap: 1, id, n })}`);
+  const stories = clustered.map((story) => {
+    const { importance, why } = assessStory(
+      { cves: story.cves, independentPublishers: story.independentPublishers, claim: null, incident: null },
+      snapshot.byCve,
+      now
+    );
+    return { ...story, importance, why, importanceReason: why === null ? null : whyText(why) };
+  });
   const sections = groupBySection(stories, now);
   return {
     status: "ok",
     articles: sections.flatMap((group) => group.articles),
     sections,
     generatedAt: new Date(now).toISOString(),
+    enrichment: snapshot,
   };
+}
+
+/**
+ * The edition producer path (IMP-06, D-03): extract the subject CVEs of every
+ * article (D-02), await the signals directly, then compose. `loadSignals` is
+ * awaited here and never wrapped in a cache call: this runs inside the edition
+ * callback, where a nested cache wrapper would be bypassed (Phase 21 S1).
+ * Plan 26-09's CPU gate calls this same entry point.
+ */
+export async function buildEdition(
+  articles: Article[],
+  now: number,
+  store: Store,
+  deps: SignalDeps = {}
+): Promise<ComposedFrontPage> {
+  const ids = uniqueCves(articles.map((article) => ({ cves: extractCves(article) })));
+  const enrichment = await loadSignals(ids, store, now, deps);
+  return composeFrontPage(articles, now, enrichment);
 }
 
 /**
@@ -88,12 +122,12 @@ export async function getFrontPage(
 ): Promise<SectionedFrontPageResult> {
   const enabled = SOURCES.filter((s) => s.enabled);
   if (fixtureEditionEnabled()) {
-    return { ...composeFrontPage(fixtureArticles(now), now), sources: fixtureSourceViews(enabled, now) };
+    return { ...(await buildEdition(fixtureArticles(now), now, NULL_STORE)), sources: fixtureSourceViews(enabled, now) };
   }
   try {
     // With no store (the KV-down path) every status is unknown (SRC-14).
     const ingest = await runIngest(enabled, now, { store });
-    return { ...composeFrontPage(ingest.articles, now), sources: ingest.views };
+    return { ...(await buildEdition(ingest.articles, now, store)), sources: ingest.views };
   } catch (err) {
     // WR-03: page.tsx discards `reason` and renders the same quiet empty
     // state as a genuinely empty lookback window (D-03), so this log line is the
