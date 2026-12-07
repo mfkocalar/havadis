@@ -23,16 +23,17 @@ One structured runtime log line per producer call and one `render` line per `/` 
 
 | Key | Meaning | Exact or modelled |
 | --- | --- | --- |
-| p | producer: edition, kev, ssvc, epss, render | exact |
+| p | producer: edition, kev, ssvc, epss, cve, render. From Phase 26 no producer emits `ssvc` (SSVC and CVSS come from the one `cve` line per regeneration, A10); lines in earlier captures still parse | exact |
 | ok | 1 when the producer resolved (epss: no batch failed), else 0 | exact |
 | ms | wall time in whole milliseconds | upper bound (concurrent work in one instance) |
 | cpuMs | `process.cpuUsage()` user plus system delta, whole ms | upper bound (D-13) |
 | n | items handled | exact |
 | bytes | JSON size of the stored or fetched payload | exact |
-| rcW | Runtime Cache writes | exact for edition, kev and ssvc; upper bound for epss |
+| rcW | Runtime Cache writes | exact for edition; from Phase 26 kev, epss and cve data live in KV and log rcW 0 (before Phase 26: exact for kev and ssvc, upper bound for epss) |
 | rcR | Runtime Cache reads, render line only | modelled |
-| kvCmd | Upstash commands | 0 in Phase 21 (D-07); from Phase 23 the edition line counts the SDK calls its store issued (2 to 4 per regeneration; a retried network error can bill twice) |
+| kvCmd | Upstash commands | 0 in Phase 21 (D-07); from Phase 23 the edition line counts the SDK calls its store issued (2 to 4 per regeneration; a retried network error can bill twice); from Phase 26 the edition adds one MGET always and one MSET when something refreshed (5 typical, 6 worst); the kev, epss and cve lines log 0 because the edition's own store counts their reads and writes |
 | st | ssvc only: assessed, not-assessed or failed | exact |
+| crit | edition only, from Phase 26: number of Critical stories; the share is crit / n; last key of the line; no production behaviour reads it (D-26) | exact |
 
 The edition producer also logs a separate `ingest {...}` line with integer counts only (ok, notModified, skipped, error). A line never carries a CVE ID, URL, error text or any upstream text. A cache hit logs nothing, because only producer bodies and the render call the logger.
 
@@ -113,7 +114,7 @@ All cells are projected. The source is named in each cell. The measured base is 
 | 23 | Upstash: 4.00 commands per regeneration (harness, combined) x 96 = 384 per day, about 11,520 per month (2.3% of 500,000), up to three times that with concurrent regenerations (34,560, 6.9%). At the measured 126.5 regenerations per day: 15,180 (3.0%), up to 45,540 (9.1%). `/sources` adds one ISR route. SSVC leaves the cache meters: the measured SSVC write share is 0.0%, so this saves about 0 write units per day on this capture (the research model said 64 to 400). The edition grows with new fields. | measured base from this document; RESEARCH Budget Math, STACK.md KV table; projected |
 | 24 | Compose CPU at the grown source count is re-projected from post-Phase-23 production lines in "Phase 24 re-projection (2026-12-01)" below: at most 4,933.5 s per 30 days, 34.3% of 14,400 s, under the 8,640 s tripwire. The 1.5 s per-compose gate is held at 120 sources by the SRC-18 test. The edition grows: at twice the median size (about 77 KB, 10 units) writes are about 1,650 per day (24.8%); the writes meter reaches its 60% tripwire when the edition is about 5 times its measured size. | measured base from this document; RESEARCH Budget Math; projected |
 | 25 | Clustering CPU adds to the compose figure above; the edition adds cluster fields. | RESEARCH Budget Math; projected |
-| 26 | EPSS bulk scan (gunzip and scan, about 59 ms) inside the edition; CVSS is read from the SSVC record request (no new request); signals go into the edition. | RESEARCH Budget Math, STACK.md; projected |
+| 26 | The EPSS bulk scan measured 104 to 133 ms CPU locally (RESEARCH, Node 26.3.1, replacing the earlier estimate) and runs only on an EPSS refresh (A2), about once a day. CVSS and SSVC come from one CVE Program record request per CVE (D-32), stored in KV, with one aggregated `cve` budget line per regeneration (A10). The signals and the `why` sentences go into the edition. Measured re-check: the section on this phase below. | measured and projected, per the re-check rows |
 | 27 | No new producer. | RESEARCH Budget Math; projected |
 
 ### Phase 24 re-projection (2026-12-01)
@@ -138,6 +139,21 @@ The 2026-11-16 CPU figure above predates the Phase 23 tiered polling: every sour
 - Sources fetched per regeneration (measured-log, 1 ingest line, ok plus notModified): 21 of 81, the other 59 skipped by the KV poll tiers, 1 error (the same regeneration).
 - Projected 30-day compose CPU (projected): median cpuMs 896 x 126.5 regenerations per day (measured-log, 2026-11-16 capture) x 30 = 3,400.3 s, which is 23.6% of 14,400 s. Status against the 8,640 s tripwire with the integer rule: 100 x 3,400,320 ms = 340,032,000 is not above 60 x 14,400,000 ms = 864,000,000, so OK. The plan 24-03 projection of at most 4,933.5 s per 30 days held (3,400.3 s). The basis is a single edition line taken 18 minutes after the merge, so it is a thin sample.
 - SRC-18 gate on the final registry (modelled: local Node, 120-source synthetic fixture): cpuMs 625 against the 1,500 ms limit.
+
+### Phase 26 re-check (2026-12-07)
+
+Every meter against its 60% tripwire, by the document's integer rule (OVER-60 only when 100 x projected is strictly above 60 x allotment). Regenerations per day stay at the measured 126.5 (2026-11-16 capture, above).
+
+| Meter | Figure (basis) | 30-day projection | Allotment | 60% tripwire | % of allotment | Status |
+| --- | --- | --- | ---: | ---: | ---: | --- |
+| Runtime Cache writes (8 KB units) | real-day edition of 2026-12-05 composed with its recorded signals: 115 stories, 5 Critical, 141,867 bytes, so `writeUnits` = ceil(141,867 / 8,192) = 18 units per write x 126.5 x 30 (measured size, projected rate; the size is the composed edition without the loader's `sources` list) | 68,310 units | 200,000 | 120,000 | 34.2% | OK (6,831,000 is not above 12,000,000). The research projection was about 30% at 16 units. The tripwire is crossed at 32 units, an edition above 253,952 bytes, so this edition is 55.9% of the way (T-26-14) |
+| Upstash commands | 5 typical, 6 worst per regeneration (projected, `mget` and `mset` are the measured 1.00-per-call shapes) x 126.5 x 30 | 18,975 typical, 22,770 worst | 500,000 | 300,000 | 3.8% typical, 4.6% worst | OK |
+| Upstash bandwidth (Phase 26 reads) | per regeneration the MGET returns the KEV record 140,574 bytes (measured, live capture 2026-12-07), the EPSS watch set 638 bytes for the real day's 16 ids (about 3,700 for 100), the CVE records 2,902 bytes for 16 (about 181 each, about 18,100 for 100) = about 144 KB typical, 162 KB at the 100-lookup cap (measured sizes, projected rate); refresh writes are a few KB and rare | 547 MB typical, 616 MB worst | 10 GB | 6 GB | 5.5% typical, 6.2% worst | OK |
+| compose CPU (Active CPU) | SRC-18 gate over `buildEdition`, 120 sources, 420,000-row EPSS scan, 1,500-entry KEV feed, 100 record lookups: 1,190 to 1,218 ms solo (3 runs, this plan, with the `crit` count in place), 1,497 to 1,530 ms inside the full parallel suite (26-10); the EPSS scan alone is 137 to 144 ms in that test, the 100 `cve` lookups 10 ms. A synthetic gate: it scans EPSS on every regeneration, production scans about once a day (modelled) | 4,781.7 s at 1,260 ms (26-10 solo figure), 5,806.4 s at the 1,530 ms suite-load figure, x 126.5 x 30 (modelled) | 14,400 s | 8,640 s | 33.2% (40.3% at 1,530 ms) | OK (478,170,000 is not above 864,000,000). The production median before Phase 26 was 896 ms (wave B, above), so this is a conservative bound. The per-compose 1,500 ms gate holds |
+| Function wall time | measured plus modelled: `loadSignals` over 120 generated CVE ids (above the 100-lookup cap) with every upstream stalled until its own timeout, 15,003 ms and 15,003 ms in two runs (measured, scratchpad script, not committed; 26 requests started: 1 KEV, 1 EPSS file, 24 record lookups). It reflects the three timeouts: KEV 10 s, EPSS file 15 s (the longest, so the wall time), CVE record pool 6 s total with 5 s per lookup. Plus the 16 s ingest bound above (modelled) | 31.0 s per regeneration | 300 s (Hobby function limit, above) | 180 s | 10.3% | OK (3,100,300 is not above 18,000,000) |
+| EPSS scan CPU (for the CPU row) | 104 to 133 ms locally (RESEARCH), 137 to 144 ms inside the SRC-18 gate at 42,770 wanted ids (measured, this plan) | runs only on an EPSS refresh (A2), about once a day, so it adds under 5 s per month | | | | OK |
+
+Critical share (D-26): the real day of 2026-12-05 is 5 Critical of 115 stories, 4.3%, against the 10% limit that `src/lib/importance/criticalShare.test.ts` enforces. The recording was made on 2026-12-07 and no KEV listing was added after the case's `now`, so the figure is not inflated by later listings. One day cannot show the live distribution: the edition budget line's `crit` field and the `critical share` line of `scripts/budget-recompute.ts` are the ongoing check.
 
 ## Status and remedies
 
