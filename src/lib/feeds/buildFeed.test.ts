@@ -11,6 +11,7 @@ import {
   type FeedContext,
 } from "./buildFeed.ts";
 import { unavailableSnapshot } from "../enrichment/enrich.ts";
+import { groupBySection } from "../pipeline/groupBySection.ts";
 import type { ClassifiedArticle, SectionedFrontPageResult, Story } from "../types.ts";
 
 /**
@@ -159,4 +160,34 @@ test("JSON Feed is valid 1.1 shape with the _havadis extension", () => {
   });
   assert.equal(feed.items[1].content_text, NORMAL.title, "an item with no summary still has content_text");
   assert.equal(feed.items[1].summary, undefined);
+});
+
+test("a mixed section lists Critical, High, normal on the page and in both section feeds; the all feed stays newest first (IMP-07, D-30)", () => {
+  const mk = (id: string, importance: Story["importance"], publishedAt: string) =>
+    article({ id, importance, publishedAt, section: "Vulnerabilities", url: `https://example.com/${id}`, title: `T-${id}` });
+  const stories = [
+    mk("normal-newest", "normal", "2026-10-22T09:00:00.000Z"),
+    mk("high-new", "high", "2026-10-22T08:00:00.000Z"),
+    mk("crit-old", "critical", "2026-10-22T01:00:00.000Z"),
+  ];
+  const now = Date.parse("2026-10-22T09:30:00.000Z");
+  const sections = groupBySection(stories, now);
+  const result: SectionedFrontPageResult = {
+    status: "ok",
+    articles: sections.flatMap((g) => g.articles),
+    sections,
+    generatedAt: new Date(now).toISOString(),
+    enrichment: unavailableSnapshot([]),
+    sources: [],
+  };
+  const expected = ["crit-old", "high-new", "normal-newest"];
+  assert.deepEqual(sections[0].articles.map((a) => a.id), expected, "page order");
+  const scope = { kind: "section", section: "Vulnerabilities" } as const;
+  const selected = selectFeedArticles(result, scope);
+  const variant = ctx("vulnerabilities", selected);
+  const rssIds = [...toRss(variant).matchAll(/<guid isPermaLink="false">([^<]+)<\/guid>/g)].map((m) => m[1]);
+  const jsonIds = JSON.parse(toJsonFeed(variant)).items.map((i: { id: string }) => i.id);
+  assert.deepEqual(rssIds, expected);
+  assert.deepEqual(jsonIds, expected);
+  assert.deepEqual(selectFeedArticles(result, { kind: "all" }).map((a) => a.id), ["normal-newest", "high-new", "crit-old"]);
 });

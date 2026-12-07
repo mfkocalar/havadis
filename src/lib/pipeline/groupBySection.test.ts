@@ -4,7 +4,7 @@ import { groupBySection } from "./groupBySection.ts";
 import { rankWithinSection } from "./rank.ts";
 import { SECTION_DISPLAY_ORDER } from "../config/sections.ts";
 import { makeArticle } from "../../../test/fixtures/makeArticle.ts";
-import type { Article, Section, SourceTier } from "../types.ts";
+import type { Article, Importance, Section, SourceTier } from "../types.ts";
 
 /**
  * Hermetic unit tests for groupBySection.ts (CLASSIFY-03, D-12, D-16).
@@ -23,7 +23,7 @@ function article(
   section: Section,
   sourceTier: SourceTier,
   publishedAt: string
-): Article & { section: Section } {
+): Article & { section: Section; importance: Importance } {
   urlCounter += 1;
   return {
     ...makeArticle({
@@ -35,6 +35,7 @@ function article(
       summary: "",
     }),
     section,
+    importance: "normal",
   };
 }
 

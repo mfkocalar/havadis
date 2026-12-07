@@ -1,4 +1,4 @@
-import type { Article, Section } from "../types.ts";
+import type { Article, Importance, Section } from "../types.ts";
 import { SECTION_DISPLAY_ORDER } from "../config/sections.ts";
 import { rankWithinSection } from "./rank.ts";
 
@@ -16,7 +16,7 @@ import { rankWithinSection } from "./rank.ts";
  * caller article type (Plan 03-03 adds `cves`) flows through without any
  * test-fixture churn here.
  */
-export function groupBySection<T extends Article & { section: Section }>(
+export function groupBySection<T extends Article & { section: Section; importance: Importance }>(
   articles: readonly T[],
   now: number
 ): Array<{ section: Section; articles: T[] }> {

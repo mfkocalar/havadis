@@ -17,8 +17,9 @@ import type { ClassifiedArticle, Section, SectionedFrontPageResult } from "../ty
  *
  * Feed text is untrusted publisher input. RSS output escapes every value and
  * strips characters XML 1.0 forbids, so one malformed upstream title can never
- * make the whole feed unparseable. Items are newest first, the convention feed
- * readers and pollers expect, rather than the page's ranked section order.
+ * make the whole feed unparseable. The all, high and critical feeds are newest
+ * first, the convention feed readers and pollers expect; section feeds follow
+ * the page's order (band first, then tier by recency) from the same edition.
  */
 
 export type FeedFormat = "xml" | "json";
@@ -61,13 +62,14 @@ export function selectFeedArticles(
   scope: FeedScope,
 ): ClassifiedArticle[] {
   if (result.status !== "ok") return [];
-  return result.articles
-    .filter((article) => {
-      if (scope.kind === "importance") return meetsImportance(article.importance, scope.min);
-      if (scope.kind === "section") return article.section === scope.section;
-      return true;
-    })
-    .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+  const selected = result.articles.filter((article) => {
+    if (scope.kind === "importance") return meetsImportance(article.importance, scope.min);
+    if (scope.kind === "section") return article.section === scope.section;
+    return true;
+  });
+  // Section feeds keep the edition order (band first, same as the page, D-30).
+  if (scope.kind === "section") return selected;
+  return selected.sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
 }
 
 export type FeedContext = {
