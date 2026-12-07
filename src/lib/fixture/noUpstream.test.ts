@@ -1,6 +1,5 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { fetchEpss } from "../enrichment/epss.ts";
 import { produceSsvc } from "../enrichment/ssvc.ts";
 import { produceEdition } from "../edition.ts";
 import { loadSignals } from "../enrichment/signals.ts";
@@ -54,13 +53,6 @@ test("getFrontPage composes the fixture edition with no request", async () => {
   assert.equal(fetchCalls.length, 0);
 });
 
-test("fetchEpss answers every valid ID from the fixture with no request", async () => {
-  const ids = ["CVE-2099-10002", "CVE-2099-10004", "CVE-2099-10005"];
-  const out = await fetchEpss(ids);
-  for (const id of ids) assert.ok(Object.hasOwn(out, id), id);
-  assert.equal(fetchCalls.length, 0);
-});
-
 test("produceSsvc answers from the fixture with no request, and still rejects an invalid ID", async () => {
   const state = await produceSsvc("CVE-2099-10002");
   assert.equal(state.state, "assessed");
@@ -86,12 +78,6 @@ test("loadSignals returns the fixture snapshot with no request and no KV call", 
 
 test("no producer touched globalThis.fetch across the whole file", () => {
   assert.deepEqual(fetchCalls, []);
-});
-
-test("an injected fetcher still wins in fetchEpss with the switch on", async () => {
-  const { calls, fetcher } = recordingFetcher();
-  await fetchEpss(["CVE-2099-10002"], { fetcher });
-  assert.ok(calls.length >= 1);
 });
 
 test("an injected fetcher still wins in produceSsvc with the switch on", async () => {

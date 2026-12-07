@@ -27,7 +27,7 @@ test("without acceptStatuses a 500 is still ok false with reason status 500", as
 });
 
 test("without acceptStatuses a 200 is ok true and carries its status", async () => {
-  const res = await boundedFetchJson(`${server.baseUrl}/epss-ok?cve=CVE-2024-10000&limit=100`, OPTS);
+  const res = await boundedFetchJson(`${server.baseUrl}/kev-ok`, OPTS);
   assert.equal(res.ok, true);
   if (res.ok) assert.equal(res.status, 200);
 });

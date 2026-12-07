@@ -53,6 +53,8 @@ export const KV_NAMESPACE = "prod:v1";
 export const KV_HEALTH_KEY = `${KV_NAMESPACE}:health`;
 export const KV_KEV_KEY = `${KV_NAMESPACE}:kev`;
 export const KV_KEV_CHECK_KEY = `${KV_NAMESPACE}:kev:chk`;
+export const KV_EPSS_KEY = `${KV_NAMESPACE}:epss`;
+export const KV_EPSS_CHECK_KEY = `${KV_NAMESPACE}:epss:chk`;
 export const kvItemsKey = (id: string): string => `${KV_NAMESPACE}:items:${id}`;
 
 type Env = Record<string, string | undefined>;

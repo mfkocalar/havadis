@@ -36,23 +36,32 @@ export const SIGNAL_RETRY_MS = 15 * 60 * 1000;
 /** KEV fetch budget in milliseconds, spanning connect, redirects and the body read. */
 export const KEV_TIMEOUT_MS = 10_000;
 
-/** FIRST's EPSS API (BETA, no key). */
-export const EPSS_URL = "https://api.first.org/data/v1/epss";
+/** FIRST's daily EPSS bulk file (gzipped CSV); the host answers with a same-host redirect to the dated file (D-05, ENR-11). */
+export const EPSS_FILE_URL = "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz";
 
-/** At most this many CVE IDs per EPSS request: 50 IDs are at most 849 characters of `cve` value, under FIRST's 2000 (ENR-02). */
-export const EPSS_BATCH_SIZE = 50;
+/** Fewer rows than this means a truncated or drifted file: 71% of today's 419,895 (A1). */
+export const EPSS_MIN_ROWS = 300_000;
 
-/** Per-edition ceiling on EPSS lookups: 10 requests of 50; IDs past it are unavailable (D-13). */
-export const EPSS_MAX_IDS = 500;
+/** More rows than this means drift or a bomb (A1). */
+export const EPSS_MAX_ROWS = 1_500_000;
 
-/** Fetch Data Cache window per EPSS batch URL, in seconds: 1 hour, so a cached "no row" cannot outlive the next hourly refresh. */
-export const EPSS_REVALIDATE_SECONDS = 3600;
+/** Compressed byte cap: 8 MiB, about 2.8x today's 2.9 MB. */
+export const EPSS_MAX_COMPRESSED_BYTES = 8 * 1024 * 1024;
 
-/** Per-batch EPSS budget in milliseconds, spanning connect, redirects and the body read. */
-export const EPSS_TIMEOUT_MS = 5_000;
+/** Decompressed character cap: 32 MiB, about 2.5x today's roughly 13 MB. */
+export const EPSS_MAX_DECOMPRESSED_BYTES = 32 * 1024 * 1024;
 
-/** Per-batch EPSS body cap: 256 KiB (a 50-row answer is about 5 KB). */
-export const EPSS_MAX_BYTES = 256 * 1024;
+/** A stored score date older than this triggers a download (A2): 26 hours. */
+export const EPSS_REFRESH_AGE_MS = 26 * 3600 * 1000;
+
+/** A score date older than this reads EPSS unavailable (ENR-11): 36 hours. */
+export const EPSS_MAX_AGE_MS = 36 * 3600 * 1000;
+
+/** At most one EPSS download attempt per this interval (A2): 1 hour. */
+export const EPSS_CHECK_INTERVAL_MS = 3600 * 1000;
+
+/** One abort budget over the EPSS request and the whole scan, in milliseconds. */
+export const EPSS_FILE_TIMEOUT_MS = 15_000;
 
 /** An EPSS score at or above this gets the strong chip tone (D-06, consumed by Plan 07-03). */
 export const EPSS_EMPHASIS_THRESHOLD = 0.1;

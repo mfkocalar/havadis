@@ -1,11 +1,12 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import { gzipSync } from "node:zlib";
 import { CISA_ADP_ORG_ID } from "../../src/lib/enrichment/config.ts";
 
 /**
  * A hermetic, local-only HTTP fixture used exclusively by the test suite to
  * prove the enrichment fetchers' failure isolation against real sockets
- * (Phase 7, ROADMAP SC2): EPSS routes and the KEV routes (Plan 07-04).
+ * (Phase 7, ROADMAP SC2): EPSS bulk-file routes and the KEV routes (Plan 07-04).
  * A sibling of `hostileRedirectServer.ts`, which is deliberately not grown.
  *
  * Binds to `127.0.0.1` only, on an OS-assigned ephemeral port (`0`), so it can
@@ -21,9 +22,14 @@ import { CISA_ADP_ORG_ID } from "../../src/lib/enrichment/config.ts";
  * (for any survivor) inside the exported `close()` handle before
  * `closeAllConnections()` runs.
  *
- * EPSS routes read the `cve` query parameter (a comma-separated ID list, as
- * FIRST's API takes it) and every request's path plus query is appended to
- * `requests`, so a test can assert the request count and shape.
+ * Every request's path plus query is appended to `requests`, so a test can
+ * assert the request count and shape.
+ *
+ * EPSS routes (Phase 26) serve FIRST's daily bulk file: `/epss-current.csv.gz`
+ * answers 302 with a relative Location to `/epss_scores-<date>.csv.gz`, query
+ * kept, which serves `epssBulkFile` gzipped. The query sets `rows` (total row
+ * count), `row=<id>:<score>:<percentile>` (explicit rows, repeatable) and
+ * `variant` (`no-comment`, `bad-header`, `truncated`, `bad-row`).
  *
  * KEV routes answer JSON with the real CISA field names (title, catalogVersion,
  * dateReleased, count, vulnerabilities and, per entry, cveID, vendorProject,
@@ -55,19 +61,31 @@ import { CISA_ADP_ORG_ID } from "../../src/lib/enrichment/config.ts";
  * response, and `maxInFlight()` reports the peak (Phase 7.2, ENR-06).
  */
 
-/** IDs the consistent EPSS routes answer without a row (FIRST's "no EPSS yet"). */
-export const EPSS_NO_ROW_IDS: ReadonlySet<string> = new Set(["CVE-2024-10003", "CVE-2024-10077"]);
+export type EpssFileOptions = {
+  /** Total data rows; explicit `lines` come first, generated filler (CVE-2000-1000 and up) fills the rest. */
+  rows?: number;
+  scoreDate?: string;
+  /** The comment line; `null` leaves it out. */
+  comment?: string | null;
+  header?: string;
+  /** Explicit data rows, e.g. "CVE-2024-10001,0.91,0.99". */
+  lines?: string[];
+  /** Drops the gzip trailer, as an interrupted download would. */
+  truncate?: boolean;
+};
 
-/** IDs whose batch `/epss-partial` answers with a 500. */
-export const EPSS_FAIL_IDS: ReadonlySet<string> = new Set(["CVE-2024-10100"]);
-
-/**
- * A deterministic EPSS score string with nine decimals in [0, 1], derived from
- * the digits of the ID, in FIRST's own string format (e.g. "0.123456789").
- */
-export function epssFixtureScore(id: string): string {
-  const digits = Number(id.replace(/\D/g, "")) || 0;
-  return ((digits % 999_983) / 999_983).toFixed(9);
+/** FIRST's bulk file shape: a comment line, `cve,epss,percentile`, then rows; gzipped. */
+export function epssBulkFile(o: EpssFileOptions = {}): Buffer {
+  const date = o.scoreDate ?? "2026-12-06T12:55:00Z";
+  const comment = o.comment === undefined ? `#model_version:v2025.03.14,score_date:${date}` : o.comment;
+  const lines = o.lines ?? [];
+  const filler = Math.max((o.rows ?? 10) - lines.length, 0);
+  const out: string[] = [];
+  if (comment !== null) out.push(comment);
+  out.push(o.header ?? "cve,epss,percentile", ...lines);
+  for (let i = 0; i < filler; i++) out.push(`CVE-2000-${1000 + i},0.${String(i % 99_999).padStart(5, "0")},0.1`);
+  const gz = gzipSync(Buffer.from(out.join("\n") + "\n"));
+  return o.truncate ? gz.subarray(0, gz.length - 10) : gz;
 }
 
 /** The five CVE IDs `/kev-ok` lists, all valid, in answer order. */
@@ -267,25 +285,6 @@ export type EnrichmentServer = {
   close: () => Promise<void>;
 };
 
-const FIXTURE_DATE = "2026-10-09";
-
-function epssRow(cve: string, epss: string = epssFixtureScore(cve)) {
-  return { cve, epss, percentile: "0.5", date: FIXTURE_DATE };
-}
-
-function epssBody(data: unknown[], total: number = data.length): string {
-  return JSON.stringify({
-    status: "OK",
-    "status-code": 200,
-    version: "1.0",
-    access: "public",
-    total,
-    offset: 0,
-    limit: 100,
-    data,
-  });
-}
-
 function sendJson(res: http.ServerResponse, status: number, body: string): void {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
   res.end(body);
@@ -309,9 +308,6 @@ export async function startEnrichmentServer(): Promise<EnrichmentServer> {
   const server = http.createServer((req, res) => {
     requests.push(req.url ?? "/");
     const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "placeholder"}`);
-    const requested = (url.searchParams.get("cve") ?? "").split(",").filter((c) => c !== "");
-    const scoredRows = () =>
-      requested.filter((c) => !EPSS_NO_ROW_IDS.has(c)).map((c) => epssRow(c));
 
     const ssvcRoute = url.pathname.match(/^\/ssvc-([a-z0-9-]+)\/([^/]+)$/);
     if (ssvcRoute !== null) {
@@ -387,50 +383,30 @@ export async function startEnrichmentServer(): Promise<EnrichmentServer> {
       }
     }
 
+    const epssFile = url.pathname.match(/^\/epss_scores-(\d{4}-\d{2}-\d{2})\.csv\.gz$/);
+    if (epssFile !== null) {
+      const variant = url.searchParams.get("variant");
+      const rows = url.searchParams.get("rows");
+      const gz = epssBulkFile({
+        scoreDate: `${epssFile[1]}T12:55:00Z`,
+        rows: rows === null ? undefined : Number(rows),
+        comment: variant === "no-comment" ? null : undefined,
+        header: variant === "bad-header" ? "cve,score,percentile" : undefined,
+        truncate: variant === "truncated",
+        lines: [
+          ...url.searchParams.getAll("row").map((r) => r.split(":").join(",")),
+          ...(variant === "bad-row" ? ["CVE-2000-1,0.5"] : []),
+        ],
+      });
+      res.writeHead(200, { "Content-Type": "application/gzip" });
+      res.end(gz);
+      return;
+    }
+
     switch (url.pathname) {
-      case "/epss-ok": {
-        sendJson(res, 200, epssBody(scoredRows()));
-        return;
-      }
-
-      case "/epss-partial": {
-        // A 500 for the batch that contains a failing ID, a normal answer otherwise.
-        if (requested.some((c) => EPSS_FAIL_IDS.has(c))) {
-          res.writeHead(500, { "Content-Type": "text/plain" });
-          res.end("internal error");
-          return;
-        }
-        sendJson(res, 200, epssBody(scoredRows()));
-        return;
-      }
-
-      case "/epss-inconsistent": {
-        // Claims one more row than it carries: FIRST's silent-truncation shape.
-        const data = scoredRows();
-        sendJson(res, 200, epssBody(data, data.length + 1));
-        return;
-      }
-
-      case "/epss-hostile": {
-        // A status OK, total-consistent answer whose rows are hostile. For
-        // the requested IDs in order: [0] "NaN", [1] "1e999", [2] "-1",
-        // [3] "2" (clamped), [4] a valid row followed by a later conflicting
-        // one. Plus rows for an unrequested ID, "__proto__" and a markup-
-        // wrapped ID. The row count stays within the request size, so the
-        // batch is consistent and the per-row validation is what is tested.
-        const data: unknown[] = [];
-        const bad = ["NaN", "1e999", "-1", "2"];
-        bad.forEach((epss, i) => {
-          if (requested[i] !== undefined) data.push(epssRow(requested[i], epss));
-        });
-        if (requested[4] !== undefined) {
-          data.push(epssRow(requested[4], "0.400000000"));
-          data.push(epssRow(requested[4], "0.900000000"));
-        }
-        data.push(epssRow("CVE-2099-99999", "0.5"));
-        data.push(epssRow("__proto__", "0.5"));
-        data.push(epssRow(`<img src=x onerror=alert(1)>${requested[0] ?? "CVE-2024-0001"}`, "0.5"));
-        sendJson(res, 200, epssBody(data));
+      case "/epss-current.csv.gz": {
+        res.writeHead(302, { Location: `/epss_scores-2026-12-06.csv.gz${url.search}` });
+        res.end();
         return;
       }
 
