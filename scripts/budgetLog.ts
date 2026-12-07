@@ -502,7 +502,7 @@ function grouped(n: number): string {
   return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
-const PRODUCER_ORDER: readonly BudgetLine["p"][] = ["edition", "kev", "ssvc", "epss", "render"];
+const PRODUCER_ORDER: readonly BudgetLine["p"][] = ["edition", "kev", "ssvc", "epss", "cve", "render"];
 
 /**
  * The markdown budget report for a capture's rows: coverage line, per-producer
@@ -542,6 +542,19 @@ export function renderTable(input: Row[], opts: RenderOptions): string {
       `| ${s.p} | ${perDay(s.lines).toFixed(1)} | ${s.ok}/${s.fail} | ${perDay(s.rcW).toFixed(1)} | ${perDay(s.units).toFixed(1)} | ${s.bytes} | ${cpu} |`,
     );
   }
+  out.push("");
+
+  // D-26: per-line Critical share in tenths of a percent, so the integer median keeps one decimal.
+  const tenths = lines.flatMap((r) =>
+    r.line.p === "edition" && r.line.ok === 1 && r.line.crit !== undefined && r.line.n > 0
+      ? [Math.round((r.line.crit * 1000) / r.line.n)]
+      : [],
+  );
+  out.push(
+    tenths.length === 0
+      ? "critical share (D-26): no edition line carries crit"
+      : `critical share (D-26): median ${(median(tenths) / 10).toFixed(1)}%, max ${(Math.max(...tenths) / 10).toFixed(1)}% over ${tenths.length} edition lines`,
+  );
   out.push("");
 
   const meterRow = (
