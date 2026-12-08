@@ -73,10 +73,10 @@ test("every claim phrase family is a claim (D-15)", () => {
     "under active exploitation",
     "exploited in attacks",
     "exploited as a zero-day",
-    "zero-day",
-    "zero day",
-    "0-day",
-    "0day",
+    "zero-day exploited",
+    "zero day exploited",
+    "0-day exploited",
+    "0day exploited",
   ]) {
     assert.ok(claimOf(`Acme gateway flaw ${phrase} says report`), phrase);
   }
@@ -85,7 +85,7 @@ test("every claim phrase family is a claim (D-15)", () => {
 test("zero-day wording matches with an ASCII hyphen, U+2010 and U+2011, each variant (IMP-03 encoding)", () => {
   for (const hyphen of ["-", "\u2010", "\u2011"]) {
     for (const word of [`zero${hyphen}day`, `0${hyphen}day`, `Zero${hyphen}Day`, "0day", "Zero Day", "ZERO DAY"]) {
-      assert.ok(claimOf(`Acme gateway ${word} under attack`), JSON.stringify(word));
+      assert.ok(claimOf(`Acme gateway ${word} exploited`), JSON.stringify(word));
     }
     assert.ok(claimOf(`Acme flaw actively${hyphen}exploited`) === null, "only the documented phrases match");
   }
@@ -271,6 +271,81 @@ test("user-approved rule (26-08): the KEV catalog name, honeypots, gaps, exploit
     "No evidence that hackers exploited the Acme flaw",
     "Vendor says Acme bugs were not exploited",
     "Weekly Recap: Hackers exploit Acme flaws, bugs exploited",
+  ]) {
+    assert.equal(claimOf(title), null, title);
+  }
+});
+
+test("G-26-4: zero-day wording is a claim only when tied to exploitation, under attack, in the wild or a CVE id", () => {
+  for (const title of [
+    "Acme zero-day tied to CVE-2026-1234 patched",
+    "Exploited zero-day hits Acme routers",
+    "A zero-day in the wild hits Acme routers",
+    "Zero-day in Cloud Foundry exploited",
+    "Critical zero-day in Application Gateway under attack",
+  ]) {
+    assert.ok(claimOf(title), title);
+  }
+  for (const title of [
+    "Zero-day attacks against Microsoft Exchange servers",
+    "Acme zero-day in Chrome patched",
+    "Acme zero-day vulnerability in Exchange patched",
+    "Researchers describe a new zero-day in a popular browser",
+    "Zero-day in Chrome",
+    "Zero-day in modern networks",
+  ]) {
+    assert.equal(claimOf(title), null, title);
+  }
+});
+
+test("G-26-4: marketing, explainer, webinar and no-tie zero-day titles stay normal for vendor and advisory sources", () => {
+  // A null claim gives a normal band, because a CVE-less story with no claim reads no signal (assessStory).
+  for (const sourceType of ["vendor", "advisory"] as const) {
+    for (const title of [
+      "Stop zero-days before they reach your endpoints",
+      "Why zero-day exploits are rising",
+      "Webinar: defending against zero-day attacks",
+      "Zero-day vulnerabilities explained: a guide",
+      "How to defend against zero-day vulnerabilities in your network",
+      "Defending against zero-day attacks against your organization",
+      "How zero-day attacks against organizations are changing",
+      "Zero-day vulnerabilities in APIs: 5 ways to stay safe",
+      "Zero-day flaws in cloud environments: a checklist",
+      "Zero-day vulnerabilities in browsers: a guide",
+      "Zero-day in modern networks",
+      "Zero-day in Chrome",
+    ]) {
+      assert.equal(detectClaim({ title, summary: "", source: "Cisco Security Advisories", sourceType }), null, `${sourceType}: ${title}`);
+    }
+  }
+});
+
+test("G-26-4: a real CERT zero-day advisory stays an authority claim through its CVE list (corpus row zero-day-vendor)", () => {
+  const advisory = {
+    title: "2026-023: Critical Zero-Day Vulnerability in Microsoft Exchange Server",
+    summary: "",
+    source: "CERT-EU Security Advisories",
+    sourceType: "cert" as const,
+  };
+  assert.deepEqual(detectClaim({ ...advisory, cves: ["CVE-2026-145693"] }), { speaker: "CERT-EU", authority: true });
+  assert.equal(detectClaim(advisory), null, "the title alone has no tie");
+});
+
+test("G-26-5: no followed by patch, fix, update or workaround is not a negator; true negations still cancel", () => {
+  for (const title of [
+    "Microsoft warns of actively exploited zero-day with no patch",
+    "Actively exploited flaw in Foo has no fix yet",
+    "Foo flaw exploited in the wild, no workaround or updates yet",
+    "No patch yet: Foo flaw actively exploited",
+    "Actively exploited Foo flaw, no official patch yet",
+    "Actively exploited Foo flaw has no vendor fix",
+    "Actively exploited Foo flaw is no-patch so far",
+  ]) {
+    assert.ok(claimOf(title), title);
+  }
+  for (const title of [
+    "Foo flaw is not actively exploited, no patch yet",
+    "No evidence the Foo flaw is actively exploited; no patch yet",
   ]) {
     assert.equal(claimOf(title), null, title);
   }

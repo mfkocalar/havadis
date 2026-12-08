@@ -75,7 +75,7 @@ function goldenFixture(): Article[] {
       publishedAt: at(2),
     }),
     makeArticle({
-      title: "Researchers describe a new zero-day in a popular browser",
+      title: "Researchers describe a new zero-day exploited in a popular browser",
       url: "https://fixture.test/vuln-general",
       source: "General Source",
       sourceTier: "Tech & General",
