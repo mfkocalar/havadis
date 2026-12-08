@@ -40,7 +40,7 @@ function enrichmentOf(s: CorpusSignals = {}): CveEnrichment {
 }
 
 export function evaluateRow(row: CorpusRow): Detected {
-  const article = { title: row.title, summary: row.summary ?? "", source: row.source, sourceType: row.sourceType };
+  const article = { title: row.title, summary: row.summary ?? "", source: row.source, sourceType: row.sourceType, cves: row.cves };
   const claim = detectClaim(article);
   const incident = detectIncident(article);
   const byCve = Object.fromEntries(row.cves.map((id) => [id, enrichmentOf(row.signals?.[id])]));

@@ -18,9 +18,24 @@ const BY_NAME = new Map(SOURCES.map((s) => [s.name, s]));
 /** Source types whose own claim is an authority claim (D-12); news and research claims are news claims (D-13). */
 const AUTHORITY_TYPES: ReadonlySet<SourceType> = new Set<SourceType>(["vendor", "advisory", "cert", "government"]);
 
-// A7: claim phrase families; zero-day wording is a claim, the program name Zero Day Initiative is not (D-15, D-16).
+// A7: claim phrase families (D-15, D-16). Bare zero-day wording is not here: it needs a tie (ZERO_TIED below).
 const CLAIM =
-  /\b(?:actively exploited|exploited in the wild|exploited in attacks|exploited as an? zero-day|in[- ]the[- ]wild exploitation|under active exploitation|(?:zero[- ]|0-?)days?)\b/g;
+  /\b(?:actively exploited|exploited in the wild|exploited in attacks|exploited as an? zero-day|in[- ]the[- ]wild exploitation|under active exploitation)\b/g;
+// G-26-4, user decision 2026-12-08 (ties only): zero-day wording is a claim only when, in the same clause and
+// within 60 characters, it sits with exploited/exploiting, "under attack", "in the wild" or a CVE id, or when the
+// item's own CVE list is non-empty (ZERO_WORD). "Attacks against" and the object after "in" are not ties; the
+// program name Zero Day Initiative is not zero-day wording (readable() removes it).
+const ZERO = "(?:zero[- ]|0-?)days?";
+const TIE = "(?:exploited|exploiting|under attack|in the wild|cve-\\d{4}-\\d{4,7})";
+const ZERO_TIED: readonly RegExp[] = [
+  new RegExp(`\\b${ZERO}\\b[^.;?!]{0,60}\\b${TIE}\\b`, "g"),
+  new RegExp(`\\b${TIE}\\b[^.;?!]{0,60}\\b${ZERO}\\b`, "g"),
+];
+const ZERO_WORD = new RegExp(`\\b${ZERO}\\b`, "g");
+// G-26-5, user-approved 2026-12-08: "no" before at most one word and then patch, fix, update or workaround is a
+// statement about the remedy, not a negation of the claim. It runs over the whole text before any rule, because
+// the 20-character after-window cuts off phrases such as "no vendor-issued fix". NEGATOR itself is unchanged.
+const NO_REMEDY = /\bno[ -](?:[\w'-]+ )?(?:patch(?:es)?|fix(?:es)?|updates?|workarounds?)\b/g;
 // User-approved rule change (26-08, IMP-03, D-27): a news or research source also claims exploitation when
 // exploited/exploiting is a verb about a flaw, or when a hacker, attacker or threat actor exploits something.
 // Bare "exploit"/"exploits" is a noun too ("exploit code"), so it only counts after an attacker subject, and that
@@ -100,11 +115,15 @@ function live(text: string, pattern: RegExp): boolean {
   return false;
 }
 
-export function detectClaim(article: Pick<Article, "title" | "summary" | "source" | "sourceType">): Claim | null {
-  const text = readable(article);
-  if (text === null) return null;
+export function detectClaim(
+  article: Pick<Article, "title" | "summary" | "source" | "sourceType"> & { cves?: readonly string[] }
+): Claim | null {
+  const readableText = readable(article);
+  if (readableText === null) return null;
+  const text = readableText.replace(NO_REMEDY, "xx");
   const speaker = () => speakerOf(article.source);
-  if (live(text, CLAIM)) return { speaker: speaker(), authority: AUTHORITY_TYPES.has(article.sourceType) };
+  const zeroDay = ZERO_TIED.some((p) => live(text, p)) || ((article.cves?.length ?? 0) > 0 && live(text, ZERO_WORD));
+  if (live(text, CLAIM) || zeroDay) return { speaker: speaker(), authority: AUTHORITY_TYPES.has(article.sourceType) };
   if (!AUTHORITY_TYPES.has(article.sourceType) && !HACK_BACK.test(text)) {
     const claimText = text.replace(KEV_NAME, " ");
     if (NEWS_EXPLOIT.some((p) => live(claimText, p))) return { speaker: speaker(), authority: false };
