@@ -233,9 +233,11 @@ test("a regeneration over at least 120 fixture sources stays within 1,500 ms of 
   });
 
   // Best of up to 3 regenerations, stopping at the first one inside the limit: the CPU of an edition is
-  // the same every time, while a busy parallel test run only inflates some of them.
+  // the same every time, while a busy parallel test run only inflates some of them. The first attempt is the
+  // cold figure; every attempt's cpuMs is reported as a diagnostic, and the best-of rule is unchanged.
   let counts: { ok: number; notModified: number; skipped: number; error: number } | undefined;
   let best: { line: BudgetLine | null; edition: Awaited<ReturnType<typeof produceEdition>>; lines: BudgetLine[] } | undefined;
+  const cpuByAttempt: number[] = [];
   for (let attempt = 0; attempt < 3; attempt++) {
     logged.length = 0;
     const edition = await produceEdition(
@@ -249,8 +251,10 @@ test("a regeneration over at least 120 fixture sources stays within 1,500 ms of 
     );
     const all = logged.map(parseBudgetLine).filter((l): l is BudgetLine => l !== null);
     const editionLines = all.filter((l) => l.p === "edition");
-    assert.equal(editionLines.length, 1, "exactly one edition budget line");
     const line = editionLines[0] ?? null;
+    cpuByAttempt.push(line?.cpuMs ?? NaN);
+    t.diagnostic(`${attempt === 0 ? "first (cold) attempt" : `attempt ${attempt + 1}`} cpuMs ${line?.cpuMs ?? NaN}; attempts so far ${cpuByAttempt.join(", ")}`);
+    assert.equal(editionLines.length, 1, "exactly one edition budget line");
     if (best === undefined || (line?.cpuMs ?? Infinity) < (best.line?.cpuMs ?? Infinity)) best = { line, edition, lines: all };
     if (checkComposeCpu(line) === null) break;
   }
