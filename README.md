@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="https://havadis-news.vercel.app"><img src="docs/images/banner.png" alt="Havadis: the day's security news, triaged like a hazard manifest" width="100%"></a>
+<a href="https://havadis-news.vercel.app"><img src="docs/images/banner.png" alt="Havadis: the day's security news, triaged by importance" width="100%"></a>
 
 **A public, source-independent daily security newspaper for security practitioners.**<br>
 80 curated feeds, deduplicated, scored and sorted into seven urgency-ordered sections. No accounts and no database. Page views are counted with Vercel Web Analytics, which uses no third-party cookies: a visit is counted with a hash created from the request, and that hash is discarded after 24 hours.
@@ -18,7 +18,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshot-dark.png">
-  <img alt="The Havadis front page: a section rail on the left, importance filters on top, and story rows with CRITICAL placards, CVE panels and KEV / EPSS chips" src="docs/images/screenshot-light.png">
+  <img alt="The Havadis front page: a framed dark page with one sticky control bar, slate section containers and two-line story rows with Critical and High tags and KEV, EPSS and CVSS signals" src="docs/images/screenshot-light.png">
 </picture>
 
 ## Why Havadis
@@ -26,7 +26,7 @@
 Security news is scattered across vendor blogs, CERTs, government advisories and trade press, and the same story shows up five times. Havadis reads all of it every few minutes and prints **one front page**: each story once, sorted by how urgently you need to act, with the reason it was ranked that way printed next to it.
 
 - 🔴 **Know what to act on today.** Every story is scored **Critical**, **High** or **Normal** by transparent rules (actively exploited, zero-day, CISA KEV, emergency patch, …), and the reason is shown.
-- 🧭 **Seven hazard classes.** Vulnerabilities, Advisories, Ransomware, Breaches, Threat Intelligence, Tools/Techniques and Industry/Policy, in urgency order.
+- 🧭 **Seven sections.** Vulnerabilities, Advisories, Ransomware, Breaches, Threat Intelligence, Tools/Techniques and Industry/Policy, in urgency order.
 - 🎯 **Exploitation signals inline.** CVE IDs link to NVD, with the CISA KEV date, CISA's SSVC exploitation status (SSVC active or SSVC poc) and the FIRST EPSS probability beside them.
 - 🧹 **One card per story.** The same story from several outlets appears once, led by the most trusted copy, with the other outlets listed under "also reported by" and a count of independent publishers.
 - ⌨️ **Built for a fast morning pass.** Filter by importance or section, flag and mark read, and move with `j` / `k` / `f` / `r`. Everything stays in your browser.
@@ -41,19 +41,19 @@ Security news is scattered across vendor blogs, CERTs, government advisories and
 - **Source-type label** on every story (News, Research, Vendor, CERT, Government, Advisory), set per source in config.
 - **Per-type lookback:** CERT, government, vendor and advisory items stay for 72 hours; news and research items for 24 hours. Low-cadence advisory feeds (CERT-EU, NCSC-UK) often have nothing inside the window on a given day, which is expected.
 - **Story clustering:** copies of one story, matched by canonical URL, a shared subject CVE or similar headlines within 48 hours, each compared with the story's earliest copy, become one card. The most trusted copy leads (advisory or CERT, then research or vendor, then news; ties go to the earliest; a rewriter site never leads while another source has the story). The others are listed as "also reported by" with the number of independent publishers, where one publisher's several feeds count once and rewriter sites are not counted. Roundups (more than 3 named CVEs, or a roundup-shaped title such as a count of fixes or a dated "December 2026 Patch Tuesday" release) never join or lead a story, while a single-flaw story that mentions Patch Tuesday still clusters. A story keeps one id, from its earliest copy, as its RSS/JSON guid and its read/flag key. That id changes (so the item re-posts once in feed readers) only when the earliest copy leaves the lookback window or when a copy with an earlier publication time joins the story later and becomes its earliest copy.
-- **Seven urgency-ordered sections:** Vulnerabilities, Advisories, Ransomware, Breaches, Threat Intelligence, Tools/Techniques, Industry/Policy, shown as numbered hazard classes 1 to 7 with placard-coloured diamonds. Classification is deterministic and keyword-based (see `src/lib/config/sections.ts`).
+- **Seven urgency-ordered sections:** Vulnerabilities, Advisories, Ransomware, Breaches, Threat Intelligence, Tools/Techniques, Industry/Policy. Classification is deterministic and keyword-based (see `src/lib/config/sections.ts`).
 - **Ranking** within a section by source tier weight and recency.
 - **Importance bands:** Critical is known exploitation (a CISA KEV listing from the last 30 days, or an authority saying the flaw is exploited), High is a strong signal (an older KEV listing, a public proof of concept, an EPSS probability of 10% or more, or CVSS 9.0 or higher), and Normal is everything else; Critical and High rows carry a one-sentence reason.
 - **Source health:** each source on `/sources` shows one of five states: Healthy, Quiet (nothing new for longer than the feed's own usual gap), Backing off (the last fetch failed or was refused), Degraded (three failures in a row, or no success for 72 hours) or Unknown (no health record). Havadis never switches a source off by itself.
 - **Privacy:** flags and read marks live in your own browser storage and are never sent to Havadis. Page views are counted with Vercel Web Analytics, which uses no third-party cookies; a visit is counted with a hash created from the request, and that hash is discarded after 24 hours.
 - **CVE panels** on stories that mention a CVE ID: the ID on an orange identification panel, linking to the NVD entry.
 - **Exploitation signals:** a CVE panel is followed by a KEV chip with the date CISA added the CVE to its Known Exploited Vulnerabilities catalog, an SSVC chip with CISA's Vulnrichment exploitation status (shown for "active" and "poc" only, and hidden when the CVE is in KEV, where the KEV chip already shows exploitation; nothing is shown for "none" or for a CVE CISA has not assessed), and an EPSS chip with the FIRST exploitation probability (a muted "no EPSS yet" for brand-new CVEs). The strongest signal is shown first. When KEV, EPSS or SSVC data is unavailable, stale or partial, a small notice appears next to "Updated" (for example "KEV data unavailable · EPSS data unavailable · SSVC data unavailable"); nothing on the page ever says a CVE is safe or not exploited.
-- **Client-side section filter:** multi-select section buttons with per-section counts, in a side rail from 1024px and a sticky scrolling strip below that. Filtering never triggers a network request.
+- **Client-side section filter:** multi-select section buttons with per-section counts in the sticky control bar, which scrolls sideways on narrow screens. Filtering never triggers a network request.
 - **Reader triage:** show All, High+ or Critical only, unread only or flagged only; flag or mark any story read, or mark everything shown as read. Choices and marks are kept in the browser's localStorage (marks for a week); nothing is sent to a server.
 - **Keyboard triage:** `j` / `k` move to the next or previous visible story, `f` flags it and `r` marks it read (pressing the story's own Flag and Read buttons). Hidden or collapsed stories are skipped, and with "Unread only" on, `r` moves on to the next story. Shortcuts never fire in text fields or with a modifier key, and "Turn shortcuts off" in the triage bar disables them (WCAG 2.2 SC 2.1.4); that setting is kept in localStorage and survives "Reset filters".
 - **Outbound feeds:** RSS 2.0 and JSON Feed for the whole front page, by importance, or by section (see [Subscribe](#subscribe)).
-- **Freshness:** the rail shows when the snapshot was built ("Updated 14:05 UTC") with the story and source counts, and each story its publication time; both switch to relative ages after load and tick every minute.
-- **Triage layout:** stories are rows, not cards. From 1280px each row keeps importance, story, exploitation signals, age and actions in fixed columns so a section compares top to bottom; narrower screens fold the row. Light and dark themes follow the OS. Verified from 360px phones to 1440px desktops.
+- **Freshness:** the control bar shows when the snapshot was built ("Updated 14:05 UTC") with the story and source counts, and each story its publication time; both switch to relative ages after load and tick every minute.
+- **Triage layout:** each section is one container of two-line rows (headline, then a strip with importance, source, age and exploitation signals), with one sticky control bar at every width. Dark is the default theme and a light theme follows the OS. Verified from 360px phones to 1440px desktops.
 
 
 </details>
@@ -163,7 +163,7 @@ npm run verify:viewports
 
 ## Design
 
-The front page uses a "hazard placard" visual system built for a fast morning triage pass: a warm vinyl ground (asphalt in dark mode), black ink rules, square 2px corners, and colour used only where it means something (section class, importance, exploitation signal). Type is Barlow Condensed for headings and labels, Barlow for reading and JetBrains Mono for IDs and figures, loaded through `next/font`. Tokens and rules are documented in [`DESIGN.md`](DESIGN.md); the audience and product principles behind them are in [`PRODUCT.md`](PRODUCT.md). Contrast for every control and chip tone is gated by `npm test` in both themes.
+The front page is an obsidian bulletin built for a fast morning triage pass: a near-black blue ground with a thin cyan frame, one slate container per section, 4px corners, and colour used only where it means something (coral for Critical, blue for High, cyan for identity). Type is Barlow for headings and reading and JetBrains Mono for IDs and figures, loaded through `next/font`. Dark is the default and a light theme follows the OS. Tokens and rules are documented in [`DESIGN.md`](DESIGN.md); the audience and product principles behind them are in [`PRODUCT.md`](PRODUCT.md). Contrast for every token pair is gated by `npm test` in both themes.
 
 **Tech stack:** Next.js 16 (App Router, TypeScript), React 19, Tailwind CSS 4, `rss-parser`. Hosted on Vercel's Hobby plan with no database; a 5-minute uptime monitor, backed up by a GitHub Actions schedule, keeps the front page fresh.
 
