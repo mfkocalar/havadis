@@ -1,4 +1,4 @@
-import { fixtureEditionEnabled } from "../config/fixtureMode.ts";
+import { fixtureEditionEnabled, fixtureVariant } from "../config/fixtureMode.ts";
 import { SOURCES } from "../config/sources.ts";
 import { type SignalDeps, loadSignals } from "../enrichment/signals.ts";
 import { unavailableSnapshot, uniqueCves } from "../enrichment/enrich.ts";
@@ -136,7 +136,7 @@ export async function getFrontPage(
 ): Promise<SectionedFrontPageResult> {
   const enabled = SOURCES.filter((s) => s.enabled);
   if (fixtureEditionEnabled()) {
-    return { ...(await buildEdition(fixtureArticles(now), now, NULL_STORE)), sources: fixtureSourceViews(enabled, now) };
+    return { ...(await buildEdition(fixtureVariant() === "empty" ? [] : fixtureArticles(now), now, NULL_STORE)), sources: fixtureSourceViews(enabled, now) };
   }
   try {
     // With no store (the KV-down path) every status is unknown (SRC-14).

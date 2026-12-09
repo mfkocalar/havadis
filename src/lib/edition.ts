@@ -1,4 +1,5 @@
 import { withBudgetLine } from "./budgetLine.ts";
+import { fixtureVariant } from "./config/fixtureMode.ts";
 import { getFrontPage } from "./pipeline/getFrontPage.ts";
 import { createStore } from "./state/kv.ts";
 import type { Store } from "./state/store.ts";
@@ -71,7 +72,8 @@ export async function produceEdition(
     if (loaded.status !== "ok") {
       throw new Error(`edition rejected: ${loaded.reason}`);
     }
-    if (loaded.articles.length === 0) {
+    // Production policy is unchanged; only the guarded empty fixture variant may publish zero articles (D-37).
+    if (loaded.articles.length === 0 && fixtureVariant() !== "empty") {
       throw new Error("edition rejected: zero articles");
     }
     return loaded;

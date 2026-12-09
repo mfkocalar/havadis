@@ -32,6 +32,20 @@ test("a load with zero articles is rejected", async () => {
   await assert.rejects(produceEdition(NOW, load), /edition rejected: zero articles/);
 });
 
+test("the empty fixture variant is the one case where a zero-article load is accepted", async () => {
+  const keys = ["HAVADIS_FIXTURE_EDITION", "HAVADIS_FIXTURE_LOCAL", "HAVADIS_FIXTURE_VARIANT"] as const;
+  const prev = keys.map((k) => process.env[k]);
+  process.env.HAVADIS_FIXTURE_EDITION = "1";
+  process.env.HAVADIS_FIXTURE_LOCAL = "1";
+  process.env.HAVADIS_FIXTURE_VARIANT = "empty";
+  try {
+    const edition = await produceEdition(NOW, async (now) => compose([], now));
+    assert.equal(edition.articles.length, 0);
+  } finally {
+    keys.forEach((k, i) => (prev[i] === undefined ? delete process.env[k] : (process.env[k] = prev[i])));
+  }
+});
+
 test("a partial edition with at least one article is published unchanged", async () => {
   const composed = compose(
     [makeArticle({ publishedAt: new Date(NOW - HOUR).toISOString() })],
