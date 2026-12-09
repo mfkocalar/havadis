@@ -17,7 +17,19 @@
  * inside the viewport, WCAG 2.2 SC 2.4.11), relative "Updated" text in the console header after
  * hydration (D-13), zero network requests while filtering by topic (FILTER-01), the empty state,
  * the outage tokens (KEV and EPSS cells, the detail row's CVE line and the count strip's "?"), and a
- * clean console. /about, /feeds, /sources and an unknown URL (404) get a shorter pass at the same
+ * clean console. The console's own checks (R3-13) run at the same six widths: table-semantics (one
+ * captioned table, eight th scope=col, one aria-sort, a main and a detail row per tbody), columns (the
+ * headers visible per width), count-strip (tile order, Critical and High equal the tbody counts, two
+ * tiles per row below 768 px), topic-rail (pinned 8 px from the top from 1024 px, one scrolling row
+ * below, a topic round trip), sort (EPSS highest first, unscored last, aria-sort, j lands on the first
+ * sorted row, Importance restores), row-expand (toggle and story-cell click open the detail row in
+ * place; the headline link and the detail row do not toggle) and search ("/" focuses, a CVE id leaves
+ * only the rows that contain it, clearing restores); each asserts zero network requests. Three more
+ * passes hold UAT test 2 on the console, each once: forced-colors (390 and 1280 px, borders and
+ * outlines stay on tags, row edges, the EPSS bar, a pressed topic and a focused headline), reflow-320
+ * (320 x 640 CSS px at device scale 2: no sideways page scroll, nothing clipped, every story present)
+ * and no-js (every story and headline link in importance order, none hidden, detail rows collapsed).
+ * /about, /feeds, /sources and an unknown URL (404) get a shorter pass at the same
  * widths. Every one of those shell pages also checks the header: header-links (exactly the
  * three nav links /sources, /feeds, /about, in that order) and header-rows (the header
  * is at most 48 px tall and the wordmark and every link share one row, D-28). Pages run
@@ -66,6 +78,7 @@ import {
   FIXTURE_WORST_CASE_TITLE,
 } from "../src/lib/fixture/edition.ts";
 import { articleId } from "../src/lib/pipeline/storyId.ts";
+import { IMPORTANCE_RANK } from "../src/lib/storyTable.ts";
 import { LOOKBACK_HOURS } from "../src/lib/config/sourceTypes.ts";
 import { FIXTURE_OUTAGE_EPSS_DOWN, FIXTURE_OUTAGE_RECORD_DOWN } from "../src/lib/fixture/enrichment.ts";
 
@@ -947,7 +960,8 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
     await check(name, "empty-state-no-console", () => noConsole(page));
     for (const c of [
       "no-horizontal-overflow", "frame", "hue-allow-list", "no-placards", "first-headline", "tap-targets", "title-clamp",
-      "hydrated-updated", "focus-not-obscured", "filter-zero-network",
+      "hydrated-updated", "focus-not-obscured", "filter-zero-network", "table-semantics", "columns", "count-strip",
+      "topic-rail", "sort", "row-expand", "search",
     ]) {
       skip(name, c, "empty state on this build");
     }
@@ -1234,6 +1248,178 @@ async function screenshots(browser, dir) {
   }
 }
 
+/** A context for one of the UAT test 2 passes below: the viewport plus its own options, Vercel Insights stubbed. */
+async function newPassContext(browser, options) {
+  const context = await browser.newContext({ colorScheme: "dark", ...options });
+  await context.route("**/_vercel/insights/**", (route) =>
+    route.fulfill({ status: 200, contentType: "application/javascript", body: "" }),
+  );
+  return context;
+}
+
+/** The empty variant has no rows for the UAT passes: EmptyState renders and nothing overflows. */
+async function emptyStateOk(page, width) {
+  const r = await page.evaluate(() => ({
+    boxes: document.querySelectorAll('section[aria-labelledby="empty-heading"]').length,
+    sw: document.documentElement.scrollWidth,
+  }));
+  if (r.boxes !== 1) return `${r.boxes} empty-state containers, expected 1`;
+  return r.sw <= width ? null : `scrollWidth ${r.sw} > ${width}`;
+}
+
+/** The story ids in the served HTML, in order: what a reader without scripts, or a 200 % zoom, must still get. */
+async function storyIdsInHtml() {
+  const html = await (await fetch(BASE_URL)).text();
+  return [...html.matchAll(/<tbody\b[^>]*?\sdata-story="([^"]+)"/g)].map((m) => m[1]);
+}
+
+/**
+ * UAT test 2, forced colours (R3-12): with `forcedColors: "active"`, a border or an outline of
+ * non-zero width and a style other than none stays on every importance tag, one tag of each
+ * chip-shaped signal kind (EPSS is plain text by design, its bar carries the border), the left edge
+ * of a Critical and a High row, an EPSS bar, a pressed topic and a headline focused with the keyboard.
+ */
+async function runForcedColorsPass(browser, cfg) {
+  const label = `${cfg.name}-forced`;
+  const context = await newPassContext(browser, {
+    viewport: { width: cfg.width, height: cfg.height },
+    deviceScaleFactor: cfg.deviceScaleFactor ?? 1,
+    isMobile: cfg.isMobile ?? false,
+    hasTouch: cfg.hasTouch ?? false,
+    forcedColors: "active",
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto(BASE_URL, { waitUntil: "networkidle" });
+    await check(label, "forced-colors", async () => {
+      if (VARIANT === "empty") return emptyStateOk(page, cfg.width);
+      if (!(await page.evaluate(() => matchMedia("(forced-colors: active)").matches))) return "forced colours are not active";
+      const press = (locator) => (cfg.hasTouch ? locator.tap() : locator.click());
+      const topic = page.locator("button[data-topic]:not([data-topic=all]):not([disabled])").first();
+      await press(topic);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.keyboard.press("j");
+      return page.evaluate(() => {
+        const shown = (el) => el.getClientRects().length > 0;
+        const line = (cs, side) => parseFloat(cs[`border${side}Width`]) > 0 && cs[`border${side}Style`] !== "none";
+        const edge = (el, sides = ["Top", "Right", "Bottom", "Left"]) => {
+          const cs = getComputedStyle(el);
+          return sides.some((side) => line(cs, side)) || (parseFloat(cs.outlineWidth) > 0 && cs.outlineStyle !== "none");
+        };
+        const bad = [];
+        const need = (what, el, sides) => {
+          if (!el) bad.push(`no ${what} to check`);
+          else if (!edge(el, sides)) bad.push(`${what} has no border or outline`);
+        };
+        const tags = [...document.querySelectorAll("[data-importance-tag]")].filter(shown);
+        if (tags.length === 0) bad.push("no importance tag to check");
+        for (const t of tags) need(`importance tag ${t.getAttribute("data-importance-tag")}`, t);
+        const kinds = new Map();
+        for (const t of document.querySelectorAll("main tr[data-story-row] [data-signal-tag]")) {
+          const signal = t.getAttribute("data-signal-tag");
+          const kind = t.getAttribute("data-signal-kind");
+          if (shown(t) && !(signal === "epss" && kind !== "unknown") && !kinds.has(`${signal}/${kind}`)) kinds.set(`${signal}/${kind}`, t);
+        }
+        if (kinds.size === 0) bad.push("no chip-shaped signal tag to check");
+        for (const [k, t] of kinds) need(`signal tag ${k}`, t);
+        for (const level of ["critical", "high"]) {
+          need(`${level} row left edge`, document.querySelector(`tbody[data-importance="${level}"] tr[data-story-row]`), ["Left"]);
+        }
+        need("EPSS bar", [...document.querySelectorAll("[data-epss-bar]")].find(shown));
+        need("pressed topic", document.querySelector('button[data-topic][aria-pressed="true"]'));
+        const focused = document.activeElement;
+        if (!focused?.matches("main tbody[data-story] h2 a")) bad.push("j did not focus a headline link");
+        else if (!focused.matches(":focus-visible")) bad.push("the focused headline is not :focus-visible");
+        else if (!edge(focused) && !edge(focused.closest("tr"))) bad.push("the focused headline and its row have no outline");
+        return bad.length ? bad.join("; ") : null;
+      });
+    });
+  } finally {
+    await context.close();
+  }
+}
+
+/**
+ * UAT test 2, 200 % zoom: 320 x 640 CSS px at device scale 2. No sideways page scroll (the rail
+ * scrolls inside its own box), no headline, row cell or count tile wider than its box, and every
+ * story of the served HTML present and shown.
+ */
+async function runReflowPass(browser) {
+  const label = "reflow-320";
+  const context = await newPassContext(browser, { viewport: { width: 320, height: 640 }, deviceScaleFactor: 2 });
+  try {
+    const page = await context.newPage();
+    await page.goto(BASE_URL, { waitUntil: "networkidle" });
+    await check(label, "reflow-320", async () => {
+      if (VARIANT === "empty") return emptyStateOk(page, 320);
+      const wanted = (await storyIdsInHtml()).length;
+      const r = await page.evaluate((sel) => {
+        const shown = (el) => el.getClientRects().length > 0;
+        const wide = [...document.querySelectorAll(`${sel} tr[data-story-row] h2 a, ${sel} tr[data-story-row] td, [data-count-strip] [data-count]`)]
+          .filter(shown)
+          .filter((el) => el.scrollWidth > el.clientWidth + 1)
+          .map((el) => `${el.tagName.toLowerCase()} "${(el.textContent ?? "").trim().slice(0, 24)}" ${el.scrollWidth} > ${el.clientWidth}`);
+        const bodies = [...document.querySelectorAll(sel)];
+        return {
+          iw: window.innerWidth,
+          sw: document.documentElement.scrollWidth,
+          wide,
+          present: bodies.length,
+          shown: bodies.filter(shown).length,
+        };
+      }, STORY_SEL);
+      const bad = [];
+      if (r.iw !== 320) bad.push(`layout viewport is ${r.iw}px wide`);
+      if (r.sw > 320) bad.push(`scrollWidth ${r.sw} > 320`);
+      if (r.wide.length) bad.push(`${r.wide.length} clipped box(es): ${r.wide.slice(0, 4).join(" | ")}`);
+      if (wanted === 0 || r.present !== wanted || r.shown !== wanted) bad.push(`${r.present} story rows present and ${r.shown} shown, the HTML has ${wanted}`);
+      return bad.length ? bad.join("; ") : null;
+    });
+  } finally {
+    await context.close();
+  }
+}
+
+/**
+ * UAT test 2, no JavaScript: every story tbody of the served HTML is in the page in importance
+ * order with one headline link each, none hidden, and every detail row stays collapsed.
+ */
+async function runNoJsPass(browser) {
+  const label = "no-js";
+  const context = await newPassContext(browser, { viewport: { width: 390, height: 844 }, javaScriptEnabled: false, ...MOBILE });
+  try {
+    const page = await context.newPage();
+    await page.goto(BASE_URL, { waitUntil: "load" });
+    await check(label, "no-js", async () => {
+      if (VARIANT === "empty") return emptyStateOk(page, 390);
+      const wanted = await storyIdsInHtml();
+      const r = await page.evaluate((sel) => {
+        const shown = (el) => el.getClientRects().length > 0;
+        const bodies = [...document.querySelectorAll(sel)];
+        const details = [...document.querySelectorAll("main tr[data-story-detail]")];
+        return {
+          ids: bodies.map((b) => b.getAttribute("data-story")),
+          hidden: bodies.filter((b) => b.hasAttribute("hidden") || !shown(b)).length,
+          links: bodies.map((b) => b.querySelectorAll("tr[data-story-row] h2 a[href]").length),
+          bands: bodies.map((b) => b.getAttribute("data-importance")),
+          openDetails: details.filter((d) => !d.hasAttribute("hidden") || shown(d)).length,
+          details: details.length,
+        };
+      }, STORY_SEL);
+      const bad = [];
+      if (wanted.length === 0 || r.ids.join() !== wanted.join()) bad.push(`${r.ids.length} story rows in the page, ${wanted.length} in the HTML, or a different order`);
+      if (r.hidden) bad.push(`${r.hidden} story row(s) hidden`);
+      if (r.links.some((n) => n !== 1)) bad.push("a story row does not hold exactly one headline link");
+      const ranks = r.bands.map((b) => IMPORTANCE_RANK[b]);
+      if (ranks.some((rank, i) => rank === undefined || (i > 0 && rank < ranks[i - 1]))) bad.push(`importance bands are not in order: ${r.bands.join(",")}`);
+      if (r.details !== r.ids.length || r.openDetails) bad.push(`${r.openDetails} of ${r.details} detail rows are not collapsed`);
+      return bad.length ? bad.join("; ") : null;
+    });
+  } finally {
+    await context.close();
+  }
+}
+
 /** D-21: a read mark saved under a member's legacy article id marks its whole story read. */
 async function runLegacyMarkCheck(browser) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -1281,6 +1467,11 @@ try {
       }
       await runLegacyMarkCheck(browser);
     }
+    for (const cfg of CONFIGS.filter((c) => c.name === "mobile-390" || c.name === "desktop-1280")) {
+      await runForcedColorsPass(browser, cfg);
+    }
+    await runReflowPass(browser);
+    await runNoJsPass(browser);
     for (const cfg of CONFIGS) {
       for (const shell of SHELL_PAGES) await runShellPage(browser, cfg, shell);
     }
