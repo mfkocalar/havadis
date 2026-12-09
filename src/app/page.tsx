@@ -3,25 +3,17 @@ import { getFrontPageData } from "@/lib/snapshot";
 import { ArticleCard } from "@/components/ArticleCard";
 import { EmptyState } from "@/components/EmptyState";
 import { ControlBar, FilteredEmpty, type TriageArticle } from "@/components/ControlBar";
-import { FrontPageFilter, SectionCount, SectionVisibility } from "@/components/FrontPageFilter";
-import { SectionExpander } from "@/components/SectionExpander";
+import { FrontPageFilter } from "@/components/FrontPageFilter";
+import { StoryTable } from "@/components/StoryTable";
 import { TriageKeys } from "@/components/TriageKeys";
 import { cvssUnavailableCount, enrichmentNoticeLines } from "@/lib/enrichment/enrich";
 import { signalContext } from "@/lib/signalTags";
-import { planSectionCap } from "@/lib/planSectionCap";
-import { articleCountLabel, type FilterPill } from "@/lib/sectionFilter";
+import { tableRows } from "@/lib/storyTable";
+import type { FilterPill } from "@/lib/sectionFilter";
 
 export const metadata: Metadata = {
   title: { absolute: "Havadis: daily security news for practitioners" },
 };
-
-/**
- * One column of manifest rows at every width: each row keeps its fields in
- * fixed columns, so a section compares top to bottom (ArticleCard). Used
- * verbatim by both the primary list and the overflow list of a capped section
- * (04-02); a row hidden by a filter leaves no hole in a single column.
- */
-const ROW_LIST_CLASSES = "flex flex-col";
 
 /**
  * The public front page. Awaits `getFrontPageData()` once (the shared cached
@@ -40,19 +32,14 @@ const ROW_LIST_CLASSES = "flex flex-col";
  * Sections and within-section order arrive fully resolved from that
  * edition (classification, ranking, dedupe stay upstream pipeline
  * concerns, not this file's). Otherwise this page lays the front page out:
- * one sticky control bar (count-bearing section pills, Updated and a View
- * disclosure holding the triage controls, no side rail; D-08, D-25, D-26), then one
- * urgency-ordered section per non-empty group (D-12/D-16), each with its
- * full article count beside the heading (D-14). Filtering (D-09) is purely
- * client-side: every section stays in the server-rendered HTML and the
- * `SectionVisibility` wrapper only toggles the `hidden` attribute. Sections
- * of 9 or more articles show their 6 highest-ranked rows, then the rest in a
- * server-rendered overflow list inside `SectionExpander` (D-05, D-06, D-07):
- * the overflow cards are in the initial HTML and only a `hidden` attribute
- * toggles them. Only section names, counts and the snapshot timestamp
- * cross into client components (T-01-07); the cards are server-rendered and
- * passed through as children. `TriageKeys` adds j / k / f / r keyboard triage
- * over those server-rendered rows and takes no props.
+ * the existing control bar, then one story table with one tbody per story in
+ * importance order (Critical, High, Normal; ties keep the edition's order,
+ * `tableRows`). Filtering (D-09) is purely client-side: every story stays in
+ * the server-rendered HTML and `CardShell` only toggles the `hidden` attribute
+ * on a story's tbody. Only story ids, sections, importance enums and numeric
+ * scores cross into client components (T-01-07); the rows are server-rendered
+ * and passed through as a record of nodes. `TriageKeys` adds j / k / f / r
+ * keyboard triage over those rows and takes no props.
  *
  * The route MUST stay statically prerendered with the snapshot's 900-second
  * revalidation window: no request-time APIs (cookies, headers, search
@@ -113,13 +100,8 @@ export default async function Home() {
           new Set(result.sections.flatMap((group) => group.articles.flatMap((a) => [a.source, ...a.members.map((m) => m.source)]))).size
         }
       />
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 bg-ground px-4 pt-4 pb-16 sm:px-6">
-        {/*
-         * D-16 swaps the single visible "Latest" label for per-section
-         * headings below. The document still keeps exactly one <h1> for
-         * assistive technology (WCAG document-outline expectations) -- it is
-         * visually hidden via `sr-only` rather than removed.
-         */}
+      <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 bg-ground px-4 pt-4 pb-16 sm:px-6">
+        {/* The document keeps exactly one <h1> for assistive technology, visually hidden via `sr-only`. */}
         <h1 className="sr-only">Latest</h1>
 
         {noticeLines.length > 0 && (
@@ -138,58 +120,15 @@ export default async function Home() {
         <FilteredEmpty articles={triageArticles} />
         <TriageKeys />
 
-        <div className="flex flex-col gap-4">
-          {result.sections.map((group, index) => {
-            const total = group.articles.length;
-            const { visibleCount, hiddenCount } = planSectionCap(total);
-            const headingId = `section-heading-${index}`;
-            return (
-              <SectionVisibility
-                key={group.section}
-                section={group.section}
-                articles={metasBySection.get(group.section)!}
-              >
-                <section
-                  data-section={group.section}
-                  data-count={total}
-                  aria-labelledby={headingId}
-                  className="-mx-4 flex flex-col border-y border-rule bg-surface px-4 pt-2 sm:mx-0 sm:rounded-control sm:border-x"
-                >
-                  <h2
-                    id={headingId}
-                    className="flex items-baseline justify-between pb-2 text-heading font-semibold text-ink"
-                  >
-                    {group.section}
-                    <span
-                      aria-hidden="true"
-                      data-heading-count={total}
-                      className="font-mono text-meta font-normal text-ink-subtle"
-                    >
-                      <SectionCount total={total} articles={metasBySection.get(group.section)!} />
-                    </span>
-                    <span className="sr-only">{articleCountLabel(total)}</span>
-                  </h2>
-                  <div className="flex flex-col">
-                    <div className={ROW_LIST_CLASSES}>
-                      {group.articles.slice(0, visibleCount).map((article) => (
-                        <ArticleCard key={article.id} article={article} byCve={enrichment.byCve} signals={signals} />
-                      ))}
-                    </div>
-                    {hiddenCount > 0 && (
-                      <SectionExpander section={group.section} total={total}>
-                        <div className={ROW_LIST_CLASSES}>
-                          {group.articles.slice(visibleCount).map((article) => (
-                            <ArticleCard key={article.id} article={article} byCve={enrichment.byCve} signals={signals} />
-                          ))}
-                        </div>
-                      </SectionExpander>
-                    )}
-                  </div>
-                </section>
-              </SectionVisibility>
-            );
-          })}
-        </div>
+        <StoryTable
+          rows={tableRows(result.articles, enrichment.byCve)}
+          bodies={Object.fromEntries(
+            result.articles.map((article) => [
+              article.id,
+              <ArticleCard key={article.id} article={article} byCve={enrichment.byCve} signals={signals} />,
+            ]),
+          )}
+        />
       </main>
     </FrontPageFilter>
   );

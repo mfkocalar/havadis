@@ -66,6 +66,11 @@ function articleChunks(main: string): string[] {
   return [...main.matchAll(/<article\b[\s\S]*?<\/article>/g)].map((m) => m[0]);
 }
 
+/** Every `<tbody ... data-story="...">...</tbody>` chunk in `main`: one story each. */
+function storyChunks(main: string): string[] {
+  return [...main.matchAll(/<tbody\b[^>]*\sdata-story="[^"]*"[\s\S]*?<\/tbody>/g)].map((m) => m[0]);
+}
+
 type SignalSpan = { tag: string; kind: string; open: string; start: number; text: string };
 
 /** Every signal tag span in `main` with its text (comments and tags stripped); spans nest, so depth is counted. */
@@ -120,6 +125,30 @@ test("each MOB-03 title appears verbatim inside an article in the main element",
   }
   assert.ok(FIXTURE_TOKEN_TITLE.includes(FIXTURE_TOKEN));
   assert.ok(mainHtml(html).includes(FIXTURE_TOKEN));
+});
+
+test("the front page is one story table in importance order", (t) => {
+  if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
+  const main = mainHtml(html);
+  const chunks = storyChunks(main);
+  assert.equal(main.match(/<table\b/g)?.length, 1, "one table");
+  assert.equal(main.match(/<caption\b/g)?.length, 1, "one caption");
+  assert.equal(main.match(/<th scope="col"/g)?.length, 8, "eight column headers");
+  const rows = main.match(/<tr\b[^>]*\sdata-story-row/g)?.length ?? 0;
+  assert.ok(rows > 0, "no story rows");
+  assert.equal(rows, chunks.length, "one main row per story tbody");
+  for (const title of [FIXTURE_LONG_TITLE, FIXTURE_UNBROKEN_TITLE, FIXTURE_TOKEN_TITLE, FIXTURE_TWELVE_CVE_TITLE, FIXTURE_EMPTY_SUMMARY_TITLE]) {
+    assert.ok(chunks.some((c) => c.includes(`>${title}<`)), `not in a story tbody: ${title.slice(0, 50)}`);
+  }
+  const rank: Record<string, number> = { critical: 0, high: 1, normal: 2 };
+  const bands = chunks.map((c) => c.match(/\sdata-importance="(\w+)"/)![1]!);
+  assert.deepEqual(bands, [...bands].sort((a, b) => rank[a]! - rank[b]!), "importance order");
+  // Missing data never reads as a safe word: strip the headline link, then look for the banned words.
+  for (const chunk of chunks) {
+    const row = chunk.match(/<tr\b[^>]*\sdata-story-row[\s\S]*?<\/tr>/)![0];
+    const text = chunkText(row.replace(/<h2\b[\s\S]*?<\/h2>/, ""));
+    assert.doesNotMatch(text, /\b(?:not exploited|none|low)\b/i, `a banned word in a main row: ${text.slice(0, 80)}`);
+  }
 });
 
 test("the default fixture's only notice is the CVSS line", (t) => {
