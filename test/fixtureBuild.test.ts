@@ -16,7 +16,6 @@ import {
   FIXTURE_TOKEN_TITLE,
   FIXTURE_TWELVE_CVE_TITLE,
   FIXTURE_UNBROKEN_TITLE,
-  FIXTURE_WORST_CASE_TITLE,
 } from "../src/lib/fixture/edition.ts";
 import { nvdUrl } from "../src/lib/cveChips.ts";
 import { storyId } from "../src/lib/pipeline/storyId.ts";
@@ -61,14 +60,21 @@ function mainHtml(body: string): string {
   return body.slice(start, end);
 }
 
-/** Every `<article ...>...</article>` chunk in `main`. */
-function articleChunks(main: string): string[] {
-  return [...main.matchAll(/<article\b[\s\S]*?<\/article>/g)].map((m) => m[0]);
-}
-
 /** Every `<tbody ... data-story="...">...</tbody>` chunk in `main`: one story each. */
 function storyChunks(main: string): string[] {
   return [...main.matchAll(/<tbody\b[^>]*\sdata-story="[^"]*"[\s\S]*?<\/tbody>/g)].map((m) => m[0]);
+}
+
+/** The story chunk holding `title` as a headline. */
+function storyOf(main: string, title: string): string {
+  const chunk = storyChunks(main).find((c) => c.includes(`>${title}<`));
+  assert.ok(chunk, `not rendered: ${title.slice(0, 40)}`);
+  return chunk;
+}
+
+/** A story chunk's detail row (`tr[data-story-detail]`), or null. */
+function detailRow(chunk: string): string | null {
+  return chunk.match(/<tr\b[^>]*\sdata-story-detail[^>]*>[\s\S]*?<\/tr>/)?.[0] ?? null;
 }
 
 type SignalSpan = { tag: string; kind: string; open: string; start: number; text: string };
@@ -108,9 +114,9 @@ test("in CI the built / is the fixture edition", () => {
   assert.ok(isFixtureBuild, "CI must build the fixture edition (npm run build:fixture)");
 });
 
-test("each MOB-03 title appears verbatim inside an article in the main element", (t) => {
+test("each MOB-03 title appears verbatim inside a story row in the main element", (t) => {
   if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
-  const articles = articleChunks(mainHtml(html));
+  const articles = storyChunks(mainHtml(html));
   for (const title of [
     FIXTURE_LONG_TITLE,
     FIXTURE_UNBROKEN_TITLE,
@@ -185,21 +191,29 @@ test("the rows show every signal shape with its fixed wording", (t) => {
   assert.equal(textsOf("unknown").length, 0, "the default fixture's KEV and EPSS are healthy");
 });
 
-test("at least two section expanders and seven distinct sections render", (t) => {
+test("seven distinct sections appear on the story tbodies", (t) => {
   if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
-  const main = mainHtml(html);
-  const expanders = [...main.matchAll(/<button\b[^>]*\sdata-expander="([^"]*)"/g)].map((m) => m[1]);
-  assert.ok(expanders.length >= 2, `expanders ${expanders.length}`);
-  const sections = new Set([...main.matchAll(/<section\b[^>]*\sdata-section="([^"]*)"/g)].map((m) => m[1]));
+  const sections = new Set([...mainHtml(html).matchAll(/<tbody\b[^>]*\sdata-section="([^"]*)"/g)].map((m) => m[1]));
   assert.equal(sections.size, 7);
 });
 
-test("no row renders a summary paragraph", (t) => {
+test("the summary renders only inside a detail row, and a story with no summary renders no paragraph", (t) => {
   if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
   const main = mainHtml(html);
-  assert.ok(articleChunks(main).some((c) => c.includes(`>${FIXTURE_EMPTY_SUMMARY_TITLE}<`)), "empty-summary story is not rendered");
-  for (const summary of ["A fictional write-up of a fictional vulnerability", "A fictional write-up of two fictional flaws"]) {
-    assert.ok(!main.includes(summary), `a summary renders: ${summary}`);
+  const empty = storyOf(main, FIXTURE_EMPTY_SUMMARY_TITLE);
+  assert.ok(!empty.includes("data-summary"), "the empty-summary story renders a summary paragraph");
+  for (const chunk of storyChunks(main)) {
+    const detail = detailRow(chunk);
+    assert.ok(detail, "a story has no detail row");
+    assert.ok(!chunk.replace(detail, "").includes("data-summary"), "a summary renders outside the detail row");
+  }
+  for (const summary of ["A fictional write-up of a fictional vulnerability", "A fictional vendor confirms two fictional flaws"]) {
+    const holders = storyChunks(main).filter((c) => c.includes(summary));
+    assert.ok(holders.length > 0, `no summary renders: ${summary}`);
+    for (const c of holders) {
+      const p = detailRow(c)!.match(/<p\b[^>]*\sdata-summary[^>]*>([^<]*)</)?.[1] ?? "";
+      assert.ok(p.includes(summary), `summary outside data-summary: ${summary}`);
+    }
   }
 });
 
@@ -211,7 +225,7 @@ function mentionedLine(chunk: string): string | null {
 
 test("the Also mentions line shows 3 plain IDs and a count, or 1 ID with no count, and never repeats a subject ID", (t) => {
   if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
-  const articles = articleChunks(mainHtml(html));
+  const articles = storyChunks(mainHtml(html));
 
   const twelve = articles.find((c) => c.includes(`>${FIXTURE_TWELVE_CVE_TITLE}<`));
   assert.ok(twelve, "twelve-CVE story is not rendered");
@@ -247,7 +261,7 @@ function chunkText(chunk: string): string {
 
 test("the cluster card's publishers panel shows Also reported by with names in order and the independent count, never 1", (t) => {
   if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
-  const articles = articleChunks(mainHtml(html));
+  const articles = storyChunks(mainHtml(html));
   const lead = articles.find((c) => c.includes(`>${FIXTURE_CLUSTER_TITLES[2]}<`));
   assert.ok(lead, "cluster lead is not rendered");
   assert.ok(lead.includes("data-also-reported"), "the cluster card has no also-reported line");
@@ -271,75 +285,67 @@ test("the cluster card's publishers panel shows Also reported by with names in o
   }
 });
 
-/** The row trigger of one kind in an article chunk, with the hidden panel it controls, or null. */
-function rowExpander(chunk: string, key: "publishers" | "cves") {
-  const m = chunk.match(new RegExp(`<button\\b([^>]*\\sdata-row-expander="${key}"[^>]*)>([\\s\\S]*?)</button>`));
-  if (!m) return null;
-  const id = m[1]!.match(/\saria-controls="([^"]+)"/)?.[1];
-  assert.ok(id, `the ${key} trigger has no aria-controls`);
-  const at = chunk.indexOf(`id="${id}"`);
-  assert.ok(at >= 0, `no element with id ${id}`);
-  const open = chunk.slice(chunk.lastIndexOf("<", at), chunk.indexOf(">", at) + 1);
-  const panel = chunk.slice(at, chunk.indexOf("</div>", at));
-  return { attrs: m[1]!, label: chunkText(m[2]!), open, panel };
-}
-
-test("each row trigger is collapsed and controls a hidden panel in the server HTML", (t) => {
+test("each row toggle is collapsed, named Details, and controls the hidden detail row in the server HTML", (t) => {
   if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
-  const articles = articleChunks(mainHtml(html));
-  const row = (title: string) => {
-    const chunk = articles.find((c) => c.includes(`>${title}<`));
-    assert.ok(chunk, `not rendered: ${title.slice(0, 40)}`);
-    return chunk;
-  };
-
-  const lead = row(FIXTURE_CLUSTER_TITLES[2]!);
-  const pub = rowExpander(lead, "publishers");
-  assert.ok(pub, "the cluster row has no publishers trigger");
-  assert.ok(pub.attrs.includes('aria-expanded="false"'), "the trigger is not collapsed");
-  assert.ok(/\shidden(?:=|\s|>)/.test(pub.open), "the controlled panel is not hidden");
-  assert.equal(pub.label, "+4 publishers");
-  assert.ok(chunkText(pub.panel).includes("Fixture Wire"), "the fourth outlet is not in the hidden panel");
-
-  const twelve = rowExpander(row(FIXTURE_TWELVE_CVE_TITLE), "cves");
-  assert.ok(twelve, "the twelve-CVE row has no CVEs trigger");
-  assert.ok(twelve.attrs.includes('aria-expanded="false"') && /\shidden(?:=|\s|>)/.test(twelve.open));
-  // 2 shown + 9 folded other subject CVEs, plus 3 shown + 7 capped mentioned ones.
-  assert.equal(twelve.label, "+21 CVEs");
-  assert.ok(chunkText(twelve.panel).includes("and 9 more"), "the folded subject CVEs are not counted in the panel");
-
-  const none = row(FIXTURE_EMPTY_SUMMARY_TITLE);
-  assert.ok(!none.includes("data-row-expander"), "a row with no other outlet and no CVE has a trigger");
-
-  const worst = row(FIXTURE_WORST_CASE_TITLE);
-  assert.ok(rowExpander(worst, "publishers") && rowExpander(worst, "cves"), "the worst-case row needs both triggers");
+  const chunks = storyChunks(mainHtml(html));
+  assert.ok(chunks.length > 0);
+  for (const chunk of chunks) {
+    const toggles = [...chunk.matchAll(/<button\b([^>]*\sdata-row-toggle[^>]*)>([\s\S]*?)<\/button>/g)];
+    assert.equal(toggles.length, 1, "one row toggle per story");
+    const [, attrs, inner] = toggles[0]!;
+    assert.ok(attrs!.includes('aria-expanded="false"'), "the toggle is not collapsed");
+    assert.equal(chunkText(inner!).trim(), "Details");
+    const id = attrs!.match(/\saria-controls="([^"]+)"/)?.[1];
+    assert.ok(id, "the toggle has no aria-controls");
+    assert.equal(chunk.match(/<tr\b[^>]*\sdata-story-detail/g)?.length, 1, "exactly one detail row");
+    const detail = detailRow(chunk)!;
+    assert.ok(detail.startsWith("<tr") && detail.slice(0, detail.indexOf(">")).includes(`id="${id}"`), "the detail row id is not the toggle's aria-controls");
+    assert.ok(/\shidden(?:=|\s|>)/.test(detail.slice(0, detail.indexOf(">"))), "the detail row is not hidden");
+  }
 });
 
-test("below 768 px a row with an expander moves its type and time into the panels, and a row without one keeps them inline (D-43)", (t) => {
+test("the every-part detail row lists its CVEs with their tags, and the twelve-CVE row folds the rest", (t) => {
   if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
-  const articles = articleChunks(mainHtml(html));
-  const row = (title: string) => {
-    const chunk = articles.find((c) => c.includes(`>${title}<`));
-    assert.ok(chunk, `not rendered: ${title.slice(0, 40)}`);
-    return chunk;
-  };
+  const main = mainHtml(html);
+  const every = detailRow(storyOf(main, FIXTURE_EVERY_PART_TITLE))!;
+  const line = every.match(/<p\b[^>]*\sdata-cve-line[^>]*>[\s\S]*?<\/p>/)?.[0];
+  assert.ok(line, "the every-part detail row has no CVE line");
+  assert.ok(chunkText(line).startsWith("CVEs in this story:"));
+  const links = [...line.matchAll(/<a\b[^>]*>(CVE-\d{4}-\d+)<\/a>/g)].map((m) => m[1]);
+  assert.deepEqual(links, ["CVE-2099-10201", "CVE-2099-10202"], "the strongest CVE comes first, then the other visible one");
+  const spans = signalSpans(line);
+  assert.ok(spans.some((x) => x.kind === "exploited") && spans.some((x) => x.kind === "probability") && spans.some((x) => x.kind === "not-scored"), "each CVE's tags follow its link");
+  const twelve = detailRow(storyOf(main, FIXTURE_TWELVE_CVE_TITLE))!;
+  assert.ok(chunkText(twelve).includes("and 9 more"), "the folded subject CVEs are not counted");
+});
 
-  const none = row(FIXTURE_EMPTY_SUMMARY_TITLE);
-  assert.ok(!none.includes("max-md:hidden"), "a row with no expander hides type or time below 768 px");
-  assert.ok(!none.includes("md:hidden"), "a row with no expander has a details line");
-
-  const every = row(FIXTURE_EVERY_PART_TITLE);
-  const groups = every.split('<span class="contents max-md:hidden">').slice(1);
-  assert.ok(groups.length >= 2, "the strip wraps type and time in max-md:hidden groups");
-  assert.ok(groups[0]!.startsWith('<span aria-hidden="true" class="text-ink-subtle">·</span><span class="whitespace-nowrap"><span class="sr-only">Source type: '), "the first group holds the source type");
-  assert.ok(/^[^]*?<time\b/.test(groups[1]!.slice(0, 400)), "the second group holds the time");
-  for (const key of ["publishers", "cves"] as const) {
-    const exp = rowExpander(every, key);
-    assert.ok(exp, `every-part row has no ${key} trigger`);
-    const line = exp.panel.match(/<p class="md:hidden">([\s\S]*?)<\/p>/);
-    assert.ok(line, `the ${key} panel has no md:hidden details line`);
-    assert.ok(line[1]!.includes("Source type: ") && /<time\b/.test(line[1]!), `the ${key} details line lacks type or time`);
+test("every detail row carries a source line with the type, a time and a safe Open article link", (t) => {
+  if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
+  for (const chunk of storyChunks(mainHtml(html))) {
+    const detail = detailRow(chunk)!;
+    const line = detail.match(/<p\b[^>]*\sdata-source-line[^>]*>[\s\S]*?<\/p>/)?.[0];
+    assert.ok(line, "a detail row has no source line");
+    assert.ok(line.includes("Source type: ") && /<time\b/.test(line), "the source line lacks the type or the time");
+    const link = line.match(/<a\b[^>]*\sdata-source-link[^>]*>[\s\S]*?<\/a>/)?.[0];
+    assert.ok(link, "no Open article link");
+    assert.ok(link.includes('target="_blank"') && link.includes('rel="noopener noreferrer"'), `unsafe link: ${link}`);
+    assert.equal(chunkText(link).trim(), "Open article");
   }
+});
+
+test("a scored EPSS cell holds a bar whose width is the floored percent shown beside it", (t) => {
+  if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
+  let bars = 0;
+  for (const chunk of storyChunks(mainHtml(html))) {
+    for (const m of chunk.matchAll(/data-epss-bar[^>]*><span\b[^>]*style="width:(\d+)%"/g)) {
+      bars++;
+      const text = chunkText(chunk.slice(m.index! + m[0].length, m.index! + m[0].length + 700));
+      const shown = text.match(/EPSS (<1|\d{1,3})%/);
+      assert.ok(shown, `no EPSS percent beside the bar: ${text.slice(0, 60)}`);
+      assert.equal(Number(m[1]), shown[1] === "<1" ? 0 : Number(shown[1]));
+    }
+  }
+  assert.ok(bars > 0, "no EPSS bar renders");
 });
 
 test("built feeds carry the story id as guid and id, and /feeds announces the change (DUP-05, D-07)", (t) => {
@@ -358,8 +364,8 @@ test("built feeds carry the story id as guid and id, and /feeds announces the ch
 
 /** The `data-why-it-matters` paragraph of the article holding `title`: its inner HTML and its visible text. */
 function whyLine(title: string): { inner: string; text: string } | null {
-  const chunk = articleChunks(mainHtml(html)).find((c) => c.includes(title));
-  assert.ok(chunk, `no article for ${title.slice(0, 40)}`);
+  const chunk = storyChunks(mainHtml(html)).find((c) => c.includes(title));
+  assert.ok(chunk, `no story for ${title.slice(0, 40)}`);
   const m = chunk.match(/<p data-why-it-matters[^>]*>([\s\S]*?)<\/p>/);
   if (m === null) return null;
   return { inner: m[1], text: m[1].replace(/<!-- -->/g, "").replace(/<[^>]+>/g, "") };
@@ -372,7 +378,7 @@ test("the critique stories show their sentence under the title, with the exact c
   assert.match(kev.text, /^In CISA KEV since \d{1,2} [A-Z][a-z]{2} \u00b7 CVSS not yet scored$/);
   assert.equal(whyLine(FIXTURE_CVSS_CRITIQUE_TITLE)?.text, "Severity: CVSS 10.0 (CNA, v3.1)");
   assert.ok(whyLine(FIXTURE_CVSS_UNAVAILABLE_TITLE)?.text.endsWith("CVSS data unavailable"));
-  const chunk = articleChunks(mainHtml(html)).find((c) => c.includes(FIXTURE_KEV_CRITIQUE_TITLE)) ?? "";
+  const chunk = storyChunks(mainHtml(html)).find((c) => c.includes(FIXTURE_KEV_CRITIQUE_TITLE)) ?? "";
   const tag = chunk.match(/<p data-why-it-matters[^>]*>/)?.[0] ?? "";
   assert.match(tag, /class="mt-1 max-w-prose text-meta text-ink-muted break-words"/);
   assert.doesNotMatch(tag, /crit|high|identity|accent|line-clamp/);
@@ -401,12 +407,12 @@ test("an id that fails the CVE shape gets no link (nvdUrl returns null)", () => 
   assert.equal(nvdUrl("CVE-2099-10201"), "https://nvd.nist.gov/vuln/detail/CVE-2099-10201");
 });
 
-test("band-first order: Critical stories come before High, and High before normal, in the built Vulnerabilities section", (t) => {
+test("band-first order: Critical stories come before High, and High before normal, among the built Vulnerabilities rows", (t) => {
   if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
-  const bands = articleChunks(mainHtml(html))
-    .filter((c) => c.includes("Fixture ") && /CVE-2099-10[0-3]\d\d|Fixture Labs reports a parser flaw/.test(c))
-    .map((c) => c.match(/data-importance="(\w+)"/)?.[1]);
-  assert.ok(bands.length >= 3, `found ${bands.length} vulnerability chunks`);
+  const bands = storyChunks(mainHtml(html))
+    .filter((c) => /<tbody\b[^>]*\sdata-section="Vulnerabilities"/.test(c))
+    .map((c) => c.match(/\sdata-importance="(\w+)"/)?.[1]);
+  assert.ok(bands.length >= 3, `found ${bands.length} vulnerability rows`);
   const rank: Record<string, number> = { critical: 0, high: 1, normal: 2 };
   assert.deepEqual(bands, [...bands].sort((a, b) => rank[a!] - rank[b!]));
   assert.ok(bands.includes("critical") && bands.includes("high") && bands.includes("normal"));

@@ -2,20 +2,21 @@ import { Fragment, type ReactNode } from "react";
 import clsx from "clsx";
 import { ArticleActions } from "@/components/ArticleActions";
 import { ArticleTime } from "@/components/ArticleTime";
-import { CardShell } from "@/components/CardShell";
+import { CardShell, DetailRow, RowToggle } from "@/components/CardShell";
 import { SourceTierBadge } from "@/components/SourceTierBadge";
 import { SourceTypeLabel } from "@/components/SourceTypeLabel";
-import { SignalTagView } from "@/components/CveChips";
+import { CveSignalRun, SignalTagView } from "@/components/CveChips";
 import { planAlsoReported } from "@/lib/alsoReported";
 import { CVE_LINK_CLASSES, IMPORTANCE_TAG_CLASSES } from "@/lib/cveChipStyles";
-import { planSignalTags, signalCell, type SignalContext, type SignalTag } from "@/lib/signalTags";
+import { epssPercent, planSignalTags, signalCell, type SignalContext, type SignalTag } from "@/lib/signalTags";
 import { nvdUrl, planMentionedCves } from "@/lib/cveChips";
 import type { CveEnrichment, Story, StoryMember, WhyRun } from "@/lib/types";
 
 /**
  * One story as a table body (UX-08, R3-6): a main row with eight cells (importance,
- * story, topic, KEV, EPSS, CVSS, age, actions) and, in plan 27 task 2, an in-place
- * detail row. The story cell holds the headline and a sub line (source, tier, the
+ * story, topic, KEV, EPSS, CVSS, age, actions) and an in-place detail row (the why
+ * sentence, summary, every visible subject CVE with its tags, also-mentions, also-reported
+ * and the source line). The story cell holds the headline and a sub line (source, tier, the
  * strongest subject CVE and "+n sources"); below 768 px it also carries the
  * importance tag and the KEV and EPSS signals, because those columns are hidden.
  * The KEV, EPSS and CVSS columns show the strongest subject CVE's signal through
@@ -82,9 +83,24 @@ const dot = (
   </span>
 );
 
-/** One signal column cell: the tag, or a dash when there is no strongest CVE or nothing to say. */
-function cell(tag: SignalTag | null): ReactNode {
-  return tag === null || tag.kind === "none" ? dash : <SignalTagView tag={tag} />;
+/**
+ * One signal column cell: the tag, or a dash when there is no strongest CVE or nothing to say.
+ * A scored EPSS tag gets a bar whose width is the floored percent (aria-hidden; the text carries the value).
+ */
+function cell(tag: SignalTag | null, epssScore: number | null = null): ReactNode {
+  if (tag === null || tag.kind === "none") return dash;
+  if (tag.signal !== "epss" || tag.kind !== "probability" || epssScore === null) return <SignalTagView tag={tag} />;
+  return (
+    <span className="inline-flex items-center gap-2">
+      <span aria-hidden="true" data-epss-bar className="inline-block h-2 w-14 shrink-0 rounded-control border border-edge align-middle">
+        <span
+          className={clsx("block h-full", tag.strong ? "bg-ink" : "bg-ink-muted")}
+          style={{ width: `${Math.min(100, Math.max(0, epssPercent(epssScore)))}%` }}
+        />
+      </span>
+      <SignalTagView tag={tag} />
+    </span>
+  );
 }
 
 export function ArticleCard({
@@ -97,9 +113,11 @@ export function ArticleCard({
   signals: SignalContext;
 }) {
   const titleId = `title-${article.id}`;
+  const detailId = `detail-${article.id}`;
   const level = article.importance === "normal" ? null : article.importance;
   const alsoReported = planAlsoReported(article.members, article.independentPublishers);
-  const { strongest } = planSignalTags(article.cves, byCve, signals);
+  const mentioned = planMentionedCves(article.mentionedCves, article.cves);
+  const { strongest, others, overflow } = planSignalTags(article.cves, byCve, signals);
   const entry = strongest !== null && byCve !== undefined && Object.hasOwn(byCve, strongest.id) ? byCve[strongest.id] : null;
   const importanceTag =
     level !== null ? (
@@ -110,6 +128,7 @@ export function ArticleCard({
   const kev = strongest === null ? null : signalCell("kev", entry, signals);
   const epss = strongest === null ? null : signalCell("epss", entry, signals);
   const cvss = strongest === null ? null : signalCell("cvss", entry, signals);
+  const epssScore = entry?.epss.state === "scored" ? entry.epss.score : null;
   // Below 768 px the KEV and EPSS columns are hidden, so the story cell repeats whichever says something.
   const phoneSignals = [kev, epss].filter((t): t is SignalTag => t !== null && t.kind !== "none");
 
@@ -166,7 +185,7 @@ export function ArticleCard({
           {phoneSignals.length > 0 ? (
             <div className="mt-1 flex flex-wrap items-center gap-2 md:hidden">
               {phoneSignals.map((t) => (
-                <SignalTagView key={t.signal} tag={t} />
+                <Fragment key={t.signal}>{cell(t, epssScore)}</Fragment>
               ))}
             </div>
           ) : null}
@@ -174,7 +193,7 @@ export function ArticleCard({
 
         <td className="px-3 py-2 align-middle whitespace-nowrap text-ink-muted max-xl:hidden">{article.section}</td>
         <td className="px-3 py-2 align-middle max-md:hidden">{cell(kev)}</td>
-        <td className="px-3 py-2 align-middle max-md:hidden">{cell(epss)}</td>
+        <td className="px-3 py-2 align-middle max-md:hidden">{cell(epss, epssScore)}</td>
         <td className="px-3 py-2 align-middle max-xl:hidden">{cell(cvss)}</td>
         <td className="px-3 py-2 align-middle max-xl:hidden">
           <span className="font-mono whitespace-nowrap text-ink-muted">
@@ -183,10 +202,102 @@ export function ArticleCard({
         </td>
         <td className="px-3 py-2 align-middle">
           <div className="flex items-center justify-end">
+            <RowToggle detailId={detailId} titleId={titleId} />
             <ArticleActions ids={article.memberIds} titleId={titleId} />
           </div>
         </td>
       </tr>
+
+      <DetailRow id={detailId} className={clsx("border-l-4", EDGE_CLASSES[article.importance])}>
+        <td colSpan={8} className="px-3 pt-1 pb-3">
+          <div className="flex max-w-prose flex-col gap-2 text-meta text-ink-muted [overflow-wrap:anywhere]">
+            {/*
+             * D-23: the sentence only for Critical and High, one ink-muted Meta line
+             * with no clamp (a clamp could hide an "unavailable" tail).
+             */}
+            {level !== null && article.why !== null ? (
+              <p data-why-it-matters className="mt-1 max-w-prose text-meta text-ink-muted break-words">
+                {article.why.map((part, i) => (
+                  <Fragment key={i}>
+                    {i > 0 ? " · " : null}
+                    {part.map((run, j) => (
+                      <WhyRunView key={j} run={run} />
+                    ))}
+                  </Fragment>
+                ))}
+              </p>
+            ) : null}
+
+            {article.summary.trim() !== "" ? (
+              <p data-summary className="text-ink">
+                {article.summary}
+              </p>
+            ) : null}
+
+            {/* D-22, D-39: the strongest and every other visible subject CVE with its own tags; folded ones are counted, never listed. */}
+            {strongest !== null ? (
+              <p data-cve-line className="flex flex-wrap items-center gap-x-2 gap-y-0">
+                <span>CVEs in this story:</span>
+                {[strongest, ...others].map((cve) => (
+                  <Fragment key={cve.id}>
+                    <CveSignalRun cve={cve} />
+                  </Fragment>
+                ))}
+                {overflow > 0 ? <span className="text-ink-subtle">{`and ${overflow} more`}</span> : null}
+              </p>
+            ) : null}
+
+            {/* ENR-09: plain text only, no link, chip or enrichment; absent when nothing valid is left. */}
+            {mentioned !== null ? (
+              <p data-mentioned-cves className="break-words">
+                Also mentions{" "}
+                {mentioned.shown.map((id, i) => (
+                  <span key={id}>
+                    {i > 0 ? ", " : null}
+                    <span className="font-mono whitespace-nowrap">{id}</span>
+                  </span>
+                ))}
+                {mentioned.more > 0 ? ` and ${mentioned.more} more` : null}
+              </p>
+            ) : null}
+
+            {alsoReported !== null ? (
+              // DUP-04: every other outlet as a link in display order; the count is the independent publishers (SRC-17).
+              <p data-also-reported className="break-words">
+                Also reported by{" "}
+                {[...alsoReported.shown, ...alsoReported.more].map((m, i) => (
+                  <span key={m.source}>
+                    {i > 0 ? ", " : null}
+                    <OutletLink member={m} />
+                  </span>
+                ))}
+                {alsoReported.count !== null ? (
+                  <>
+                    {" · "}
+                    <span className="font-mono">{alsoReported.count}</span> independent publishers
+                  </>
+                ) : null}
+              </p>
+            ) : null}
+
+            <p data-source-line className="flex flex-wrap items-center gap-x-2">
+              <span>{article.source}</span>
+              {dot}
+              <SourceTierBadge tier={article.sourceTier} />
+              {dot}
+              <SourceTypeLabel type={article.sourceType} />
+              {dot}
+              <span className="font-mono">
+                <ArticleTime iso={article.publishedAt} />
+              </span>
+              {dot}
+              <a data-source-link href={article.url} target="_blank" rel="noopener noreferrer" className={OUTLET_LINK}>
+                Open article
+              </a>
+            </p>
+          </div>
+        </td>
+      </DetailRow>
     </CardShell>
   );
 }

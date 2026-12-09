@@ -110,14 +110,18 @@ function ssvcCell(entry: CveEnrichment | null): SignalTag {
   return NONE.ssvc;
 }
 
+/** An EPSS score as a whole percent, floored (D-23); the epsilon keeps 0.29 and 0.57 from reading one percent low. */
+export function epssPercent(score: number): number {
+  return Math.floor(score * 100 + 1e-9);
+}
+
 function epssCell(entry: CveEnrichment | null): SignalTag {
   const epss = entry?.epss;
   if (epss === undefined || epss.state === "unavailable") return unknownTag("epss");
   if (epss.state === "no-row") {
     return tag("epss", "not-scored", "plain", "EPSS not yet scored", null, "", "FIRST has published no EPSS score for this CVE yet");
   }
-  // Floored, not rounded (D-23); the epsilon keeps 0.29 and 0.57 from reading one percent low.
-  const percent = Math.floor(epss.score * 100 + 1e-9);
+  const percent = epssPercent(epss.score);
   return tag(
     "epss",
     "probability",
