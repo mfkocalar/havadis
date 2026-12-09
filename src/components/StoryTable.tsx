@@ -16,7 +16,7 @@ import { sortRows, type SortKey, type TableRow } from "@/lib/storyTable";
  * JavaScript the rows stay in importance order.
  */
 
-const TH = "border-b border-rule px-3 py-2 text-left font-semibold text-ink-muted whitespace-nowrap";
+const TH = "border-b border-rule px-2 py-2 text-left font-semibold text-ink-muted whitespace-nowrap";
 
 /** A sortable column header: one button, a chevron on the active column, aria-sort on the active th only. */
 function SortTh({ sortKey, className, children }: { sortKey: SortKey; className: string; children: string }) {
@@ -28,7 +28,7 @@ function SortTh({ sortKey, className, children }: { sortKey: SortKey; className:
         type="button"
         data-sort={sortKey}
         onClick={() => setSort(sortKey)}
-        className={`inline-flex items-center gap-1 rounded-control font-semibold hover:text-ink ${CONTROL_FOCUS_CLASSES}`}
+        className={`inline-flex min-h-6 items-center gap-1 rounded-control font-semibold hover:text-ink ${CONTROL_FOCUS_CLASSES}`}
       >
         {children}
         {active ? (

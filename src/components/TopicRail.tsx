@@ -112,7 +112,7 @@ function RailButton({
         disabled
           ? "border-transparent text-ink-subtle"
           : pressed
-            ? "border-identity bg-raised font-semibold text-ink"
+            ? "border-l-identity bg-raised font-semibold text-ink"
             : "border-transparent text-ink-muted hover:bg-raised hover:text-ink",
       )}
     >

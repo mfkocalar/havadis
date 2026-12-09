@@ -143,9 +143,9 @@ export function ArticleCard({
           EDGE_CLASSES[article.importance],
         )}
       >
-        <td className="px-3 py-2 align-middle max-md:hidden">{importanceTag}</td>
+        <td className="px-2 py-2 align-middle max-md:hidden">{importanceTag}</td>
 
-        <td className="min-w-0 px-3 py-2 align-middle">
+        <td className="min-w-0 px-2 py-2 align-middle">
           {/*
            * h2: the page has no per-section headings any more, so the row headline sits
            * directly under the sr-only h1 (WCAG 1.3.1). The two-line clamp sits on the
@@ -191,16 +191,16 @@ export function ArticleCard({
           ) : null}
         </td>
 
-        <td className="px-3 py-2 align-middle whitespace-nowrap text-ink-muted max-xl:hidden">{article.section}</td>
-        <td className="px-3 py-2 align-middle max-md:hidden">{cell(kev)}</td>
-        <td className="px-3 py-2 align-middle max-md:hidden">{cell(epss, epssScore)}</td>
-        <td className="px-3 py-2 align-middle max-xl:hidden">{cell(cvss)}</td>
-        <td className="px-3 py-2 align-middle max-xl:hidden">
+        <td className="px-2 py-2 align-middle whitespace-nowrap text-ink-muted max-xl:hidden">{article.section}</td>
+        <td className="px-2 py-2 align-middle max-md:hidden">{cell(kev)}</td>
+        <td className="px-2 py-2 align-middle max-md:hidden">{cell(epss, epssScore)}</td>
+        <td className="px-2 py-2 align-middle max-xl:hidden">{cell(cvss)}</td>
+        <td className="px-2 py-2 align-middle max-xl:hidden">
           <span className="font-mono whitespace-nowrap text-ink-muted">
             <ArticleTime iso={article.publishedAt} />
           </span>
         </td>
-        <td className="px-3 py-2 align-middle">
+        <td className="px-2 py-2 align-middle">
           <div className="flex items-center justify-end">
             <RowToggle detailId={detailId} titleId={titleId} />
             <ArticleActions ids={article.memberIds} titleId={titleId} />
