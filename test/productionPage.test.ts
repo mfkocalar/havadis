@@ -265,9 +265,9 @@ test("every NVD anchor on the real production page has the exact href shape and 
 });
 
 // SRC-01 / D-02 label contract on the real production HTML: each card shows
-// exactly one plain-text source-type label, after the tier pill and before any
+// exactly one plain-text source-type label, after the tier text and before any
 // CVE chip, with none of the pill geometry classes.
-test("every article card shows exactly one source-type label after the tier pill and before any CVE chip", async (t) => {
+test("every article card shows exactly one source-type label after the tier text and before any CVE chip", async (t) => {
   const res = await fetch(BASE_URL);
   const body = await res.text();
   const main = mainHtml(body);
@@ -283,7 +283,9 @@ test("every article card shows exactly one source-type label after the tier pill
 
   // Alternation built from the label map, so a new source type is accepted
   // the moment it gets a label (Phase 7.1 UI-SPEC Test and Gate Contract 1).
+  // The visible word is lower-cased except an all-caps label such as CERT (D-14).
   const LABEL_ALTERNATION = Object.values(SOURCE_TYPE_LABEL)
+    .map((label) => (label === label.toUpperCase() ? label : label.toLowerCase()))
     .map((label) => label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
     .join("|");
   const LABEL_RE = new RegExp(
@@ -305,8 +307,8 @@ test("every article card shows exactly one source-type label after the tier pill
     }
 
     const pillIndex = card.indexOf('title="Source category: ');
-    assert.ok(pillIndex !== -1, "expected the tier tag (title=\"Source category: ...\") in the card");
-    assert.ok(labelIndex > pillIndex, "the type label must come after the tier tag");
+    assert.ok(pillIndex !== -1, "expected the tier text (title=\"Source category: ...\") in the card");
+    assert.ok(labelIndex > pillIndex, "the type label must come after the tier text");
 
     // The why-it-matters sentence sits above the source line and may hold the
     // strongest CVE link (Phase 26 D-22); it is not a chip, so it is skipped here.
