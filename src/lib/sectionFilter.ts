@@ -25,20 +25,6 @@ export type FilterPill = {
   articles: readonly ArticleMeta[];
 };
 
-/** Returns a NEW set with `section` added when absent, removed when present. */
-export function toggleSection(
-  selected: ReadonlySet<Section>,
-  section: Section,
-): ReadonlySet<Section> {
-  const next = new Set(selected);
-  if (next.has(section)) {
-    next.delete(section);
-  } else {
-    next.add(section);
-  }
-  return next;
-}
-
 /** D-09: an empty selection shows everything; otherwise only selected ones. */
 export function isSectionVisible(
   selected: ReadonlySet<Section>,

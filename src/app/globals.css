@@ -185,13 +185,12 @@
 }
 
 /*
- * Keep keyboard focus clear of the sticky control bar (WCAG 2.2 SC 2.4.11,
- * focus not obscured, D-27). The bar sticks at 8px and is at most 56px tall,
- * so 5rem (80px = 8 gutter + 56 bar + 16 gap) offsets scrolled-into-view
- * targets at every width; there is no side rail. The bar's scrollIntoView({
- * block: "start" }) after a pill toggle relies on this.
+ * Keep scrolled-into-view targets clear of the 8 px frame gutter (WCAG 2.2 SC 2.4.11,
+ * focus not obscured). Nothing is pinned over main any more: the topic rail sits in
+ * its own column from 1024 px and scrolls away below it, so 1rem is enough. The
+ * rail's scroll back to the table after a topic press relies on this.
  */
 html {
-  scroll-padding-top: 5rem;
+  scroll-padding-top: 1rem;
   scroll-padding-bottom: 1rem;
 }

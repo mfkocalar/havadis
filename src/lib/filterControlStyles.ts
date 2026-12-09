@@ -1,5 +1,5 @@
 /**
- * Complete Tailwind class strings for the front-page filter controls (D-08).
+ * Complete Tailwind class strings shared by the front-page console controls (D-08).
  *
  * Every constant is a whole literal, never concatenated fragments, because
  * Tailwind only emits classes it sees whole in source. Controls use the
@@ -7,40 +7,14 @@
  * the roles switch with the theme in globals.css, and
  * `test/designTokens.test.ts` owns their contrast. Focus is a 2 px outline,
  * not a box-shadow ring, so it survives forced colours. Hue is reserved for
- * importance and identity, never a control's own state.
+ * importance and identity, never a control's own state. The console has no
+ * pills and no control bar; the rail, header, table bar and table build their
+ * own classes around these two.
  */
 
-/** Visible keyboard focus shared by every filter control. */
+/** Visible keyboard focus shared by every console control. */
 export const CONTROL_FOCUS_CLASSES =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink";
 
-/**
- * Unpressed outline + text + hover, shared by the unpressed pill and by the
- * "Show all N" expander button (plan 04-02).
- */
-export const NEUTRAL_CONTROL_CLASSES = "border border-edge text-ink hover:bg-surface";
-
-/**
- * Pill geometry: 40px tall below 768px, 32px from 768px up (44px cannot fit
- * inside the 56px bar, D-27; both clear the 24px floor); never wraps or
- * squashes its label (long-text row of the UI-SPEC UI Considerations).
- */
-export const PILL_BASE_CLASSES =
-  "inline-flex h-10 shrink-0 items-center gap-2 rounded-control px-2 text-meta font-semibold whitespace-nowrap md:h-8";
-
-export const PILL_UNPRESSED_CLASSES = "bg-ground";
-
-/** Pressed state: ink inversion, no hue. */
-export const PILL_PRESSED_CLASSES = "border border-transparent bg-ink text-ground";
-
-/** Muted text: unpressed pill count, and 04-02's "Updated" text. */
+/** Muted text: the "Updated" text beside the search box. */
 export const MUTED_CONTROL_TEXT_CLASSES = "text-ink-subtle";
-
-/** Count text on the pressed (inverted) pill fill. */
-export const PRESSED_COUNT_TEXT_CLASSES = "text-ground";
-
-/**
- * A section pill whose filtered count is zero: muted ink instead of opacity
- * dimming, so its label still reaches 4.5:1.
- */
-export const ZERO_COUNT_CONTROL_CLASSES = "border border-edge text-ink-subtle";

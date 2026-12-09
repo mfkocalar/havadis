@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  toggleSection,
   isSectionVisible,
   filterStatusMessage,
   articleCountLabel,
@@ -10,7 +9,7 @@ import type { Section } from "./types.ts";
 
 /**
  * Unit tests for sectionFilter.ts (FILTER-01, D-09): the visibility rule
- * ("nothing selected means no filter"), set-toggle immutability, and the
+ * ("nothing selected means no filter") and the
  * exact screen-reader copy from the UI-SPEC Copywriting Contract. Pure and
  * hermetic: no clock, no network.
  */
@@ -43,32 +42,6 @@ test("isSectionVisible shows every selected section when several are selected", 
   assert.equal(isSectionVisible(selected, "Advisories"), true);
   assert.equal(isSectionVisible(selected, "Breaches"), true);
   assert.equal(isSectionVisible(selected, "Vulnerabilities"), false);
-});
-
-test("toggleSection adds an absent section to a new set", () => {
-  const next = toggleSection(new Set<Section>(), "Breaches");
-  assert.deepEqual([...next], ["Breaches"]);
-});
-
-test("toggleSection removes a present section from a new set", () => {
-  const next = toggleSection(new Set<Section>(["Breaches", "Ransomware"]), "Breaches");
-  assert.deepEqual([...next], ["Ransomware"]);
-});
-
-test("toggleSection leaves the input set unchanged and returns a different instance", () => {
-  const input = new Set<Section>(["Advisories"]);
-  const added = toggleSection(input, "Ransomware");
-  const removed = toggleSection(input, "Advisories");
-  assert.equal(input.size, 1);
-  assert.ok(input.has("Advisories"));
-  assert.notEqual(added, input);
-  assert.notEqual(removed, input);
-});
-
-test("toggleSection twice on the same section returns a set equal to the original", () => {
-  const original = new Set<Section>(["Advisories", "Breaches"]);
-  const roundTrip = toggleSection(toggleSection(original, "Ransomware"), "Ransomware");
-  assert.deepEqual([...roundTrip].sort(), [...original].sort());
 });
 
 test("filterStatusMessage says 'Showing all N sections' when nothing is selected", () => {

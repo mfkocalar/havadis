@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as styles from "./filterControlStyles.ts";
 
 /**
- * Class-shape gate for the filter control constants (D-05). Every constant is
+ * Class-shape gate for the console control constants (D-05). Every constant is
  * one whole literal that names token roles only, with no `dark:` variant and
  * no ring utility. Contrast is owned by test/designTokens.test.ts, which
  * measures the roles themselves in both themes. Hermetic: no file reads.
@@ -15,17 +15,8 @@ const COLOR_UTILITY = /^(?:[^\s:]+:)*(?:text|bg|border|outline|decoration)-([a-z
 // Sizing and style utilities that share a colour prefix but carry no colour.
 const NOT_A_COLOUR = new Set(["meta", "body", "heading", "display", "offset-2", "2", "1", "0", "wrap", "nowrap"]);
 
-test("the existing export names are unchanged", () => {
-  assert.deepEqual(Object.keys(styles).sort(), [
-    "CONTROL_FOCUS_CLASSES",
-    "MUTED_CONTROL_TEXT_CLASSES",
-    "NEUTRAL_CONTROL_CLASSES",
-    "PILL_BASE_CLASSES",
-    "PILL_PRESSED_CLASSES",
-    "PILL_UNPRESSED_CLASSES",
-    "PRESSED_COUNT_TEXT_CLASSES",
-    "ZERO_COUNT_CONTROL_CLASSES",
-  ]);
+test("the export names are the two the console uses", () => {
+  assert.deepEqual(Object.keys(styles).sort(), ["CONTROL_FOCUS_CLASSES", "MUTED_CONTROL_TEXT_CLASSES"]);
 });
 
 for (const [name, value] of Object.entries(styles)) {
