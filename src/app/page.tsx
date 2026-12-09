@@ -65,7 +65,7 @@ export default async function Home() {
     return (
       <main className="mx-auto flex w-full max-w-[96rem] flex-1 flex-col gap-6 px-4 py-8 sm:px-6 sm:py-12 lg:px-8">
         <h1 className="sr-only">Latest</h1>
-        <p className="text-stone-600 dark:text-stone-400">
+        <p className="text-ink-muted">
           No articles in the last 24 hours.
         </p>
       </main>

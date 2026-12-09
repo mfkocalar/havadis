@@ -15,7 +15,7 @@
  * containers (every visible section is one slate container: the Surface background, 1 px Rule top
  * and bottom borders, and from 640 px 1 px side borders and a 4 px radius; below 640 px no side
  * borders and its edges meet the viewport; the h2 carries no border),
- * frame (the fixed viewport frame is aria-hidden, pointer-events none, an 8 px Ground gutter with a
+ * frame (the fixed viewport frame is aria-hidden, pointer-events none, an 8 px Ground gutter with an
  * Identity hairline, four 14 px ticks from 640 px, the margin grid off below it, and never meets text
  * or controls, in dark at six widths and in light at 390 and 1280), hue-allow-list (every colour is a
  * token of the active scheme or transparent; coral, blue and cyan only on their owners; box-shadow only
