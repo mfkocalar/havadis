@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { SOURCES } from "../src/lib/config/sources.ts";
 
@@ -10,7 +10,8 @@ import { SOURCES } from "../src/lib/config/sources.ts";
  * the privacy wording (D-38): the analytics disclosure follows Vercel's own
  * terms, and no doc may claim the analytics are anonymous or collect no
  * personal data. The docs may not name a `src/` path that does not exist
- * (G-27-2). Hermetic: file reads only.
+ * (G-27-2). The README may not name a backticked constant or environment
+ * variable that appears nowhere in src/ (G-27-3). Hermetic: file reads only.
  */
 
 const read = (file: string): string => readFileSync(path.join(process.cwd(), file), "utf8");
@@ -88,3 +89,17 @@ for (const file of ["README.md", "PRODUCT.md", "DESIGN.md"]) {
     assert.deepEqual(missing, [], `${file} names src/ paths that do not exist: ${missing.join(", ")}`);
   });
 }
+
+// G-27-3: a README naming a retired constant (the old SSVC revalidate window) is stale.
+const UPPER_SNAKE = /`([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)`/g;
+const srcText = readdirSync(path.join(process.cwd(), "src"), { recursive: true, encoding: "utf8" })
+  .filter((f) => /\.(?:ts|tsx|mjs|css)$/.test(f))
+  .map((f) => read(`src/${f}`))
+  .join("\n");
+
+test("README.md: every UPPER_SNAKE name in backticks appears in src/", () => {
+  const names = [...new Set([...read("README.md").matchAll(UPPER_SNAKE)].map((m) => m[1]))];
+  assert.ok(names.length > 0, "README.md names no UPPER_SNAKE constant; the pattern is broken");
+  const missing = names.filter((n) => !new RegExp(`\\b${n}\\b`).test(srcText));
+  assert.deepEqual(missing, [], `README.md names constants that appear nowhere in src/: ${missing.join(", ")}`);
+});
