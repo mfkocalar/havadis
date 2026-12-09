@@ -11,10 +11,18 @@
  * Usage: node --experimental-strip-types scripts/check-built-seo.mjs [dir]
  * dir defaults to .next/server/app. Exits 1 and prints one SEO_ARTIFACT_FAIL
  * line per problem; otherwise prints SEO_ARTIFACT_OK <VERCEL_ENV or local>.
+ * Also fails when VERCEL is set but VERCEL_ENV is not.
  */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { builtSeoProblems } from "../src/lib/seo.ts";
+
+// Production is told from VERCEL_ENV, the variable the generators also used, so
+// on Vercel without it a production build would pass as a preview.
+if (process.env.VERCEL && !process.env.VERCEL_ENV) {
+  console.log("SEO_ARTIFACT_FAIL VERCEL is set but VERCEL_ENV is not exposed, so production cannot be told from a preview");
+  process.exit(1);
+}
 
 const dir = process.argv[2] ?? ".next/server/app";
 const files = ["robots.txt.body", "sitemap.xml.body"].map((name) => path.join(dir, name));
