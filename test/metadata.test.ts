@@ -15,7 +15,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { siteUrl } from "../src/lib/config/site.ts";
-import { SITEMAP_PATHS } from "../src/lib/seo.ts";
+import { SITEMAP_PATHS, builtSeoProblems } from "../src/lib/seo.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BUILT_APP = path.join(ROOT, ".next/server/app");
@@ -119,7 +119,7 @@ test("with SITE_URL set, no og, twitter or head link URL points at localhost", (
       if (href) urls.push(href);
     }
     for (const u of urls) {
-      assert.ok(!/localhost/i.test(u), `${page}: head URL points at localhost: ${u}`);
+      assert.ok(!/localhost|127\.0\.0\.1/i.test(u), `${page}: head URL points at localhost: ${u}`);
     }
   }
 });
@@ -349,5 +349,22 @@ test("the built sitemap lists the four public pages on SITE_URL, in order, and n
   for (const loc of locs) {
     assert.equal(new URL(loc).origin, origin);
     assert.ok(!/localhost|127\.0\.0\.1/.test(loc), `sitemap names localhost: ${loc}`);
+  }
+});
+
+test("the built robots.txt and sitemap.xml pass builtSeoProblems for this build's environment", () => {
+  const robots = builtBody("robots.txt.body");
+  assert.deepEqual(builtSeoProblems(robots, builtBody("sitemap.xml.body"), process.env), []);
+  if (process.env.VERCEL_ENV !== "production") {
+    assert.ok(robots.includes("Disallow: /"));
+    assert.ok(!robots.includes("Sitemap:"));
+  }
+});
+
+test("no built page carries a canonical link (D-36)", () => {
+  for (const page of PAGES) {
+    const html = builtHtml(page);
+    const head = html.slice(0, html.indexOf("</head>"));
+    assert.ok(!/<link\b[^>]*\brel="canonical"/.test(head), `${page}: canonical link present`);
   }
 });
