@@ -87,6 +87,7 @@ import {
   FIXTURE_WORST_CASE_TITLE,
 } from "../src/lib/fixture/edition.ts";
 import { articleId } from "../src/lib/pipeline/storyId.ts";
+import { LOOKBACK_HOURS } from "../src/lib/config/sourceTypes.ts";
 
 const PORT = Number(process.env.VIEWPORT_PORT ?? 3200);
 const BASE_URL = `http://127.0.0.1:${PORT}/`;
@@ -113,6 +114,9 @@ const CONFIGS = [
 const SCREENSHOT_CONFIGS = new Set(["mobile-360", "desktop-1024", "desktop-1280"]);
 
 const ALLOW_NO_EXPANDER = process.argv.includes("--allow-no-expander");
+// HAVADIS_FIXTURE_VARIANT selects the committed fixture the build was made from (D-37):
+// "empty" has no articles, so the empty-state check replaces the page checks.
+const VARIANT = process.env.HAVADIS_FIXTURE_VARIANT ?? "";
 
 let failures = 0;
 let expanderExercised = 0;
@@ -480,6 +484,44 @@ async function runLightPass(browser, cfg) {
   }
 }
 
+/**
+ * D-29: the zero-article page is one slate container with the heading, a lookback sentence whose
+ * numbers are the min and max of LOOKBACK_HOURS, and a link to /sources; no bar, no sections.
+ */
+async function emptyStateChecks(page, name, width, problems) {
+  await check(name, "empty-state", async () => {
+    const hours = Object.values(LOOKBACK_HOURS);
+    const min = Math.min(...hours);
+    const max = Math.max(...hours);
+    const r = await page.evaluate(() => {
+      const box = document.querySelector('section[aria-labelledby="empty-heading"]');
+      return {
+        bars: document.querySelectorAll("[data-filter-bar]").length,
+        sections: document.querySelectorAll("section[data-section]").length,
+        boxes: document.querySelectorAll('section[aria-labelledby="empty-heading"]').length,
+        heading: box?.querySelector("h2#empty-heading")?.textContent?.trim() ?? null,
+        text: box?.textContent ?? "",
+        link: box?.querySelector('a[href="/sources"]')?.textContent?.trim() ?? null,
+      };
+    });
+    const bad = [];
+    if (r.bars !== 0) bad.push(`${r.bars} filter bar(s)`);
+    if (r.sections !== 0) bad.push(`${r.sections} data-section(s)`);
+    if (r.boxes !== 1) bad.push(`${r.boxes} empty-state containers, expected 1`);
+    if (r.heading !== "No stories in the lookback window") bad.push(`heading ${JSON.stringify(r.heading)}`);
+    for (const h of new Set([min, max])) if (!r.text.includes(`${h} hours`)) bad.push(`no "${h} hours" in the container`);
+    if (r.link !== "See source status") bad.push(`/sources link text ${JSON.stringify(r.link)}`);
+    return bad.length ? bad.join("; ") : null;
+  });
+  await check(name, "no-horizontal-overflow", async () => {
+    const r = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
+    if (r.iw !== width) return `layout viewport widened to ${r.iw} (device width ${width})`;
+    return r.sw <= width ? null : `scrollWidth ${r.sw} > device width ${width}`;
+  });
+  skip(name, "page-checks", "empty variant: no rows, bar or expander to measure");
+  await check(name, "console-clean", async () => (problems.length ? problems.join(" | ") : null));
+}
+
 async function runConfig(browser, cfg, ctxExtra = {}) {
   const { name, width, height } = cfg;
   const context = await browser.newContext({
@@ -504,6 +546,11 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
   const press = (locator) => (cfg.hasTouch ? locator.tap() : locator.click());
 
   const sectionCount = await page.locator(SECTION_SEL).count();
+  if (VARIANT === "empty") {
+    await emptyStateChecks(page, name, width, problems);
+    await context.close();
+    return;
+  }
   if (sectionCount === 0) {
     console.log(`NOTE ${name}: EMPTY STATE on this build (no section[data-section])`);
     // The layout checks below cannot run against the empty state. Verifying
@@ -1288,10 +1335,14 @@ try {
       console.log(`--- ${cfg.name} (${cfg.width}x${cfg.height}) ---`);
       await runConfig(browser, cfg);
     }
-    for (const cfg of CONFIGS.filter((c) => c.name === "mobile-390" || c.name === "desktop-1280")) {
-      await runLightPass(browser, cfg);
+    if (VARIANT === "empty") {
+      skip("all", "light-pass, reader-legacy-mark", "empty variant: no rows to mark or style");
+    } else {
+      for (const cfg of CONFIGS.filter((c) => c.name === "mobile-390" || c.name === "desktop-1280")) {
+        await runLightPass(browser, cfg);
+      }
+      await runLegacyMarkCheck(browser);
     }
-    await runLegacyMarkCheck(browser);
     for (const cfg of CONFIGS) {
       for (const shell of SHELL_PAGES) await runShellPage(browser, cfg, shell);
     }
@@ -1301,7 +1352,9 @@ try {
   } finally {
     await browser.close();
   }
-  if (expanderExercised === 0) {
+  if (expanderExercised === 0 && VARIANT === "empty") {
+    skip("all", "expander-exercised", "empty variant");
+  } else if (expanderExercised === 0) {
     if (ALLOW_NO_EXPANDER) {
       console.log("EXPANDER_NEVER_EXERCISED allowed by --allow-no-expander");
     } else {

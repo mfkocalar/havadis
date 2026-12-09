@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getFrontPageData } from "@/lib/snapshot";
 import { ArticleCard } from "@/components/ArticleCard";
+import { EmptyState } from "@/components/EmptyState";
 import { ControlBar, FilteredEmpty, type TriageArticle } from "@/components/ControlBar";
 import { FrontPageFilter, SectionCount, SectionVisibility } from "@/components/FrontPageFilter";
 import { SectionExpander } from "@/components/SectionExpander";
@@ -63,11 +64,9 @@ export default async function Home() {
 
   if (result.status !== "ok" || result.sections.length === 0) {
     return (
-      <main className="mx-auto flex w-full max-w-[96rem] flex-1 flex-col gap-6 px-4 py-8 sm:px-6 sm:py-12 lg:px-8">
+      <main className="mx-auto w-full max-w-3xl flex-1 bg-ground px-4 pb-16 sm:px-6">
         <h1 className="sr-only">Latest</h1>
-        <p className="text-ink-muted">
-          No articles in the last 24 hours.
-        </p>
+        <EmptyState />
       </main>
     );
   }

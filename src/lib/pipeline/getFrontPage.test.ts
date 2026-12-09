@@ -202,21 +202,18 @@ test("an article with no CVE ID gets an empty cves array through the composed pi
   assert.deepEqual(result.articles[0].cves, []);
 });
 
-// This test guards a copy contract, not behaviour: it pins the exact
-// verbatim empty-state string 02-UI-SPEC.md marks as reused for both a
-// genuinely quiet 24h window and the D-06 all-sources-failed case, so a
-// future edit to page.tsx cannot silently drift that copy out from under
-// this phase's failure-isolation guarantee.
-test("D-06 copy contract: page.tsx still renders the verbatim Phase 1 empty-state copy", () => {
-  const pageSource = readFileSync(
-    new URL("../../app/page.tsx", import.meta.url),
-    "utf-8"
-  );
-  assert.match(
-    pageSource,
-    /No articles in the last 24 hours\./,
-    "the D-06 all-sources-failed presentation reuses this exact Phase 1 copy verbatim"
-  );
+// This test guards a copy contract, not behaviour: the zero-article guard
+// branch renders EmptyState (D-29), and that component keeps its fixed copy,
+// its /sources link and a lookback sentence built from config, never typed hours.
+test("D-29 copy contract: the guard branch renders EmptyState with the lookback copy and a source-status link", () => {
+  const pageSource = readFileSync(new URL("../../app/page.tsx", import.meta.url), "utf-8");
+  const emptySource = readFileSync(new URL("../../components/EmptyState.tsx", import.meta.url), "utf-8");
+  assert.match(pageSource, /<EmptyState/, "page.tsx renders EmptyState in the guard branch");
+  assert.match(emptySource, /No stories in the lookback window/);
+  assert.match(emptySource, /See source status/);
+  assert.match(emptySource, /href="\/sources"/);
+  assert.match(emptySource, /lookbackSentence\(\)/);
+  assert.doesNotMatch(emptySource, /\d+ hours/, "the hours come from LOOKBACK_HOURS, never typed in the component");
 });
 
 const DAY = 24 * HOUR;

@@ -194,7 +194,7 @@ test("body contains exactly one of the two valid render states — never neither
   // pair, but a chip only ever renders inside an article card next to the
   // tier badge, so the signal still means "at least one article rendered".
   const hasArticleAnchor = hasArticleAnchorTag(body);
-  const hasEmptyState = body.includes("No articles in the last 24 hours");
+  const hasEmptyState = body.includes("No stories in the lookback window");
 
   assert.notEqual(
     hasArticleAnchor,
@@ -216,7 +216,7 @@ test("data-section values on the real production page follow SECTION_DISPLAY_ORD
   const dataSections = [...body.matchAll(/data-section="([^"]+)"/g)].map((m) => m[1]);
 
   const hasArticleAnchor = hasArticleAnchorTag(body);
-  const hasEmptyState = body.includes("No articles in the last 24 hours");
+  const hasEmptyState = body.includes("No stories in the lookback window");
 
   let lastIndex = -1;
   for (const section of dataSections) {
@@ -275,7 +275,7 @@ test("every article card shows exactly one source-type label after the tier text
   const cards = [...main.matchAll(/<article\b[^>]*>[\s\S]*?<\/article>/g)].map((m) => m[0]);
   if (cards.length === 0) {
     assert.ok(
-      body.includes("No articles in the last 24 hours"),
+      body.includes("No stories in the lookback window"),
       "no article cards rendered, so the page must show the empty state"
     );
     return;
@@ -377,7 +377,7 @@ test("the filter bar renders one unpressed pill per rendered section, in section
   const chunks = sectionChunks(body);
 
   if (chunks.length === 0) {
-    assert.ok(body.includes("No articles in the last 24 hours"));
+    assert.ok(body.includes("No stories in the lookback window"));
     assert.ok(!body.includes("data-filter-pill"), "the empty state must render no pills");
     assert.ok(!body.includes("data-filter-bar"), "the empty state must render no filter bar");
     return;
