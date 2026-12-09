@@ -56,11 +56,15 @@ export function fixtureEditionEnabled(env: Record<string, string | undefined> = 
 }
 
 /**
- * `key` plus `FIXTURE_KEY_SUFFIX` in fixture mode, `key` unchanged otherwise.
- * A disallowed switch throws here too, through `fixtureEditionEnabled`.
+ * `key` plus `FIXTURE_KEY_SUFFIX` (and `-<variant>` for a non-default variant) in
+ * fixture mode, `key` unchanged otherwise, so no variant can be served another
+ * variant's cached edition. A disallowed switch throws here too, through
+ * `fixtureEditionEnabled`.
  */
 export function fixtureCacheKey(key: string, env: Record<string, string | undefined> = process.env): string {
-  return fixtureEditionEnabled(env) ? key + FIXTURE_KEY_SUFFIX : key;
+  if (!fixtureEditionEnabled(env)) return key;
+  const variant = fixtureVariant(env);
+  return key + FIXTURE_KEY_SUFFIX + (variant === "default" ? "" : `-${variant}`);
 }
 
 /** The environment variable that picks a fixture variant. */

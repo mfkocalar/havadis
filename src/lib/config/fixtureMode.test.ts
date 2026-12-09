@@ -90,6 +90,13 @@ test("fixtureCacheKey is unchanged when off, suffixed when allowed, and throws w
   });
 });
 
+test("fixtureCacheKey names the variant, so no variant shares a key with another", () => {
+  const on = { [SWITCH]: "1", [LOCAL]: "1" };
+  assert.equal(fixtureCacheKey("edition-v1", { ...on, HAVADIS_FIXTURE_VARIANT: "empty" }), "edition-v1-fixture-empty");
+  assert.equal(fixtureCacheKey("edition-v1", { ...on, HAVADIS_FIXTURE_VARIANT: "outage" }), "edition-v1-fixture-outage");
+  assert.equal(fixtureCacheKey("edition-v1", { ...on, HAVADIS_FIXTURE_VARIANT: "" }), "edition-v1-fixture");
+});
+
 test("HAVADIS_FIXTURE_EDITION is not set in the npm test process", () => {
   // Assumes node:test runs each test file in its own child process (the default
   // --test isolation), so noUpstream.test.ts, which sets the switch inside its

@@ -67,10 +67,12 @@ import type { EnrichmentSnapshot } from "./types.ts";
  *    render-time join. The KEV and per-CVE SSVC Runtime Cache entries are gone
  *    (ENR-13); `getFrontPageData` reads the one edition entry and logs one
  *    render budget line.
- * 10. In fixture mode (Phase 22) every key gets the -fixture suffix, applied in
+ * 10. In fixture mode (Phase 22) every key gets the -fixture suffix, plus the
+ *    variant name for the empty and outage variants, applied in
  *    `cachedSnapshot`, so a fixture entry can never be served under a live key
- *    (or the reverse) in `.next/cache` or a shared Runtime Cache; `npm run
- *    build:fixture` also starts from an empty `.next`.
+ *    (or the reverse), nor under another variant's key, in `.next/cache` or a
+ *    shared Runtime Cache; `npm run build:fixture` also starts from an empty
+ *    `.next`.
  */
 
 /** The shared cache window, and so the route's ISR window, in seconds. */
