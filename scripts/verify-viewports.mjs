@@ -12,6 +12,9 @@
  * first-headline (at scroll 0 the first headline's bottom edge is inside the first viewport, D-17),
  * normal-row-height (every visible collapsed Normal row, and the worst-case row, is at most
  * 140 px tall below 768 px and 120 px from 768 px, D-43; never loosened to pass),
+ * containers (every visible section is one slate container: the Surface background, 1 px Rule top
+ * and bottom borders, and from 640 px 1 px side borders and a 4 px radius; below 640 px no side
+ * borders and its edges meet the viewport; the h2 carries no border),
  * the self-contained pill scroller at every width (pill-scroller, D-27), tap-target
  * sizes (pills 40 px below 768 px, 32 px from it), the one-row control bar (bar-height:
  * at most 56 px below 768 px, 48 px from it, scroll padding clear of it), its pinning at
@@ -257,7 +260,7 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
       (await page.locator(BAR_SEL).count()) === 0 ? null : "filter bar rendered in the empty state",
     );
     for (const c of [
-      "no-horizontal-overflow", "row-grid", "source-cap", "first-headline", "normal-row-height", "pill-scroller", "tap-targets", "title-clamp", "bar-height",
+      "no-horizontal-overflow", "row-grid", "source-cap", "first-headline", "normal-row-height", "containers", "pill-scroller", "tap-targets", "title-clamp", "bar-height",
       "sticky", "focus-not-obscured", "hydrated-updated", "filter-zero-network", "view-popover",
       "expander-zero-network", "expander-inplace",
     ]) {
@@ -398,6 +401,56 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
     if (over.length === 0) return null;
     const top = over.sort((a, b) => b.h - a.h).slice(0, 3);
     return `${over.length} row(s) over ${limit}px: ${top.map((x) => `${Math.round(x.h)}px "${x.label}"`).join(" | ")}`;
+  });
+
+  // c0. section containers (D-07 amended): one slate container per visible section, boxed from
+  // 640 px and full-bleed below it. The expected colours come from the :root tokens, resolved
+  // through a probe element so the comparison is rgb to rgb.
+  await check(name, "containers", async () => {
+    const r = await page.evaluate((sel) => {
+      const root = getComputedStyle(document.documentElement);
+      const probe = document.createElement("i");
+      document.body.append(probe);
+      const resolve = (token) => {
+        probe.style.color = root.getPropertyValue(token).trim();
+        return getComputedStyle(probe).color;
+      };
+      const want = { surface: resolve("--surface"), rule: resolve("--rule") };
+      probe.remove();
+      const rows = [...document.querySelectorAll(sel)]
+        .filter((el) => el.getClientRects().length > 0)
+        .map((el) => {
+          const cs = getComputedStyle(el);
+          const b = el.getBoundingClientRect();
+          return {
+            name: el.dataset.section,
+            bg: cs.backgroundColor,
+            bt: cs.borderTopWidth, bb: cs.borderBottomWidth, bl: cs.borderLeftWidth, br: cs.borderRightWidth,
+            btc: cs.borderTopColor, bbc: cs.borderBottomColor,
+            radius: cs.borderTopLeftRadius,
+            left: b.left, right: b.right,
+            h2: getComputedStyle(el.querySelector("h2")).borderTopWidth,
+          };
+        });
+      return { want, rows, iw: innerWidth };
+    }, SECTION_SEL);
+    if (r.rows.length === 0) return "no visible section";
+    const boxed = width >= 640;
+    const bad = [];
+    for (const c of r.rows) {
+      if (c.bg !== r.want.surface) bad.push(`${c.name} background ${c.bg} is not Surface ${r.want.surface}`);
+      if (c.bt !== "1px" || c.bb !== "1px") bad.push(`${c.name} top/bottom borders ${c.bt}/${c.bb}`);
+      if (c.btc !== r.want.rule || c.bbc !== r.want.rule) bad.push(`${c.name} border colour ${c.btc} is not Rule ${r.want.rule}`);
+      if (c.h2 !== "0px") bad.push(`${c.name} h2 border-top ${c.h2}`);
+      if (boxed) {
+        if (c.bl !== "1px" || c.br !== "1px") bad.push(`${c.name} side borders ${c.bl}/${c.br}, expected 1px`);
+        if (c.radius !== "4px") bad.push(`${c.name} radius ${c.radius}, expected 4px`);
+      } else {
+        if (c.bl !== "0px" || c.br !== "0px") bad.push(`${c.name} side borders ${c.bl}/${c.br}, expected 0px`);
+        if (Math.abs(c.left) > 0.5 || Math.abs(c.right - r.iw) > 0.5) bad.push(`${c.name} edges ${c.left}..${c.right}, expected 0..${r.iw}`);
+      }
+    }
+    return bad.length ? bad.slice(0, 4).join(" | ") : null;
   });
 
   // c. pill scroller (D-27): the pill group is one nowrap row that scrolls sideways in its

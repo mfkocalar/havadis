@@ -83,7 +83,7 @@ export function SectionCount({ total, articles }: { total: number; articles: rea
   return hasArticleFilters(prefs) ? (
     <>
       {countVisible(articles, prefs, read, flags)}
-      <span className="text-stone-600 dark:text-stone-400"> of {total}</span>
+      <span className="text-ink-subtle"> of {total}</span>
     </>
   ) : (
     <>{total}</>

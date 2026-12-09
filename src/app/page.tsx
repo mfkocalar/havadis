@@ -4,7 +4,6 @@ import { ArticleCard } from "@/components/ArticleCard";
 import { ControlBar, FilteredEmpty, type TriageArticle } from "@/components/ControlBar";
 import { FrontPageFilter, SectionCount, SectionVisibility } from "@/components/FrontPageFilter";
 import { SectionExpander } from "@/components/SectionExpander";
-import { SectionMark } from "@/components/SectionMark";
 import { TriageKeys } from "@/components/TriageKeys";
 import { cvssUnavailableCount, enrichmentNoticeLines } from "@/lib/enrichment/enrich";
 import { signalContext } from "@/lib/signalTags";
@@ -140,7 +139,7 @@ export default async function Home() {
         <FilteredEmpty articles={triageArticles} />
         <TriageKeys />
 
-        <div className="flex flex-col gap-12">
+        <div className="flex flex-col gap-4">
           {result.sections.map((group, index) => {
             const total = group.articles.length;
             const { visibleCount, hiddenCount } = planSectionCap(total);
@@ -155,24 +154,23 @@ export default async function Home() {
                   data-section={group.section}
                   data-count={total}
                   aria-labelledby={headingId}
-                  className="flex flex-col"
+                  className="-mx-4 flex flex-col border-y border-rule bg-surface px-4 pt-2 sm:mx-0 sm:rounded-control sm:border-x"
                 >
                   <h2
                     id={headingId}
-                    className="flex items-center gap-3 border-b-2 border-stone-950 pb-2.5 font-display text-2xl leading-none font-extrabold tracking-wide text-stone-950 uppercase sm:text-[1.75rem] dark:border-stone-600 dark:text-stone-50"
+                    className="flex items-baseline justify-between pb-2 text-heading font-semibold text-ink"
                   >
-                    <SectionMark section={group.section} size="lg" />
                     {group.section}
                     <span
                       aria-hidden="true"
                       data-heading-count={total}
-                      className="ml-auto font-mono text-sm font-medium tracking-normal normal-case text-stone-950 dark:text-stone-50"
+                      className="font-mono text-meta font-normal text-ink-subtle"
                     >
                       <SectionCount total={total} articles={metasBySection.get(group.section)!} />
                     </span>
                     <span className="sr-only">{articleCountLabel(total)}</span>
                   </h2>
-                  <div className="flex flex-col gap-4">
+                  <div className="flex flex-col">
                     <div className={ROW_LIST_CLASSES}>
                       {group.articles.slice(0, visibleCount).map((article) => (
                         <ArticleCard key={article.id} article={article} byCve={enrichment.byCve} signals={signals} />
