@@ -1152,6 +1152,12 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
     if (!(await focusOnView())) return "focus did not return to View after Esc";
     await press(view);
     if ((await expanded()) !== "true") return "second open failed";
+    // Focus leaving the panel closes it, so it never covers a focused row (WCAG 2.4.11).
+    await page.locator(`${panelSel} button:not([disabled])`).last().focus();
+    await page.keyboard.press("Tab");
+    if ((await panelState()) !== null || (await expanded()) !== "false") return "Tab out of the panel did not close it";
+    await press(view);
+    if ((await expanded()) !== "true") return "third open failed";
     await press(view);
     if ((await panelState()) !== null || (await expanded()) !== "false") return "a second press on View did not close it";
     return requests === 0 ? null : `${requests} network request(s) while opening and closing View`;

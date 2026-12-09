@@ -212,19 +212,27 @@ export function ControlBar({
 
   useEffect(() => {
     if (!open) return;
+    // Focus leaving the bar closes the panel, so it never covers a focused row
+    // (WCAG 2.4.11); Esc only returns focus to View when it was inside the bar.
     function onKeyDown(e: KeyboardEvent) {
       if (e.key !== "Escape") return;
+      const inside = barRef.current?.contains(document.activeElement);
       setOpen(false);
-      viewRef.current?.focus();
+      if (inside) viewRef.current?.focus();
     }
     function onPointerDown(e: PointerEvent) {
       if (!barRef.current?.contains(e.target as Node)) setOpen(false);
     }
+    function onFocusIn(e: FocusEvent) {
+      if (!barRef.current?.contains(e.target as Node)) setOpen(false);
+    }
     document.addEventListener("keydown", onKeyDown);
     document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("focusin", onFocusIn);
     return () => {
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("focusin", onFocusIn);
     };
   }, [open]);
 
