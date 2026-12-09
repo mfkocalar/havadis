@@ -40,6 +40,8 @@ const FOOTER_LINK =
 const HEADER_LINK =
   "inline-flex min-h-6 items-center rounded-control text-meta text-ink-muted underline decoration-identity underline-offset-4 hover:decoration-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink";
 
+const TICK = "absolute hidden size-3.5 border-2 border-identity sm:block";
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
@@ -47,6 +49,14 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${barlow.variable} ${jetbrainsMono.variable} h-full antialiased`}
     >
       <body className="flex min-h-full flex-col bg-ground text-ink">
+        {/* Decoration only: an 8 px ground gutter, a cyan hairline and four corner ticks (UI-SPEC section 0). */}
+        <div data-frame="" aria-hidden="true" className="pointer-events-none fixed inset-0 z-30 border-8 border-ground">
+          <div data-frame-line="" className="absolute -inset-px border border-identity" />
+          <div data-tick="" className={`${TICK} -top-px -left-px border-r-0 border-b-0`} />
+          <div data-tick="" className={`${TICK} -top-px -right-px border-b-0 border-l-0`} />
+          <div data-tick="" className={`${TICK} -bottom-px -left-px border-t-0 border-r-0`} />
+          <div data-tick="" className={`${TICK} -right-px -bottom-px border-t-0 border-l-0`} />
+        </div>
         {/* h-12 sits on the header (border-box, so the rule is inside the 48 px cap). */}
         <header className="h-12 border-b border-rule bg-ground">
           <div className="mx-auto flex h-full w-full max-w-5xl items-center gap-4 px-4 sm:px-6">

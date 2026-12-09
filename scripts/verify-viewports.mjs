@@ -15,6 +15,12 @@
  * containers (every visible section is one slate container: the Surface background, 1 px Rule top
  * and bottom borders, and from 640 px 1 px side borders and a 4 px radius; below 640 px no side
  * borders and its edges meet the viewport; the h2 carries no border),
+ * frame (the fixed viewport frame is aria-hidden, pointer-events none, an 8 px Ground gutter with a
+ * Identity hairline, four 14 px ticks from 640 px, the margin grid off below it, and never meets text
+ * or controls, in dark at six widths and in light at 390 and 1280), hue-allow-list (every colour is a
+ * token of the active scheme or transparent; coral, blue and cyan only on their owners; box-shadow only
+ * on the frame line and the mark), no-placards (no uppercase, Condensed face, letter-spacing or 2 px Ink
+ * border; the mark is not rotated),
  * the self-contained pill scroller at every width (pill-scroller, D-27), tap-target
  * sizes (pills and the section expander 40 px below 768 px, 32 px from it), the one-row control bar (bar-height:
  * at most 56 px below 768 px, 48 px from it, scroll padding clear of it), its pinning at
@@ -223,6 +229,257 @@ function rowTypeTime(el, panelId) {
   };
 }
 
+/** The 16 colour roles in src/app/globals.css (UI-SPEC section 1). */
+const TOKEN_NAMES = [
+  "background", "grid", "surface", "raised", "rule", "foreground", "ink-muted", "ink-subtle", "edge",
+  "identity", "crit", "crit-text", "crit-fill", "high", "high-text", "high-fill",
+];
+
+/**
+ * UI-SPEC section 0 (D-07 amended): the viewport frame is decoration only. `name` labels the
+ * scheme pass. Text and controls are measured after clipping each rect to its nearest
+ * overflow-clipping ancestor; content scrolling under the top or bottom gutter is by design,
+ * so the top gutter is read at scroll 0 and the bottom gutter at the page bottom.
+ */
+async function frameChecks(page, name, width) {
+  await check(name, "frame", async () => {
+    const scrollTo = (where) =>
+      page.evaluate(
+        (w) =>
+          new Promise((resolve) => {
+            window.scrollTo(0, w === "top" ? 0 : document.documentElement.scrollHeight);
+            requestAnimationFrame(() => requestAnimationFrame(resolve));
+          }),
+        where,
+      );
+    const read = (where) =>
+      page.evaluate(
+        ({ where, width }) => {
+          const GUTTER = 8;
+          const vw = document.documentElement.clientWidth;
+          const vh = document.documentElement.clientHeight;
+          const rgb = (s) => (s.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
+          const near = (a, b) => a.length === 3 && a.every((v, i) => Math.abs(v - b[i]) <= 1);
+          const css = (el, p) => getComputedStyle(el)[p];
+          const problems = [];
+          const frame = document.querySelector("[data-frame]");
+          const line = document.querySelector("[data-frame-line]");
+          if (!frame || !line) return ["no [data-frame] / [data-frame-line] element"];
+          const fs = getComputedStyle(frame);
+          if (fs.position !== "fixed") problems.push(`frame position ${fs.position}`);
+          if (fs.pointerEvents !== "none") problems.push(`frame pointer-events ${fs.pointerEvents}`);
+          if (frame.getAttribute("aria-hidden") !== "true") problems.push("frame is not aria-hidden");
+          const ground = [rgb(getComputedStyle(document.documentElement).getPropertyValue("--background").trim().replace(/^#(..)(..)(..)$/, (_, r, g, b) => `${parseInt(r, 16)} ${parseInt(g, 16)} ${parseInt(b, 16)}`))][0];
+          for (const side of ["Top", "Right", "Bottom", "Left"]) {
+            if (css(frame, `border${side}Width`) !== "8px") problems.push(`frame border-${side} ${css(frame, `border${side}Width`)}`);
+            if (!near(rgb(css(frame, `border${side}Color`)), ground)) problems.push(`frame border-${side} colour ${css(frame, `border${side}Color`)} is not Ground`);
+          }
+          const identity = rgb(getComputedStyle(document.documentElement).getPropertyValue("--identity").trim().replace(/^#(..)(..)(..)$/, (_, r, g, b) => `${parseInt(r, 16)} ${parseInt(g, 16)} ${parseInt(b, 16)}`));
+          if (!near(rgb(css(line, "borderTopColor")), identity)) problems.push(`frame line colour ${css(line, "borderTopColor")} is not Identity`);
+          const lr = line.getBoundingClientRect();
+          if (lr.left > GUTTER || lr.top > GUTTER || lr.right < vw - GUTTER || lr.bottom < vh - GUTTER) {
+            problems.push(`frame line rect ${Math.round(lr.left)},${Math.round(lr.top)},${Math.round(lr.right)},${Math.round(lr.bottom)} is not within ${GUTTER}px of the viewport edges`);
+          }
+          const ticks = [...document.querySelectorAll("[data-tick]")];
+          const shown = ticks.filter((t) => t.getClientRects().length > 0);
+          if (width >= 640) {
+            if (shown.length !== 4) problems.push(`${shown.length} visible ticks, expected 4`);
+            for (const t of shown) {
+              const r = t.getBoundingClientRect();
+              if (Math.abs(r.width - 14) > 0.01 || Math.abs(r.height - 14) > 0.01) problems.push(`tick ${r.width}x${r.height}, expected 14x14`);
+            }
+            if (css(document.body, "backgroundImage") === "none") problems.push("margin grid is off from 640 px");
+          } else {
+            if (shown.length !== 0) problems.push(`${shown.length} ticks visible below 640 px`);
+            if (css(document.body, "backgroundImage") !== "none") problems.push("margin grid is on below 640 px");
+          }
+          // Clip a rect to the nearest overflow-clipping ancestors of `el`.
+          const clipped = (rect, el, own) => {
+            let r = { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+            for (let a = own ? el : el.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+              const s = getComputedStyle(a);
+              if (s.overflowX === "visible" && s.overflowY === "visible") continue;
+              const b = a.getBoundingClientRect();
+              r = { left: Math.max(r.left, b.left), top: Math.max(r.top, b.top), right: Math.min(r.right, b.right), bottom: Math.min(r.bottom, b.bottom) };
+            }
+            return r.right - r.left >= 2 && r.bottom - r.top >= 2 ? r : null;
+          };
+          const targets = [];
+          const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+            const el = n.parentElement;
+            if (!n.nodeValue.trim() || el.closest("script, style, [data-frame]")) continue;
+            const range = document.createRange();
+            range.selectNodeContents(n);
+            for (const r of range.getClientRects()) {
+              const c = clipped(r, el, true);
+              if (c) targets.push({ what: `text "${n.nodeValue.trim().slice(0, 20)}"`, r: c });
+            }
+          }
+          for (const el of document.querySelectorAll("a, button, summary, input, select, [role=button]")) {
+            if (el.getClientRects().length === 0 || getComputedStyle(el).visibility === "hidden") continue;
+            const c = clipped(el.getBoundingClientRect(), el);
+            if (c) targets.push({ what: `${el.tagName.toLowerCase()} "${(el.textContent ?? "").trim().slice(0, 20)}"`, r: c });
+          }
+          const hits = [];
+          for (const { what, r } of targets) {
+            const onScreen = r.bottom > 0 && r.top < vh;
+            if (!onScreen) continue;
+            if (r.left < GUTTER || r.right > vw - GUTTER) hits.push(`${what} reaches a side gutter`);
+            else if (where === "top" && r.top < GUTTER && r.bottom > 0) hits.push(`${what} reaches the top gutter`);
+            else if (where === "bottom" && r.bottom > vh - GUTTER && r.top < vh) hits.push(`${what} reaches the bottom gutter`);
+            for (const t of shown) {
+              const b = t.getBoundingClientRect();
+              if (r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top) hits.push(`${what} intersects a corner tick`);
+            }
+          }
+          if (hits.length) problems.push(`${hits.length} intersection(s): ${[...new Set(hits)].slice(0, 4).join(" | ")}`);
+          const frameHit = (el) => {
+            if (!el) return;
+            const r = el.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, Math.min(Math.max(r.top + r.height / 2, 1), vh - 1));
+            if (hit?.closest("[data-frame]")) problems.push(`elementFromPoint at the centre of ${el.tagName.toLowerCase()} returned a frame node`);
+          };
+          frameHit(document.querySelector("[data-filter-bar]"));
+          frameHit([...document.querySelectorAll("article h3")].find((h) => h.getClientRects().length > 0));
+          frameHit(document.querySelector("[data-filter-bar] button[aria-controls]"));
+          return problems;
+        },
+        { where, width },
+      );
+    try {
+      await scrollTo("top");
+      const top = await read("top");
+      await scrollTo("bottom");
+      const bottom = await read("bottom");
+      const all = [...top.map((p) => `scroll 0: ${p}`), ...bottom.map((p) => `page bottom: ${p}`)];
+      return all.length ? all.slice(0, 6).join(" | ") : null;
+    } finally {
+      await scrollTo("top");
+    }
+  });
+}
+
+/**
+ * UI-SPEC section 12 hue-allow-list (D-09 amended, D-05, D-10 kept) and no-placards (D-08).
+ * Colours are read as computed values: border, outline and text-decoration colours default to
+ * currentColor, which is itself a token; transparent is rgba(0, 0, 0, 0); box-shadow glows are
+ * not colours here but only the frame line and the mark may have one. The 2 px ink-border ban
+ * reads border-*-width only (the focus ring is an outline).
+ */
+async function hueChecks(page, name) {
+  // Reduced motion also ends any colour transition a hover from an earlier check left half-way.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await check(name, "hue-allow-list", () =>
+    page.evaluate((tokenNames) => {
+      const toRgb = (s) => {
+        s = s.trim();
+        const hex = s.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+        if (hex) return [hex[1], hex[2], hex[3]].map((h) => parseInt(h, 16));
+        const srgb = s.match(/^color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)/);
+        if (srgb) return [srgb[1], srgb[2], srgb[3]].map((v) => Math.round(Number(v) * 255));
+        const m = s.match(/^rgba?\(([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)/);
+        return m ? [m[1], m[2], m[3]].map(Number) : null;
+      };
+      const root = getComputedStyle(document.documentElement);
+      const tokens = tokenNames.map((n) => ({ n, v: toRgb(root.getPropertyValue(`--${n}`)) }));
+      if (tokens.some((t) => !t.v)) return `could not read every token from :root (${tokens.filter((t) => !t.v).map((t) => t.n)})`;
+      const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 1);
+      const crit = new Set(["crit", "crit-text", "crit-fill"]);
+      const high = new Set(["high", "high-text", "high-fill"]);
+      const path = (el) => {
+        const parts = [];
+        for (let e = el; e && e !== document.body; e = e.parentElement) {
+          parts.unshift(e.tagName.toLowerCase() + (e.id ? `#${e.id}` : "") + [...e.attributes].filter((a) => a.name.startsWith("data-")).slice(0, 1).map((a) => `[${a.name}]`).join(""));
+        }
+        return parts.slice(-3).join(" > ") || "body";
+      };
+      const PROPS = [
+        "color", "backgroundColor", "borderTopColor", "borderRightColor", "borderBottomColor", "borderLeftColor",
+        "outlineColor", "textDecorationColor",
+      ];
+      const bad = [];
+      for (const el of [document.body, ...document.body.querySelectorAll("*")]) {
+        if (el.getClientRects().length === 0) continue;
+        const cs = getComputedStyle(el);
+        if (cs.boxShadow !== "none" && !el.matches("[data-frame-line], [data-mark]")) bad.push(`${path(el)} has box-shadow`);
+        for (const p of PROPS) {
+          const value = cs[p];
+          const c = toRgb(value);
+          if (!c) { bad.push(`${path(el)} ${p} ${value} is unreadable`); continue; }
+          if (/^rgba\(.*,\s*0\)$/.test(value) || /\/ 0\)$/.test(value)) continue;
+          const hit = tokens.filter((t) => near(c, t.v)).map((t) => t.n);
+          if (hit.length === 0) { bad.push(`${path(el)} ${p} ${value} is not a token`); continue; }
+          if (hit.every((t) => crit.has(t)) && !el.closest('[data-importance-tag="critical"], [data-importance-marker="critical"]')) {
+            bad.push(`${path(el)} ${p} uses ${hit[0]} outside a critical tag or marker`);
+          } else if (hit.every((t) => high.has(t)) && !el.closest('[data-importance-tag="high"], [data-importance-marker="high"]')) {
+            bad.push(`${path(el)} ${p} uses ${hit[0]} outside a high tag or marker`);
+          } else if (hit.every((t) => t === "identity")) {
+            const owner = el.matches("[data-frame-line], [data-tick], [data-mark]");
+            const underline = p === "textDecorationColor" && el.matches("a, button[data-row-expander]");
+            if (!owner && !underline) bad.push(`${path(el)} ${p} uses identity (cyan) off the frame, ticks, mark and underlines`);
+          }
+        }
+      }
+      return bad.length ? `${bad.length} colour violation(s): ${[...new Set(bad)].slice(0, 5).join(" | ")}` : null;
+    }, TOKEN_NAMES),
+  );
+  await page.emulateMedia({ reducedMotion: null });
+}
+
+async function placardChecks(page, name) {
+  await check(name, "no-placards", () =>
+    page.evaluate(() => {
+      const ink = getComputedStyle(document.body).color.match(/[\d.]+/g).slice(0, 3).map(Number);
+      const bad = [];
+      for (const el of [document.body, ...document.body.querySelectorAll("*")]) {
+        if (el.getClientRects().length === 0) continue;
+        const cs = getComputedStyle(el);
+        const who = `${el.tagName.toLowerCase()} "${(el.textContent ?? "").trim().slice(0, 20)}"`;
+        if (cs.textTransform === "uppercase") bad.push(`${who} is uppercase`);
+        if (/condensed/i.test(cs.fontFamily)) bad.push(`${who} uses a Condensed face`);
+        if (cs.letterSpacing !== "normal") bad.push(`${who} letter-spacing ${cs.letterSpacing}`);
+        for (const side of ["Top", "Right", "Bottom", "Left"]) {
+          const w = parseFloat(cs[`border${side}Width`]);
+          const c = cs[`border${side}Color`].match(/[\d.]+/g).slice(0, 3).map(Number);
+          if (cs[`border${side}Style`] !== "none" && w >= 2 && c.every((v, i) => Math.abs(v - ink[i]) <= 1)) {
+            bad.push(`${who} has a ${w}px Ink border-${side.toLowerCase()}`);
+          }
+        }
+      }
+      const mark = document.querySelector("[data-mark]");
+      if (!mark) bad.push("no [data-mark]");
+      else if (getComputedStyle(mark).transform !== "none") bad.push("the mark is transformed");
+      return bad.length ? `${bad.length} placard violation(s): ${[...new Set(bad)].slice(0, 5).join(" | ")}` : null;
+    }),
+  );
+}
+
+/** Light-scheme pass (D-09 amended): the frame and the hue allow-list against the light tokens. */
+async function runLightPass(browser, cfg) {
+  const name = `${cfg.name}-light`;
+  const context = await browser.newContext({
+    viewport: { width: cfg.width, height: cfg.height },
+    deviceScaleFactor: cfg.deviceScaleFactor ?? 1,
+    isMobile: cfg.isMobile ?? false,
+    hasTouch: cfg.hasTouch ?? false,
+    colorScheme: "light",
+  });
+  await context.route("**/_vercel/insights/**", (route) =>
+    route.fulfill({ status: 200, contentType: "application/javascript", body: "" }),
+  );
+  try {
+    const page = await context.newPage();
+    await page.goto(BASE_URL, { waitUntil: "networkidle" });
+    await frameChecks(page, name, cfg.width);
+    await hueChecks(page, name);
+    await placardChecks(page, name);
+  } finally {
+    await context.close();
+  }
+}
+
 async function runConfig(browser, cfg, ctxExtra = {}) {
   const { name, width, height } = cfg;
   const context = await browser.newContext({
@@ -260,7 +517,7 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
       (await page.locator(BAR_SEL).count()) === 0 ? null : "filter bar rendered in the empty state",
     );
     for (const c of [
-      "no-horizontal-overflow", "row-grid", "source-cap", "first-headline", "normal-row-height", "containers", "pill-scroller", "tap-targets", "title-clamp", "bar-height",
+      "no-horizontal-overflow", "frame", "hue-allow-list", "no-placards", "row-grid", "source-cap", "first-headline", "normal-row-height", "containers", "pill-scroller", "tap-targets", "title-clamp", "bar-height",
       "sticky", "focus-not-obscured", "hydrated-updated", "filter-zero-network", "view-popover",
       "expander-zero-network", "expander-inplace",
     ]) {
@@ -283,6 +540,8 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
     if (r.iw !== width) return `layout viewport widened to ${r.iw} (device width ${width})`;
     return r.sw <= width ? null : `scrollWidth ${r.sw} > device width ${width}`;
   });
+
+  await frameChecks(page, name, width);
 
   // a2. card text stays inside its card (an unbreakable token, such as a URL
   // in a title, must wrap instead of being clipped by line-clamp's overflow).
@@ -830,6 +1089,10 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
     }
   });
 
+  // m. hue discipline and no placards, in the dark scheme (the light pass runs at 390 and 1280).
+  await hueChecks(page, name);
+  await placardChecks(page, name);
+
   // Title clamp evidence (reported, never asserted). Overflow regions are
   // unhidden so every card is measured.
   if (name === "desktop-1024" || name === "desktop-1280") {
@@ -1024,6 +1287,9 @@ try {
     for (const cfg of CONFIGS) {
       console.log(`--- ${cfg.name} (${cfg.width}x${cfg.height}) ---`);
       await runConfig(browser, cfg);
+    }
+    for (const cfg of CONFIGS.filter((c) => c.name === "mobile-390" || c.name === "desktop-1280")) {
+      await runLightPass(browser, cfg);
     }
     await runLegacyMarkCheck(browser);
     for (const cfg of CONFIGS) {

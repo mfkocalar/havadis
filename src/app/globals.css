@@ -97,13 +97,22 @@
  */
 @layer base {
   body {
-    background: var(--background);
+    background-color: var(--background);
+    /* The 24 px grid shows in the margins only: header, main and footer are opaque. */
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 24px 24px;
     color: var(--foreground);
     font-family: var(--font-sans), Arial, Helvetica, sans-serif;
     font-variant-numeric: tabular-nums;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
     scrollbar-color: var(--edge) transparent;
+  }
+
+  main {
+    background-color: var(--background);
   }
 
   h1,
@@ -125,6 +134,54 @@
 /* The wordmark mark glow in the masthead (layout.tsx). */
 [data-mark] {
   box-shadow: 0 0 8px var(--identity);
+}
+
+/* The viewport frame (layout.tsx): static, outward glow only. */
+[data-frame-line] {
+  box-shadow: 0 0 8px color-mix(in srgb, var(--identity) 35%, transparent);
+}
+
+@media (width < 40rem) {
+  body {
+    background-image: none;
+  }
+}
+
+@media (forced-colors: active) {
+  body {
+    background-image: none;
+  }
+  [data-frame] {
+    border-color: Canvas;
+  }
+  [data-frame-line] {
+    border-color: CanvasText;
+    box-shadow: none;
+  }
+  [data-tick] {
+    border-color: CanvasText;
+  }
+  [data-mark] {
+    background-color: CanvasText;
+    box-shadow: none;
+  }
+}
+
+@media print {
+  [data-frame] {
+    display: none;
+  }
+  body {
+    background-image: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition: none !important;
+  }
 }
 
 /*
