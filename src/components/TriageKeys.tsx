@@ -10,8 +10,9 @@ import { stepIndex, triageActionForKey, type TriageKeyAction } from "@/lib/triag
  * and Read buttons (so a shortcut does exactly what a click does, through the
  * same reader store). Renders no DOM.
  *
- * "Visible" means rendered: rows hidden by a filter, a collapsed section or
- * the six-row cap are skipped, because they have no client rects. When r
+ * Rows are the story tbodies of the front-page table. "Visible" means
+ * rendered: rows hidden by a filter are skipped, because they have no client
+ * rects (there is no collapsed section or six-row cap any more). When r
  * hides the focused row (Unread only is on), focus moves on to the next
  * visible story so the pass can continue.
  *
@@ -21,7 +22,7 @@ import { stepIndex, triageActionForKey, type TriageKeyAction } from "@/lib/triag
  * server already rendered, so the route stays static (T-01-07).
  */
 
-const ROW_SELECTOR = "main article";
+const ROW_SELECTOR = "main tbody[data-story]";
 
 function visibleRows(): HTMLElement[] {
   return [...document.querySelectorAll<HTMLElement>(ROW_SELECTOR)].filter(
@@ -30,7 +31,7 @@ function visibleRows(): HTMLElement[] {
 }
 
 function focusRow(row: HTMLElement | undefined) {
-  const link = row?.querySelector<HTMLElement>("h3 a");
+  const link = row?.querySelector<HTMLElement>("h2 a");
   if (!link) return;
   link.focus({ preventScroll: true });
   // `scroll-padding-top` (globals.css) keeps the row clear of the sticky strip.

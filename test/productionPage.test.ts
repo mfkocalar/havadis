@@ -98,24 +98,27 @@ function signalSpans(main: string): SignalSpan[] {
   return out;
 }
 
-type SectionChunk = { section: string; count: string; html: string };
+type StoryRow = { section: string; main: string; detail: string };
 
 /**
- * Splits <main> into one chunk per `<section data-section` opening tag (the
- * Data status section is not a story section): chunk i runs from that tag to
- * the next one (or to the end of main).
+ * One entry per story `<tbody data-story>` in <main>, in document order (the
+ * table is in importance order, not section order). `main` is the main row and
+ * `detail` the in-place detail row; the Data status section is not a story.
  */
-function sectionChunks(body: string): SectionChunk[] {
-  const main = mainHtml(body);
-  const starts = [...main.matchAll(/<section\b[^>]*\sdata-section="[^"]*"[^>]*>/g)].map((m) => ({
-    index: m.index as number,
-    tag: m[0],
-  }));
-  return starts.map((s, i) => ({
-    section: attrValue(s.tag, "data-section") ?? "",
-    count: attrValue(s.tag, "data-count") ?? "",
-    html: main.slice(s.index, i + 1 < starts.length ? starts[i + 1].index : main.length),
-  }));
+function storyRows(body: string): StoryRow[] {
+  return [...mainHtml(body).matchAll(/<tbody\b[^>]*\sdata-story="[^"]*"[^>]*>[\s\S]*?<\/tbody>/g)].map((m) => {
+    const detailAt = m[0].indexOf("<tr data-story-detail");
+    return {
+      section: attrValue(m[0].match(/^<tbody\b[^>]*>/)![0], "data-section") ?? "",
+      main: m[0].slice(0, detailAt),
+      detail: m[0].slice(detailAt),
+    };
+  });
+}
+
+/** The distinct sections of the story rows, in SECTION_DISPLAY_ORDER (the order the bar's pills use). */
+function sectionsInDisplayOrder(rows: StoryRow[]): string[] {
+  return SECTION_DISPLAY_ORDER.filter((section) => rows.some((r) => r.section === section));
 }
 
 async function pollUntilReady(): Promise<void> {
@@ -205,35 +208,33 @@ test("body contains exactly one of the two valid render states — never neither
   );
 });
 
-// Real-page CLASSIFY-03 check: every data-section attribute value in the
-// production HTML must be a member of SECTION_DISPLAY_ORDER, in strictly
-// increasing display-order index (D-12), present alongside an article
-// anchor and absent from the empty state.
-test("data-section values on the real production page follow SECTION_DISPLAY_ORDER", async () => {
+// Real-page CLASSIFY-03 check: every story tbody's data-section on the production
+// HTML is a member of SECTION_DISPLAY_ORDER, and the bar's pills (the only place
+// the section order shows now) follow SECTION_DISPLAY_ORDER. Present alongside an
+// article anchor and absent from the empty state.
+test("every story tbody's data-section is a SECTION_DISPLAY_ORDER member and the bar's pills follow SECTION_DISPLAY_ORDER", async () => {
   const res = await fetch(BASE_URL);
   const body = await res.text();
+  const rows = storyRows(body);
 
-  const dataSections = [...body.matchAll(/data-section="([^"]+)"/g)].map((m) => m[1]);
-
-  const hasArticleAnchor = hasArticleAnchorTag(body);
-  const hasEmptyState = body.includes("No stories in the lookback window");
-
-  let lastIndex = -1;
-  for (const section of dataSections) {
-    const index = SECTION_DISPLAY_ORDER.indexOf(section as (typeof SECTION_DISPLAY_ORDER)[number]);
-    assert.ok(index >= 0, `expected data-section="${section}" to be a member of SECTION_DISPLAY_ORDER`);
+  for (const row of rows) {
     assert.ok(
-      index > lastIndex,
-      `expected data-section="${section}" to appear after the previous section in SECTION_DISPLAY_ORDER (D-12)`
+      (SECTION_DISPLAY_ORDER as readonly string[]).includes(row.section),
+      `expected data-section="${row.section}" to be a member of SECTION_DISPLAY_ORDER`
     );
-    lastIndex = index;
   }
 
-  if (hasArticleAnchor) {
-    assert.ok(dataSections.length > 0, "expected at least one data-section when an article anchor is present");
+  const pills = openingTags(body, "button")
+    .filter((t) => t.includes("data-filter-pill"))
+    .map((t) => attrValue(t, "data-filter-pill"));
+  assert.deepEqual(pills, sectionsInDisplayOrder(rows), "pills must follow SECTION_DISPLAY_ORDER");
+
+  if (hasArticleAnchorTag(body)) {
+    assert.ok(rows.length > 0, "expected at least one story tbody when an article anchor is present");
   }
-  if (hasEmptyState) {
-    assert.equal(dataSections.length, 0, "expected no data-section attributes in the empty state");
+  if (body.includes("No stories in the lookback window")) {
+    assert.equal(rows.length, 0, "expected no story tbody in the empty state");
+    assert.ok(!body.includes("data-story-table"), "expected no story table in the empty state");
   }
 });
 
@@ -264,19 +265,17 @@ test("every NVD anchor on the real production page has the exact href shape and 
   }
 });
 
-// SRC-01 / D-02 label contract on the real production HTML: each card shows
-// exactly one plain-text source-type label, after the tier text and before any
-// CVE chip, with none of the pill geometry classes.
-test("every article card shows exactly one source-type label after the tier text and before any CVE chip", async (t) => {
+// SRC-01 / D-02 label contract on the real production HTML: every detail row's
+// source line holds the tier text, then exactly one plain-text source-type label,
+// then a time element.
+test("every detail row's source line shows the tier, exactly one source-type label, then a time", async (t) => {
   const res = await fetch(BASE_URL);
   const body = await res.text();
-  const main = mainHtml(body);
-
-  const cards = [...main.matchAll(/<article\b[^>]*>[\s\S]*?<\/article>/g)].map((m) => m[0]);
-  if (cards.length === 0) {
+  const rows = storyRows(body);
+  if (rows.length === 0) {
     assert.ok(
       body.includes("No stories in the lookback window"),
-      "no article cards rendered, so the page must show the empty state"
+      "no story rows rendered, so the page must show the empty state"
     );
     return;
   }
@@ -293,11 +292,11 @@ test("every article card shows exactly one source-type label after the tier text
     "g"
   );
 
-  for (const rawCard of cards) {
-    // D-43: a row with an expander repeats its type and time as the first line of each panel; that line is not the strip's label.
-    const card = rawCard.replace(/<p class="md:hidden">[\s\S]*?<\/p>/g, "");
-    const labels = [...card.matchAll(LABEL_RE)];
-    assert.equal(labels.length, 1, `expected exactly one source-type label in a card, got ${labels.length}`);
+  for (const row of rows) {
+    const line = row.detail.match(/<p\b[^>]*\sdata-source-line[^>]*>[\s\S]*?<\/p>/)?.[0];
+    assert.ok(line, "every detail row holds a source line");
+    const labels = [...line.matchAll(LABEL_RE)];
+    assert.equal(labels.length, 1, `expected exactly one source-type label in a source line, got ${labels.length}`);
     const label = labels[0];
     const labelIndex = label.index as number;
 
@@ -308,19 +307,12 @@ test("every article card shows exactly one source-type label after the tier text
       );
     }
 
-    const pillIndex = card.indexOf('title="Source category: ');
-    assert.ok(pillIndex !== -1, "expected the tier text (title=\"Source category: ...\") in the card");
-    assert.ok(labelIndex > pillIndex, "the type label must come after the tier text");
-
-    // The why-it-matters sentence sits above the source line and may hold the
-    // strongest CVE link (Phase 26 D-22); it is not a chip, so it is skipped here.
-    const chipsHtml = card.replace(/<p data-why-it-matters[^>]*>[\s\S]*?<\/p>/, "");
-    const nvdIndex = chipsHtml.indexOf("nvd.nist.gov");
-    if (nvdIndex !== -1) {
-      assert.ok(chipsHtml.indexOf(label[0]) < nvdIndex, "the type label must come before the first CVE chip");
-    }
+    const tierIndex = line.indexOf('title="Source category: ');
+    assert.ok(tierIndex !== -1, "expected the tier text (title=\"Source category: ...\") in the source line");
+    assert.ok(labelIndex > tierIndex, "the type label must come after the tier text");
+    assert.ok(line.indexOf("<time", labelIndex) !== -1, "a time element must follow the type label");
   }
-  t.diagnostic(`checked ${cards.length} cards`);
+  t.diagnostic(`checked ${rows.length} source lines`);
 });
 
 test("two consecutive requests return byte-identical HTML", async () => {
@@ -335,48 +327,43 @@ test("two consecutive requests return byte-identical HTML", async () => {
   assert.equal(body1, body2);
 });
 
-// Count invariants (RESEARCH Pitfall 9/12): one count per section, reused on
-// the section element, its heading and (below) its pill; and every card is in
-// the initial HTML even when a section is filtered out client-side (D-07).
-test("every rendered section carries one full article count on its section, heading and pill, and every card is in the initial HTML", async () => {
+// Count invariants (RESEARCH Pitfall 9/12): every pill's count is the number of
+// story rows in its section, and every story is in the initial HTML with no cap,
+// even when a section is filtered out client-side (D-07).
+test("every pill's data-count equals the number of story tbodies in its section, and every story is in the initial HTML", async () => {
   const res = await fetch(BASE_URL);
   const body = await res.text();
-  const chunks = sectionChunks(body);
+  const rows = storyRows(body);
 
-  for (const chunk of chunks) {
-    const cardCount = (chunk.html.match(/<article\b/g) ?? []).length;
-    const headingTag = openingTags(chunk.html, "h2")[0] ?? "";
-    const headingCount = attrValue(
-      openingTags(chunk.html, "span").find((t) => t.includes("data-heading-count")) ?? "",
-      "data-heading-count"
-    );
+  const pillTags = openingTags(body, "button").filter((t) => t.includes("data-filter-pill"));
+  for (const tag of pillTags) {
+    const section = attrValue(tag, "data-filter-pill");
     assert.equal(
-      String(cardCount),
-      chunk.count,
-      `${chunk.section}: <article> count must equal the section's data-count`
-    );
-    assert.equal(
-      headingCount,
-      chunk.count,
-      `${chunk.section}: data-heading-count must equal the section's data-count`
-    );
-    const sectionTag = openingTags(chunk.html, "section")[0];
-    const labelledBy = attrValue(sectionTag, "aria-labelledby");
-    assert.ok(labelledBy, `${chunk.section}: expected aria-labelledby on the section`);
-    assert.equal(
-      attrValue(headingTag, "id"),
-      labelledBy,
-      `${chunk.section}: aria-labelledby must equal the id on its h2`
+      attrValue(tag, "data-count"),
+      String(rows.filter((r) => r.section === section).length),
+      `${section}: pill count must equal the section's story tbody count`
     );
   }
+  // No tbody sits outside a counted section, and none is dropped from the HTML.
+  assert.equal(
+    pillTags.reduce((sum, tag) => sum + Number(attrValue(tag, "data-count")), 0),
+    rows.length,
+    "the pills' counts must add up to every story tbody on the page"
+  );
+  assert.equal(
+    (mainHtml(body).match(/<tbody\b[^>]*\sdata-story=/g) ?? []).length,
+    rows.length,
+    "every story tbody must parse into one row"
+  );
 });
 
 test("the filter bar renders one unpressed pill per rendered section, in section order, inside the labelled group, above main", async () => {
   const res = await fetch(BASE_URL);
   const body = await res.text();
-  const chunks = sectionChunks(body);
+  const rows = storyRows(body);
+  const sections = sectionsInDisplayOrder(rows);
 
-  if (chunks.length === 0) {
+  if (rows.length === 0) {
     assert.ok(body.includes("No stories in the lookback window"));
     assert.ok(!body.includes("data-filter-pill"), "the empty state must render no pills");
     assert.ok(!body.includes("data-filter-bar"), "the empty state must render no filter bar");
@@ -386,17 +373,17 @@ test("the filter bar renders one unpressed pill per rendered section, in section
   const pillTags = openingTags(body, "button").filter((t) => t.includes("data-filter-pill"));
   assert.deepEqual(
     pillTags.map((t) => attrValue(t, "data-filter-pill")),
-    chunks.map((c) => c.section),
+    sections,
     "pills must follow the rendered section order"
   );
   pillTags.forEach((tag, i) => {
     assert.equal(attrValue(tag, "aria-pressed"), "false", "pills render unpressed before hydration");
-    assert.equal(attrValue(tag, "data-count"), chunks[i].count, "pill count must equal its section count");
+    assert.equal(attrValue(tag, "data-count"), String(rows.filter((r) => r.section === sections[i]).length), "pill count must equal its section's story count");
   });
   assert.ok(body.includes('role="group"'), "expected the pill group role");
   assert.ok(body.includes('aria-label="Filter by section"'), "expected the pill group label");
   assert.ok(
-    body.includes(`Showing all ${chunks.length} section`),
+    body.includes(`Showing all ${sections.length} section`),
     "expected the initial live-region status message"
   );
   assert.ok(
@@ -415,9 +402,9 @@ test("the filter bar renders one unpressed pill per rendered section, in section
 test("the bar's Updated text is the snapshot's deterministic UTC time in the served HTML", async () => {
   const res = await fetch(BASE_URL);
   const body = await res.text();
-  const chunks = sectionChunks(body);
+  const rows = storyRows(body);
 
-  if (chunks.length === 0) {
+  if (rows.length === 0) {
     assert.ok(!body.includes("data-last-updated"), "the empty state must render no Updated text");
     return;
   }
@@ -446,64 +433,6 @@ test("the bar's Updated text is the snapshot's deterministic UTC time in the ser
     `${iso!.slice(0, 10)} ${iso!.slice(11, 16)} UTC`,
     "hover title must be the full UTC date and time"
   );
-});
-
-test("sections of 9 or more articles show exactly 6 cards before a hidden overflow region holding the rest; smaller sections have neither region nor button", async (t) => {
-  const res = await fetch(BASE_URL);
-  const body = await res.text();
-  const chunks = sectionChunks(body);
-  let expanders = 0;
-
-  for (const chunk of chunks) {
-    const count = Number(chunk.count);
-    const regionMarker = 'data-overflow="';
-    const hasRegion = chunk.html.includes(regionMarker);
-    const buttons = openingTags(chunk.html, "button").filter((tag) => tag.includes("data-expander"));
-
-    if (count < 9) {
-      assert.ok(!hasRegion, `${chunk.section}: ${count} articles must have no overflow region`);
-      assert.equal(buttons.length, 0, `${chunk.section}: ${count} articles must have no expander button`);
-      continue;
-    }
-
-    expanders += 1;
-    assert.equal(
-      chunk.html.split(regionMarker).length - 1,
-      1,
-      `${chunk.section}: expected exactly one overflow region`
-    );
-    const markerIndex = chunk.html.indexOf(regionMarker);
-    const regionTagStart = chunk.html.lastIndexOf("<div", markerIndex);
-    const regionTag = chunk.html.slice(regionTagStart, chunk.html.indexOf(">", markerIndex) + 1);
-    assert.ok(regionTag.includes('hidden=""'), `${chunk.section}: the overflow region must be hidden`);
-    const regionId = attrValue(regionTag, "id");
-    assert.ok(regionId, `${chunk.section}: the overflow region must have an id`);
-
-    const primary = chunk.html.slice(0, regionTagStart);
-    const overflow = chunk.html.slice(regionTagStart);
-    assert.equal((primary.match(/<article\b/g) ?? []).length, 6, `${chunk.section}: 6 cards before the overflow`);
-    assert.equal(
-      (overflow.match(/<article\b/g) ?? []).length,
-      count - 6,
-      `${chunk.section}: the rest of the cards inside the overflow region`
-    );
-
-    assert.equal(buttons.length, 1, `${chunk.section}: expected exactly one expander button`);
-    assert.equal(attrValue(buttons[0], "aria-expanded"), "false");
-    assert.equal(attrValue(buttons[0], "aria-controls"), regionId);
-    assert.ok(
-      chunk.html.indexOf(buttons[0]) > markerIndex,
-      `${chunk.section}: the button must follow the overflow region in DOM order`
-    );
-    assert.ok(
-      chunk.html.includes(`Show all ${count}</button>`),
-      `${chunk.section}: expected the "Show all ${count}" label`
-    );
-  }
-
-  // A quiet news day with no long section exercises nothing above; say so
-  // rather than staying silently green (Pitfall 12).
-  t.diagnostic(`expanders on this build: ${expanders} of ${chunks.length} sections`);
 });
 
 /**
@@ -690,15 +619,15 @@ const noticeRank = (line: string): number => {
 
 /**
  * The page's own markup: the document without scripts (the flight payload
- * repeats every card), card headlines and card summaries. Feed-authored text
+ * repeats every row), row headlines and story summaries. Feed-authored text
  * may say "no known exploitation" legitimately, so only text the page itself
  * writes (chips, titles, notice, labels) is held to the no-false-assurance rule.
  */
 function ownMarkup(body: string): string {
   return body
     .replace(/<script\b[\s\S]*?<\/script>/g, "")
-    .replace(/<h3\b[\s\S]*?<\/h3>/g, "")
-    .replace(/<p\b[^>]*line-clamp[^>]*>[\s\S]*?<\/p>/g, "");
+    .replace(/<h2\b[\s\S]*?<\/h2>/g, "")
+    .replace(/<p\b[^>]*\sdata-summary[^>]*>[\s\S]*?<\/p>/g, "");
 }
 
 test("the page's own markup never says a CVE is not in KEV or not exploited", async (t) => {
@@ -718,41 +647,86 @@ test("the page's own markup never says a CVE is not in KEV or not exploited", as
   t.diagnostic(`checked ${own.length} bytes of own markup of ${body.length}`);
 });
 
-test("every signal tag is a non-link span after its CVE link, from the fixed vocabulary", async (t) => {
+/** The fixed vocabulary every signal tag's text must match, in a main row or a detail row. */
+function assertSignalVocabulary(s: SignalSpan) {
+  assert.ok(!s.open.includes("href="), "a signal tag is never a link");
+  assert.doesNotMatch(s.text, FALSE_ASSURANCE, s.text);
+  assert.ok(!s.text.includes("EPSS 0."), `a score is a percent, never a fraction: ${s.text}`);
+  if (s.kind === "exploited") {
+    assert.match(s.text, /^Exploited · (?:KEV [A-Z][a-z]{2} \d{1,2}(?:, \d{4})?|CISA SSVC)$/);
+  } else if (s.kind === "poc") {
+    assert.equal(s.text, "PoC public · CISA SSVC");
+  } else if (s.kind === "probability") {
+    assert.match(s.text, /^Exploitation probability, EPSS (?:<1|\d{1,2}|100)%$/);
+  } else if (s.kind === "not-scored") {
+    assert.equal(s.text, "EPSS not yet scored");
+  } else if (s.kind === "severity") {
+    assert.match(s.text, /^Technical severity, CVSS \d{1,2}\.\d$/);
+  } else if (s.kind === "unknown") {
+    assert.match(s.text, /^(?:KEV \?KEV|EPSS \?EPSS) data unavailable, status unknown$/);
+    assert.ok(s.open.includes("title="), "an unknown token explains itself in its title");
+  } else {
+    assert.fail(`unexpected signal kind ${s.kind}`);
+  }
+}
+
+test("every signal tag in a detail CVE line follows its own NVD anchor, from the fixed vocabulary", async (t) => {
   const res = await fetch(BASE_URL);
   const body = await res.text();
-  const main = mainHtml(body);
 
-  const spans = signalSpans(main);
-  for (const s of spans) {
-    assert.ok(!s.open.includes("href="), "a signal tag is never a link");
-    const anchorStart = main.lastIndexOf("<a ", s.start);
-    const anchorTag = main.slice(anchorStart, main.indexOf(">", anchorStart) + 1);
-    const href = attrValue(anchorTag, "href");
-    assert.ok(href !== null && NVD_HREF_SHAPE.test(href), `a ${s.kind} tag must follow an NVD anchor, saw ${anchorTag}`);
-    assert.doesNotMatch(s.text, FALSE_ASSURANCE, s.text);
-    assert.ok(!s.text.includes("EPSS 0."), `a score is a percent, never a fraction: ${s.text}`);
-    if (s.kind === "exploited") {
-      assert.match(s.text, /^Exploited · (?:KEV [A-Z][a-z]{2} \d{1,2}(?:, \d{4})?|CISA SSVC)$/);
-    } else if (s.kind === "poc") {
-      assert.equal(s.text, "PoC public · CISA SSVC");
-    } else if (s.kind === "probability") {
-      assert.match(s.text, /^Exploitation probability, EPSS (?:<1|\d{1,2}|100)%$/);
-    } else if (s.kind === "not-scored") {
-      assert.equal(s.text, "EPSS not yet scored");
-    } else if (s.kind === "severity") {
-      assert.match(s.text, /^Technical severity, CVSS \d{1,2}\.\d$/);
-    } else if (s.kind === "unknown") {
-      assert.match(s.text, /^(?:KEV \?KEV|EPSS \?EPSS) data unavailable, status unknown$/);
-      assert.ok(s.open.includes("title="), "an unknown token explains itself in its title");
-    } else {
-      assert.fail(`unexpected signal kind ${s.kind}`);
+  let count = 0;
+  for (const row of storyRows(body)) {
+    const spans = signalSpans(row.detail);
+    count += spans.length;
+    for (const s of spans) {
+      assertSignalVocabulary(s);
+      const cveLines = [...row.detail.matchAll(/<p\b[^>]*\sdata-cve-line[^>]*>[\s\S]*?<\/p>/g)];
+      assert.ok(
+        cveLines.some((m) => s.start >= (m.index as number) && s.start < (m.index as number) + m[0].length),
+        `a signal tag in a detail row belongs in its CVE line: ${s.text}`
+      );
+      const anchorStart = row.detail.lastIndexOf("<a ", s.start);
+      const anchorTag = row.detail.slice(anchorStart, row.detail.indexOf(">", anchorStart) + 1);
+      const href = attrValue(anchorTag, "href");
+      assert.ok(href !== null && NVD_HREF_SHAPE.test(href), `a ${s.kind} tag must follow an NVD anchor, saw ${anchorTag}`);
     }
   }
-  t.diagnostic(`signal tags: ${spans.length}`);
+  t.diagnostic(`detail signal tags: ${count}`);
 });
 
-test("at most one Data status section, at the top of main before the first section, each li from the fixed vocabulary", async (t) => {
+// Column of each td in a main row (1-based, after the opening tr): 4 KEV, 5 EPSS, 6 CVSS; td 2 is the story cell.
+const SIGNAL_COLUMN: Record<number, string> = { 4: "kev", 5: "epss", 6: "cvss" };
+
+test("in main rows every signal tag sits in a KEV, EPSS or CVSS cell or the phone signal line and is never a link", async (t) => {
+  const res = await fetch(BASE_URL);
+  const body = await res.text();
+
+  let count = 0;
+  for (const row of storyRows(body)) {
+    const cells = row.main.split(/<td\b/);
+    cells.forEach((cellHtml, i) => {
+      for (const s of signalSpans(cellHtml)) {
+        count += 1;
+        assertSignalVocabulary(s);
+        const anchorOpen = cellHtml.lastIndexOf("<a ", s.start);
+        assert.ok(
+          anchorOpen === -1 || cellHtml.lastIndexOf("</a>", s.start) > anchorOpen,
+          `a signal tag in a main row is never inside a link: ${s.text}`
+        );
+        if (i === 2) {
+          const phoneLine = cellHtml.search(/<div class="[^"]*md:hidden"/);
+          assert.ok(phoneLine !== -1 && s.start > phoneLine, `a tag in the story cell sits in the phone signal line: ${s.text}`);
+          assert.ok(["kev", "epss"].includes(s.tag), `the phone signal line holds only KEV and EPSS: ${s.tag}`);
+        } else {
+          assert.equal(SIGNAL_COLUMN[i], s.tag, `a ${s.tag} tag sits in td ${i}, which is not its column`);
+        }
+      }
+    });
+  }
+  t.diagnostic(`main-row signal tags: ${count}`);
+});
+
+test("at most one Data status section, in main before the story table, each li from the fixed vocabulary", async (t) => {
   // The line grammar can fail: it accepts the fixed lines and rejects the rest.
   assert.equal(noticeRank("KEV data unavailable. Exploitation status may be missing."), 0);
   assert.equal(
@@ -778,9 +752,10 @@ test("at most one Data status section, at the top of main before the first secti
   }
 
   const at = body.indexOf('aria-label="Data status"');
+  const tableAt = body.indexOf("data-story-table");
   assert.ok(
-    at > body.indexOf("<main") && at < body.indexOf("<section data-section"),
-    "the Data status section must sit in main before the first section"
+    at > body.indexOf("<main") && (tableAt === -1 || at < tableAt),
+    "the Data status notice must sit in main before the story table"
   );
   const inner = body.slice(at, body.indexOf("</section>", at));
   const lines = [...inner.matchAll(/<li>([^<]*)<\/li>/g)].map((m) => m[1]);
