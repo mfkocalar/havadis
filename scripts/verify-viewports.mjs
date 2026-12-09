@@ -4,7 +4,8 @@
  * Runs the Verification Contract from 04-UI-SPEC.md against `next start` in
  * Chromium at six widths (360, 390, 768, 1024, 1280, 1440) and prints one
  * PASS / FAIL / SKIP line per check. Checks: no sideways scroll, row-grid (each
- * row a two-column grid), the two-line title-clamp,
+ * row a two-column grid), the two-line title-clamp, source-cap (the worst-case
+ * Normal row's source name is capped below 768 px, uncapped from it, full name kept),
  * the self-contained pill scroller below 1024px and the side rail
  * from 1024px (D-11), tap-target sizes, sticky strip height and pinning,
  * focus never hidden under the strip or rail (WCAG 2.2 SC 2.4.11), relative "Updated" text after hydration (D-13), zero network
@@ -58,7 +59,7 @@ import { spawn } from "node:child_process";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { FIXTURE_CLUSTER_TITLES, FIXTURE_CLUSTER_URLS } from "../src/lib/fixture/edition.ts";
+import { FIXTURE_CLUSTER_TITLES, FIXTURE_CLUSTER_URLS, FIXTURE_WORST_CASE_TITLE } from "../src/lib/fixture/edition.ts";
 import { articleId } from "../src/lib/pipeline/storyId.ts";
 
 const PORT = Number(process.env.VIEWPORT_PORT ?? 3200);
@@ -220,7 +221,7 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
       (await page.locator(BAR_SEL).count()) === 0 ? null : "filter bar rendered in the empty state",
     );
     for (const c of [
-      "no-horizontal-overflow", "row-grid", "pill-row", "tap-targets", "title-clamp", "bar-height",
+      "no-horizontal-overflow", "row-grid", "source-cap", "pill-row", "tap-targets", "title-clamp", "bar-height",
       "sticky", "focus-not-obscured", "hydrated-updated", "filter-zero-network",
       "expander-zero-network",
     ]) {
@@ -265,6 +266,43 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
     );
     if (cols.length === 0) return "no visible article rows";
     return cols.some((c) => c !== 2) ? `expected 2 columns, got [${[...new Set(cols)].join(",")}]` : null;
+  });
+
+  // b2. source cap (D-43): on the worst-case Normal row the source name keeps its full
+  // text in a title and an sr-only twin, is capped at 10rem with an ellipsis below
+  // 768 px and is uncapped from 768 px. A collapsed section's overflow is unhidden for
+  // the measurement and re-hidden straight after, in one synchronous evaluate.
+  await check(name, "source-cap", async () => {
+    const r = await page.evaluate((title) => {
+      const hiddenBefore = [...document.querySelectorAll("[data-overflow][hidden]")];
+      hiddenBefore.forEach((el) => el.removeAttribute("hidden"));
+      try {
+        const row = [...document.querySelectorAll("article")].find((a) =>
+          a.querySelector("h3")?.textContent?.trim().startsWith(title),
+        );
+        if (!row) return { error: "worst-case row not found: run npm run build:fixture first" };
+        const span = row.querySelector('span[title][aria-hidden="true"]');
+        if (!span) return { error: "no source span with a title in the worst-case row" };
+        return {
+          name: span.getAttribute("title"),
+          text: span.textContent,
+          twin: span.nextElementSibling?.className.includes("sr-only") ? span.nextElementSibling.textContent : null,
+          width: span.getBoundingClientRect().width,
+          sw: span.scrollWidth,
+          cw: span.clientWidth,
+        };
+      } finally {
+        hiddenBefore.forEach((el) => el.setAttribute("hidden", ""));
+      }
+    }, FIXTURE_WORST_CASE_TITLE);
+    if (r.error) return r.error;
+    if (!r.name || r.text !== r.name) return `title ${JSON.stringify(r.name)} differs from the visible name ${JSON.stringify(r.text)}`;
+    if (r.twin !== r.name) return `sr-only twin ${JSON.stringify(r.twin)} differs from the name`;
+    if (width < 768) {
+      if (r.width > 161) return `source span ${r.width}px wide, cap is 160px`;
+      return r.sw > r.cw ? null : "the source name is not truncated below 768 px, so the cap was not exercised";
+    }
+    return r.sw <= r.cw ? null : `source name truncated at ${width}px (scrollWidth ${r.sw} > ${r.cw})`;
   });
 
   // c. pill row

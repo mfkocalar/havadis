@@ -40,6 +40,8 @@ const FIXTURE_EPSS: Readonly<Record<string, { score: number; percentile: number 
   "CVE-2099-10004": { score: 0.03, percentile: 0.62 },
   "CVE-2099-10201": { score: 0.42, percentile: 0.97 },
   "CVE-2099-10301": { score: 0.18, percentile: 0.88 },
+  // The worst-case Normal row: under the 0.1 EPSS cut (D-43).
+  "CVE-2099-10401": { score: 0.05, percentile: 0.71 },
 };
 
 /** Scored CVSS for some fixture IDs; an ID outside the table reads `unscored`. */
@@ -50,6 +52,8 @@ const FIXTURE_CVSS: Readonly<Record<string, Extract<CvssState, { state: "scored"
   // The CVSS-only critique case: High, never "Critical severity" (D-09).
   "CVE-2099-10102": { state: "scored", score: 10, source: "CNA", version: "3.1" },
   "CVE-2099-10201": { state: "scored", score: 9.8, source: "CNA", version: "3.1" },
+  // The worst-case Normal row: under the 9.0 High cut, so it stays Normal (D-43).
+  "CVE-2099-10401": { state: "scored", score: 8.8, source: "CNA", version: "3.1" },
 };
 
 /**

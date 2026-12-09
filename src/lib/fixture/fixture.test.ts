@@ -23,6 +23,7 @@ import {
   FIXTURE_TOKEN_TITLE,
   FIXTURE_TWELVE_CVE_TITLE,
   FIXTURE_UNBROKEN_TITLE,
+  FIXTURE_WORST_CASE_TITLE,
   fixtureArticles,
 } from "./edition.ts";
 
@@ -46,8 +47,8 @@ test("all 7 sections are non-empty, in display order", () => {
   );
 });
 
-test("the section counts match the fixture's stories: Vulnerabilities 14, Advisories 9, Ransomware 8", () => {
-  assert.equal(countBySection.get("Vulnerabilities"), 14);
+test("the section counts match the fixture's stories: Vulnerabilities 15, Advisories 9, Ransomware 8", () => {
+  assert.equal(countBySection.get("Vulnerabilities"), 15);
   assert.equal(countBySection.get("Advisories"), 9);
   assert.equal(countBySection.get("Ransomware"), 8);
 });
@@ -205,6 +206,20 @@ test("the every-part story has 2 subject CVEs, 2 independent publishers and ever
   );
   const lead = row.why?.[0][0];
   assert.deepEqual(lead, { text: "CVE-2099-10201", mono: true, cve: "CVE-2099-10201" });
+});
+
+test("the worst-case Normal row has the longest outlet name, a scored CVE under the High cut, one other outlet and a mentioned CVE", () => {
+  const row = storyOf(FIXTURE_WORST_CASE_TITLE);
+  assert.equal(row.importance, "normal");
+  assert.equal(row.source, "Fixture Vulnerability and Threat Research Desk");
+  assert.equal(row.sourceTier, "Enterprise Security");
+  assert.deepEqual(row.members.map((m) => m.source), ["Fixture Wire"]);
+  assert.deepEqual(row.mentionedCves, ["CVE-2099-40012"]);
+  assert.deepEqual(row.cves, ["CVE-2099-10401"]);
+  assert.equal(rows.filter((a) => a.cves.includes("CVE-2099-10401")).length, 1);
+  for (const s of SOURCES) assert.ok(row.source.length > s.name.length, `${s.name} is as long as the worst-case outlet`);
+  const outage = fixtureSignals(["CVE-2099-10401"], NOW, "outage");
+  assert.equal(outage.byCve["CVE-2099-10401"].kev.state, "unavailable");
 });
 
 test("no fixture sentence contains Critical severity, and a normal story has no sentence", () => {
