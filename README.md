@@ -17,8 +17,8 @@
 </div>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshot-dark.png">
-  <img alt="The Havadis front page: a framed dark page with one sticky control bar, slate section containers and two-line story rows with Critical and High tags and KEV, EPSS and CVSS signals" src="docs/images/screenshot-light.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/screenshot-light.png">
+  <img alt="The Havadis front page: a framed dark page with one sticky control bar, slate section containers and two-line story rows with Critical and High tags and KEV, EPSS and CVSS signals" src="docs/images/screenshot-dark.png">
 </picture>
 
 ## Why Havadis
