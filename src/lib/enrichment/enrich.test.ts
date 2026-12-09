@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { EnrichmentHealth, KevMap, KevRead } from "../types.ts";
-import { enrichmentNotice, kevHealth, uniqueCves } from "./enrich.ts";
+import type { CveEnrichment, EnrichmentHealth, KevMap, KevRead } from "../types.ts";
+import { cvssUnavailableCount, enrichmentNoticeLines, kevHealth, uniqueCves } from "./enrich.ts";
 
 /**
  * Hermetic tests for the KEV health and notice helpers (ENR-03, D-09, D-10): no network,
@@ -78,72 +78,129 @@ function healthOf(
   };
 }
 
-test("enrichmentNotice is null when KEV and EPSS are ok, including nothing requested", () => {
-  assert.equal(enrichmentNotice(healthOf("ok", "ok")), null);
+const L = {
+  kevUnavailable: "KEV data unavailable. Exploitation status may be missing.",
+  kevStale: "KEV data last refreshed Oct 6, 08:00 UTC. Newer exploitation listings may be missing.",
+  epssUnavailable: "EPSS data unavailable. Exploitation probability may be missing.",
+  epssPartial: "EPSS unavailable for some CVEs. Those show EPSS ?, not a low probability.",
+  ssvcUnavailable: "CISA SSVC data unavailable. CISA exploitation assessments may be missing.",
+  ssvcPartial:
+    "CISA SSVC unavailable for some CVEs. Their assessment is missing from the rows, not a finding of none.",
+  cvssUnavailable: "CVSS data unavailable. Severity scores may be missing.",
+  cvssPartial:
+    "CVSS unavailable for some CVEs. Their severity score is missing from the rows, not a low score.",
+};
+const KEV_STALE_PATTERN =
+  /^KEV data last refreshed [A-Z][a-z]{2} \d{1,2}, \d{2}:\d{2} UTC\. Newer exploitation listings may be missing\.$/;
+const FALSE_ASSURANCE =
+  /not (?:in|listed in) kev|not exploited|no known exploitation|exploitation none|ssvc none|not assessed/i;
+
+test("enrichmentNoticeLines is empty when every source is ok, including nothing requested", () => {
+  assert.deepStrictEqual(enrichmentNoticeLines(healthOf("ok", "ok"), 0), []);
   const none = healthOf("ok", "ok");
   none.epss = { status: "ok", requested: 0, unavailable: 0 };
-  assert.equal(enrichmentNotice(none), null);
+  none.ssvc = { status: "ok", requested: 0, unavailable: 0 };
+  assert.deepStrictEqual(enrichmentNoticeLines(none, 0), []);
 });
 
-test("enrichmentNotice names each single-provider state with the fixed wording", () => {
-  assert.equal(enrichmentNotice(healthOf("unavailable", "ok")), "KEV data unavailable");
-  assert.equal(enrichmentNotice(healthOf("stale", "ok")), "KEV data from 2026-10-06");
-  assert.equal(enrichmentNotice(healthOf("ok", "unavailable")), "EPSS data unavailable");
-  assert.equal(enrichmentNotice(healthOf("ok", "partial")), "EPSS partially unavailable");
+test("enrichmentNoticeLines: all-ok health with one CVSS miss yields exactly the CVSS partial line", () => {
+  assert.deepStrictEqual(enrichmentNoticeLines(healthOf("ok", "ok"), 1), [L.cvssPartial]);
 });
 
-test("enrichmentNotice joins the KEV part before the EPSS part with a middle dot", () => {
-  assert.equal(
-    enrichmentNotice(healthOf("unavailable", "unavailable")),
-    "KEV data unavailable · EPSS data unavailable"
-  );
-  assert.equal(
-    enrichmentNotice(healthOf("stale", "partial")),
-    "KEV data from 2026-10-06 · EPSS partially unavailable"
-  );
+test("enrichmentNoticeLines: SSVC unavailable yields one CVSS unavailable line however many CVSS misses", () => {
+  assert.deepStrictEqual(enrichmentNoticeLines(healthOf("ok", "ok", "unavailable"), 3), [
+    L.ssvcUnavailable,
+    L.cvssUnavailable,
+  ]);
 });
 
-test("enrichmentNotice falls back to unavailable for an unparseable stale date", () => {
+test("enrichmentNoticeLines names each single state with the fixed wording", () => {
+  assert.deepStrictEqual(enrichmentNoticeLines(healthOf("unavailable", "ok"), 0), [L.kevUnavailable]);
+  assert.deepStrictEqual(enrichmentNoticeLines(healthOf("stale", "ok"), 0), [L.kevStale]);
+  assert.deepStrictEqual(enrichmentNoticeLines(healthOf("ok", "unavailable"), 0), [L.epssUnavailable]);
+  assert.deepStrictEqual(enrichmentNoticeLines(healthOf("ok", "partial"), 0), [L.epssPartial]);
+});
+
+test("enrichmentNoticeLines: SSVC partial yields the SSVC line then the CVSS partial line", () => {
+  assert.deepStrictEqual(enrichmentNoticeLines(healthOf("ok", "ok", "partial"), 0), [
+    L.ssvcPartial,
+    L.cvssPartial,
+  ]);
+  assert.deepStrictEqual(enrichmentNoticeLines(healthOf("ok", "ok", "partial"), 2), [
+    L.ssvcPartial,
+    L.cvssPartial,
+  ]);
+});
+
+test("enrichmentNoticeLines: SSVC unavailable yields both unavailable lines", () => {
+  assert.deepStrictEqual(enrichmentNoticeLines(healthOf("ok", "ok", "unavailable"), 0), [
+    L.ssvcUnavailable,
+    L.cvssUnavailable,
+  ]);
+});
+
+test("enrichmentNoticeLines orders the worst case KEV, EPSS, SSVC, CVSS", () => {
+  assert.deepStrictEqual(enrichmentNoticeLines(healthOf("unavailable", "unavailable", "unavailable"), 0), [
+    L.kevUnavailable,
+    L.epssUnavailable,
+    L.ssvcUnavailable,
+    L.cvssUnavailable,
+  ]);
+  assert.deepStrictEqual(enrichmentNoticeLines(healthOf("stale", "partial", "partial"), 0), [
+    L.kevStale,
+    L.epssPartial,
+    L.ssvcPartial,
+    L.cvssPartial,
+  ]);
+});
+
+test("enrichmentNoticeLines falls back to the KEV unavailable line for an unparseable or null stale date", () => {
   const h = healthOf("stale", "ok");
   h.kev = { status: "stale", fetchedAt: "not a date <b>x</b>" };
-  assert.equal(enrichmentNotice(h), "KEV data unavailable");
+  assert.deepStrictEqual(enrichmentNoticeLines(h, 0), [L.kevUnavailable]);
   h.kev = { status: "stale", fetchedAt: null };
-  assert.equal(enrichmentNotice(h), "KEV data unavailable");
+  assert.deepStrictEqual(enrichmentNoticeLines(h, 0), [L.kevUnavailable]);
 });
 
-test("enrichmentNotice output is null or fixed vocabulary for every status combination, never false assurance", () => {
-  const fixed =
-    /^(KEV data unavailable|KEV data from \d{4}-\d{2}-\d{2})?( · )?(EPSS data unavailable|EPSS partially unavailable)?( · )?(SSVC data unavailable|SSVC partially unavailable)?$/;
+test("cvssUnavailableCount counts unavailable CVSS and missing entries, ignores scored, unscored, invalid and duplicate ids", () => {
+  const entry = (cvss: CveEnrichment["cvss"], kev: CveEnrichment["kev"] = { state: "not-listed" }): CveEnrichment => ({
+    kev,
+    epss: { state: "no-row" },
+    ssvc: kev.state === "listed" ? { state: "skipped" } : { state: "not-assessed" },
+    cvss,
+  });
+  const byCve: Record<string, CveEnrichment> = {
+    "CVE-2099-0001": entry({ state: "scored", score: 9.8, source: "CNA", version: "3.1" }),
+    "CVE-2099-0002": entry({ state: "unscored" }),
+    "CVE-2099-0003": entry({ state: "unavailable" }, { state: "listed", added: "2026-12-01", due: "2026-12-22", ransomware: false }),
+    "CVE-2099-0004": entry({ state: "unavailable" }),
+  };
+  const articles = [
+    { cves: ["CVE-2099-0001", "CVE-2099-0002", "CVE-2099-0003"] },
+    { cves: ["CVE-2099-0003", "CVE-2099-0005", "cve-2099-0006", "not-a-cve"] },
+  ];
+  // 0003 (KEV-listed, SSVC skipped, CVSS unavailable) and 0005 (no entry) count; 0004 is not a subject CVE.
+  assert.equal(cvssUnavailableCount(articles, byCve), 2);
+  assert.equal(cvssUnavailableCount([], byCve), 0);
+  assert.equal(cvssUnavailableCount([{ cves: ["constructor"] }], byCve), 0, "invalid ids never count");
+});
+
+test("enrichmentNoticeLines is fixed vocabulary for every status combination, never false assurance", () => {
+  const fixed = new Set(Object.values(L));
   for (const kev of ["ok", "stale", "unavailable"] as const) {
     for (const epss of ["ok", "partial", "unavailable"] as const) {
       for (const ssvc of ["ok", "partial", "unavailable"] as const) {
-        const out = enrichmentNotice(healthOf(kev, epss, ssvc));
-        const degraded = [kev !== "ok", epss !== "ok", ssvc !== "ok"].filter(Boolean).length;
-        if (out === null) {
-          assert.equal(degraded, 0);
-          continue;
+        for (const cvss of [0, 1]) {
+          const lines = enrichmentNoticeLines(healthOf(kev, epss, ssvc), cvss);
+          const degraded = [kev !== "ok", epss !== "ok", ssvc !== "ok" || cvss > 0].filter(Boolean).length;
+          assert.ok(lines.length >= degraded);
+          assert.equal(lines.filter((l) => l.startsWith("CVSS ")).length <= 1, true, "at most one CVSS line");
+          for (const line of lines) {
+            assert.ok(fixed.has(line) || KEV_STALE_PATTERN.test(line), line);
+            assert.doesNotMatch(line, FALSE_ASSURANCE);
+          }
         }
-        assert.match(out, fixed);
-        assert.doesNotMatch(out, /not (?:in|listed in) kev|not exploited|safe/i);
-        assert.equal(out.split(" · ").length, degraded);
       }
     }
   }
 });
-
-test("enrichmentNotice names the SSVC parts alone and joins the worst case in order", () => {
-  assert.equal(enrichmentNotice(healthOf("ok", "ok", "unavailable")), "SSVC data unavailable");
-  assert.equal(enrichmentNotice(healthOf("ok", "ok", "partial")), "SSVC partially unavailable");
-  const none = healthOf("ok", "ok", "ok");
-  none.ssvc = { status: "ok", requested: 0, unavailable: 0 };
-  assert.equal(enrichmentNotice(none), null);
-  assert.equal(
-    enrichmentNotice(healthOf("unavailable", "unavailable", "unavailable")),
-    "KEV data unavailable · EPSS data unavailable · SSVC data unavailable"
-  );
-  assert.equal(
-    enrichmentNotice(healthOf("stale", "ok", "partial")),
-    "KEV data from 2026-10-06 · SSVC partially unavailable"
-  );
-});
-

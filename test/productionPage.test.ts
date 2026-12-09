@@ -72,12 +72,13 @@ function mainHtml(body: string): string {
 type SectionChunk = { section: string; count: string; html: string };
 
 /**
- * Splits <main> into one chunk per `<section` opening tag: chunk i runs from
- * that tag to the next one (or to the end of main).
+ * Splits <main> into one chunk per `<section data-section` opening tag (the
+ * Data status section is not a story section): chunk i runs from that tag to
+ * the next one (or to the end of main).
  */
 function sectionChunks(body: string): SectionChunk[] {
   const main = mainHtml(body);
-  const starts = [...main.matchAll(/<section\b[^>]*>/g)].map((m) => ({
+  const starts = [...main.matchAll(/<section\b[^>]*\sdata-section="[^"]*"[^>]*>/g)].map((m) => ({
     index: m.index as number,
     tag: m[0],
   }));
@@ -630,15 +631,24 @@ const KEV_CHIP_TAIL = "KEV · \\d{4}-\\d{2}-\\d{2}<\\/span>";
 const SSVC_CHIP_TAIL = "SSVC (?:active|poc)<\\/span>";
 
 /**
- * The notice grammar (UI-SPEC R-5, R-8): a KEV part, an EPSS part and an SSVC
- * part, each optional, at least one, in that order, joined by " · ".
+ * The Data status lines (UI-SPEC copy contract, D-20), one per affected source
+ * in the order KEV, EPSS, SSVC, CVSS. KEV stale carries a re-serialised time.
  */
-const NOTICE_KEV = "(?:KEV data unavailable|KEV data from \\d{4}-\\d{2}-\\d{2})";
-const NOTICE_EPSS = "(?:EPSS data unavailable|EPSS partially unavailable)";
-const NOTICE_SSVC = "(?:SSVC data unavailable|SSVC partially unavailable)";
-const NOTICE_GRAMMAR = new RegExp(
-  `^(?:${NOTICE_KEV}(?: · ${NOTICE_EPSS})?(?: · ${NOTICE_SSVC})?|${NOTICE_EPSS}(?: · ${NOTICE_SSVC})?|${NOTICE_SSVC})$`
-);
+const NOTICE_LINES: readonly RegExp[] = [
+  /^KEV data unavailable\. Exploitation status may be missing\.$/,
+  /^KEV data last refreshed [A-Z][a-z]{2} \d{1,2}, \d{2}:\d{2} UTC\. Newer exploitation listings may be missing\.$/,
+  /^EPSS data unavailable\. Exploitation probability may be missing\.$/,
+  /^EPSS unavailable for some CVEs\. Those show EPSS \?, not a low probability\.$/,
+  /^CISA SSVC data unavailable\. CISA exploitation assessments may be missing\.$/,
+  /^CISA SSVC unavailable for some CVEs\. Their assessment is missing from the rows, not a finding of none\.$/,
+  /^CVSS data unavailable\. Severity scores may be missing\.$/,
+  /^CVSS unavailable for some CVEs\. Their severity score is missing from the rows, not a low score\.$/,
+];
+/** Source rank of a notice line: KEV 0, EPSS 1, SSVC 2, CVSS 3 (indexes pair up in NOTICE_LINES). */
+const noticeRank = (line: string): number => {
+  const i = NOTICE_LINES.findIndex((re) => re.test(line));
+  return i < 0 ? -1 : Math.floor(i / 2);
+};
 
 /**
  * The page's own markup: the document without scripts (the flight payload
@@ -755,47 +765,46 @@ test("every EPSS chip is a span after its CVE anchor or its KEV chip, with a sco
   t.diagnostic(`EPSS chips: ${chipCount} (${scored} scored, ${noneYet} no EPSS yet)`);
 });
 
-test("at most one enrichment notice, inside the filter bar before main, from the fixed vocabulary", async (t) => {
-  // The grammar can fail: it accepts the ordered parts and rejects the rest.
-  for (const ok of [
-    "KEV data unavailable",
-    "EPSS partially unavailable",
-    "SSVC data unavailable",
-    "SSVC partially unavailable",
-    "KEV data from 2026-10-06 · SSVC partially unavailable",
-    "KEV data unavailable · EPSS data unavailable · SSVC data unavailable",
-  ]) {
-    assert.match(ok, NOTICE_GRAMMAR);
-  }
-  for (const bad of [
-    "",
-    "SSVC data unavailable · EPSS data unavailable",
-    "EPSS data unavailable · KEV data unavailable",
-    "SSVC data unavailable · ",
-    "SSVC is fine",
-  ]) {
-    assert.doesNotMatch(bad, NOTICE_GRAMMAR);
-  }
+test("at most one Data status section, at the top of main before the first section, each li from the fixed vocabulary", async (t) => {
+  // The line grammar can fail: it accepts the fixed lines and rejects the rest.
+  assert.equal(noticeRank("KEV data unavailable. Exploitation status may be missing."), 0);
+  assert.equal(
+    noticeRank("CVSS unavailable for some CVEs. Their severity score is missing from the rows, not a low score."),
+    3
+  );
+  assert.equal(noticeRank("SSVC is fine"), -1);
+  assert.ok(
+    noticeRank("CVSS data unavailable. Severity scores may be missing.") >
+      noticeRank("CISA SSVC data unavailable. CISA exploitation assessments may be missing."),
+    "a reordered pair is detected"
+  );
+
   const res = await fetch(BASE_URL);
   const body = await res.text();
 
-  const spans = openingTags(body, "span").filter((s) => s.includes("data-enrichment-notice"));
-  assert.ok(spans.length <= 1, `expected at most one data-enrichment-notice, got ${spans.length}`);
-  if (spans.length === 0) {
-    t.diagnostic("notice: none (every provider healthy)");
+  assert.ok(!body.includes("data-enrichment-notice"), "the old filter-bar notice hook is gone");
+  const sections = openingTags(body, "section").filter((s) => attrValue(s, "aria-label") === "Data status");
+  assert.ok(sections.length <= 1, `expected at most one Data status section, got ${sections.length}`);
+  if (sections.length === 0) {
+    t.diagnostic("Data status: none (every source healthy, every CVSS read)");
     return;
   }
 
-  const at = body.indexOf("data-enrichment-notice");
+  const at = body.indexOf('aria-label="Data status"');
   assert.ok(
-    at > body.indexOf("data-filter-bar") && at < body.indexOf("<main"),
-    "the notice must live inside the filter bar, above <main>"
+    at > body.indexOf("<main") && at < body.indexOf("<section data-section"),
+    "the Data status section must sit in main before the first section"
   );
-  const inner = body.slice(at).match(/^data-enrichment-notice=""[^>]*>([^<]*)<\/span>/);
-  assert.ok(inner, "expected the notice to hold a single text node");
-  const text = inner![1];
-  assert.match(text, NOTICE_GRAMMAR);
-  assert.equal(attrValue(spans[0], "title"), text, "the full text is also the title");
-  assert.doesNotMatch(text, FALSE_ASSURANCE);
-  t.diagnostic(`notice: ${text}`);
+  const inner = body.slice(at, body.indexOf("</section>", at));
+  const lines = [...inner.matchAll(/<li>([^<]*)<\/li>/g)].map((m) => m[1]);
+  assert.ok(lines.length > 0, "a Data status section holds at least one line");
+  let last = -1;
+  for (const line of lines) {
+    const rank = noticeRank(line);
+    assert.ok(rank >= 0, `not a fixed line: ${line}`);
+    assert.ok(rank >= last, `out of order (KEV, EPSS, SSVC, CVSS): ${line}`);
+    last = rank;
+    assert.doesNotMatch(line, FALSE_ASSURANCE);
+  }
+  t.diagnostic(`Data status: ${lines.join(" | ")}`);
 });

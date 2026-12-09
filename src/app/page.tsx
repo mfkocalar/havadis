@@ -7,7 +7,7 @@ import { SectionFilterBar } from "@/components/SectionFilterBar";
 import { SectionMark } from "@/components/SectionMark";
 import { TriageKeys } from "@/components/TriageKeys";
 import { TriageToolbar, type TriageArticle } from "@/components/TriageToolbar";
-import { enrichmentNotice } from "@/lib/enrichment/enrich";
+import { cvssUnavailableCount, enrichmentNoticeLines } from "@/lib/enrichment/enrich";
 import { planSectionCap } from "@/lib/planSectionCap";
 import { articleCountLabel, type FilterPill } from "@/lib/sectionFilter";
 
@@ -33,9 +33,9 @@ const ROW_LIST_CLASSES = "flex flex-col";
  * branch below stays as a typed guard for an edition with no sections: it
  * mounts no filter provider and no bar, and none of any failure's internal
  * diagnostic detail is ever surfaced in the rendered output (threat T-01-10 /
- * T-03-04). The notice beside "Updated" and the CVE chips come from the
- * cached edition's enrichment; the notice is a fixed-vocabulary string about
- * data availability only.
+ * T-03-04). The Data status section at the top of main and the CVE chips
+ * come from the cached edition's enrichment; each notice line is a
+ * fixed-vocabulary string about data availability only.
  *
  * Sections and within-section order arrive fully resolved from that
  * edition (classification, ranking, dedupe stay upstream pipeline
@@ -92,6 +92,16 @@ export default async function Home() {
     metasBySection.get(group.section)!.map((meta) => ({ ...meta, section: group.section })),
   );
 
+  // Data status lines (D-20): empty when every source is healthy and every
+  // subject CVE's CVSS was read.
+  const noticeLines = enrichmentNoticeLines(
+    enrichment.health,
+    cvssUnavailableCount(
+      result.sections.flatMap((s) => s.articles),
+      enrichment.byCve,
+    ),
+  );
+
   return (
     <FrontPageFilter sections={result.sections.map((group) => group.section)}>
       <div className="mx-auto w-full max-w-[96rem] flex-1 lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
@@ -102,7 +112,6 @@ export default async function Home() {
           sourceCount={
             new Set(result.sections.flatMap((group) => group.articles.flatMap((a) => [a.source, ...a.members.map((m) => m.source)]))).size
           }
-          enrichmentNotice={enrichmentNotice(enrichment.health)}
         />
         <main className="flex min-w-0 flex-col gap-6 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
           {/*
@@ -112,6 +121,19 @@ export default async function Home() {
            * visually hidden via `sr-only` rather than removed.
            */}
           <h1 className="sr-only">Latest</h1>
+
+          {noticeLines.length > 0 && (
+            <section
+              aria-label="Data status"
+              className="-mx-4 border-y border-rule bg-surface px-4 py-2 text-meta text-ink sm:mx-0 sm:rounded-control sm:border-x"
+            >
+              <ul>
+                {noticeLines.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           <TriageToolbar articles={triageArticles} />
           <TriageKeys />

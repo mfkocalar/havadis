@@ -92,18 +92,20 @@ test("each MOB-03 title appears verbatim inside an article in the main element",
   assert.ok(mainHtml(html).includes(FIXTURE_TOKEN));
 });
 
-test("a fixture build renders none of the enrichment notices", (t) => {
+test("the default fixture's only notice is the CVSS line", (t) => {
   if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
-  for (const notice of [
-    "KEV data unavailable",
-    "KEV data from",
-    "EPSS data unavailable",
-    "EPSS partially unavailable",
-    "SSVC data unavailable",
-    "SSVC partially unavailable",
-  ]) {
-    assert.ok(!html.includes(notice), notice);
+  // KEV, EPSS and SSVC health stay ok (Pitfall 2); CVE-2099-10301's CVSS reads
+  // unavailable (FIXTURE_UNAVAILABLE), so the CVSS partial line is the one notice.
+  const sections = [...html.matchAll(/<section\b[^>]*aria-label="Data status"[^>]*>([\s\S]*?)<\/section>/g)];
+  assert.equal(sections.length, 1);
+  const items = [...sections[0][1].matchAll(/<li>([^<]*)<\/li>/g)].map((m) => m[1]);
+  assert.deepStrictEqual(items, [
+    "CVSS unavailable for some CVEs. Their severity score is missing from the rows, not a low score.",
+  ]);
+  for (const notice of ["KEV data", "EPSS data", "EPSS unavailable", "CISA SSVC"]) {
+    assert.ok(!sections[0][1].includes(notice), notice);
   }
+  assert.ok(!html.includes("data-enrichment-notice"));
 });
 
 test("the chips show KEV, SSVC active, SSVC poc, no EPSS yet and an overflow count", (t) => {

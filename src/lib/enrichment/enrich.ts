@@ -1,10 +1,11 @@
 import { CVE_ID_SHAPE } from "../cveChips.ts";
+import { kevRecentDate } from "../importance/why.ts";
 import type { CveEnrichment, EnrichmentHealth, EnrichmentSnapshot, KevRead } from "../types.ts";
 import { KEV_MAX_AGE_HOURS } from "./config.ts";
 
 /**
  * Pure helpers shared by the signal loader and the page: CVE de-duplication,
- * KEV health, the degraded-enrichment notice. Plain TypeScript, no React
+ * KEV health, the degraded-enrichment notice lines. Plain TypeScript, no React
  * import, never reads the clock: `now` is the caller's. Signals are joined
  * once, in the edition (`loadSignals`).
  */
@@ -72,42 +73,73 @@ export function unavailableSnapshot(ids: readonly string[]): EnrichmentSnapshot 
 }
 
 /**
- * The page's one-line notice about degraded enrichment (ENR-05, D-08, D-10,
- * D-11), or null when every provider is healthy. Built from a fixed
- * vocabulary plus one date re-serialised by `toISOString`, so no upstream text
- * or error message can reach a visitor. The parts come in the order KEV, EPSS,
- * SSVC, joined with " · ". Pure and clock-free.
- *
- * The wording describes the availability of a data source only. It never says
- * or implies anything about a CVE's KEV membership or safety (D-09): a CVE
- * that is simply not listed has no visual at all.
+ * Subject CVEs of the edition whose CVSS the rows cannot show: no own
+ * `byCve` entry, or a CVSS state of `unavailable`. CVSS renders nothing on a
+ * row when unavailable (D-21), so the Data status notice is its only
+ * disclosure (D-20). `health.ssvc` alone is not enough: a KEV-listed CVE has
+ * SSVC `skipped`, so a failed CVE-record read for it never reaches the health.
  */
-export function enrichmentNotice(health: EnrichmentHealth): string | null {
-  const parts: string[] = [];
+export function cvssUnavailableCount(
+  articles: ReadonlyArray<{ cves: readonly string[] }>,
+  byCve: Readonly<Record<string, CveEnrichment>>
+): number {
+  return uniqueCves(articles).filter(
+    (id) => !Object.hasOwn(byCve, id) || byCve[id].cvss.state === "unavailable"
+  ).length;
+}
+
+/**
+ * The Data status lines for degraded enrichment (D-20, D-21), one string per
+ * affected source in the order KEV, EPSS, SSVC, CVSS; empty when every source
+ * is healthy and every subject CVE's CVSS was read. Built from a fixed
+ * vocabulary plus one date re-serialised by `toISOString`, so no upstream text
+ * or error message reaches a visitor (T-07-22, T-27-05). The wording describes
+ * the availability of a data source only and never implies a CVE is safe or
+ * not listed (D-03). Pure and clock-free. CVSS and SSVC come from the same CVE
+ * record, so the CVSS line follows `health.ssvc`; `cvssUnavailable` adds the
+ * per-CVE misses that `health.ssvc` does not count. At most one CVSS line.
+ */
+export function enrichmentNoticeLines(health: EnrichmentHealth, cvssUnavailable: number): string[] {
+  const lines: string[] = [];
+  const kevUnavailable = "KEV data unavailable. Exploitation status may be missing.";
 
   if (health.kev.status === "unavailable") {
-    parts.push("KEV data unavailable");
+    lines.push(kevUnavailable);
   } else if (health.kev.status === "stale") {
     const fetchedMs =
       typeof health.kev.fetchedAt === "string" ? Date.parse(health.kev.fetchedAt) : NaN;
-    parts.push(
-      Number.isFinite(fetchedMs)
-        ? `KEV data from ${new Date(fetchedMs).toISOString().slice(0, 10)}`
-        : "KEV data unavailable"
-    );
+    if (Number.isFinite(fetchedMs)) {
+      const iso = new Date(fetchedMs).toISOString();
+      const [d, mon] = kevRecentDate(iso.slice(0, 10)).split(" ");
+      lines.push(
+        `KEV data last refreshed ${mon} ${d}, ${iso.slice(11, 16)} UTC. Newer exploitation listings may be missing.`
+      );
+    } else {
+      lines.push(kevUnavailable);
+    }
   }
 
   if (health.epss.status === "unavailable") {
-    parts.push("EPSS data unavailable");
+    lines.push("EPSS data unavailable. Exploitation probability may be missing.");
   } else if (health.epss.status === "partial") {
-    parts.push("EPSS partially unavailable");
+    lines.push("EPSS unavailable for some CVEs. Those show EPSS ?, not a low probability.");
   }
 
   if (health.ssvc.status === "unavailable") {
-    parts.push("SSVC data unavailable");
-  } else if (health.ssvc.status === "partial") {
-    parts.push("SSVC partially unavailable");
+    lines.push("CISA SSVC data unavailable. CISA exploitation assessments may be missing.");
+    lines.push("CVSS data unavailable. Severity scores may be missing.");
+  } else {
+    if (health.ssvc.status === "partial") {
+      lines.push(
+        "CISA SSVC unavailable for some CVEs. Their assessment is missing from the rows, not a finding of none."
+      );
+    }
+    if (health.ssvc.status === "partial" || cvssUnavailable > 0) {
+      lines.push(
+        "CVSS unavailable for some CVEs. Their severity score is missing from the rows, not a low score."
+      );
+    }
   }
 
-  return parts.length === 0 ? null : parts.join(" · ");
+  return lines;
 }

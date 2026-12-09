@@ -40,24 +40,20 @@ import {
  * on its own row under the strip below 1024px, at the top of the rail from
  * 1024px up.
  *
- * Props are limited to section names, counts, the server-generated
- * snapshot timestamp and one server-built notice string from a fixed
- * vocabulary (or null): feed text, article data and enrichment objects never
- * reach this client component (T-01-07, T-04-02, T-07-23). The notice is not
- * announced through the `role="status"` region, which is for filter changes.
+ * Props are limited to section names, counts and the server-generated
+ * snapshot timestamp: feed text, article data and enrichment objects never
+ * reach this client component (T-01-07, T-04-02, T-07-23).
  */
 export function SectionFilterBar({
   pills,
   generatedAt,
   storyCount,
   sourceCount,
-  enrichmentNotice,
 }: {
   pills: readonly FilterPill[];
   generatedAt: string;
   storyCount: number;
   sourceCount: number;
-  enrichmentNotice: string | null;
 }) {
   const { selected, toggle } = useSectionFilter();
   const { prefs, read, flags } = useReaderState();
@@ -154,20 +150,6 @@ export function SectionFilterBar({
             <span aria-hidden="true" className="lg:hidden">· </span>
             {storyCount} stories · {sourceCount} sources
           </span>
-          {enrichmentNotice !== null && (
-            <>
-              <span aria-hidden="true" className="lg:hidden">
-                ·
-              </span>
-              <span
-                data-enrichment-notice=""
-                title={enrichmentNotice}
-                className="min-w-0 truncate rounded-xs bg-yellow-300 px-1.5 font-mono text-xs leading-5 text-stone-950 lg:whitespace-normal"
-              >
-                {enrichmentNotice}
-              </span>
-            </>
-          )}
         </div>
         <p role="status" className="sr-only">
           {filterStatusMessage(selected.size, pills.length)}
