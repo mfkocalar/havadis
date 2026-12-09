@@ -21,11 +21,12 @@ export const CONTROL_FOCUS_CLASSES =
 export const NEUTRAL_CONTROL_CLASSES = "border border-edge text-ink hover:bg-surface";
 
 /**
- * Pill geometry: 44px tall below 768px, 32px from 768px up; never wraps or
+ * Pill geometry: 40px tall below 768px, 32px from 768px up (44px cannot fit
+ * inside the 56px bar, D-27; both clear the 24px floor); never wraps or
  * squashes its label (long-text row of the UI-SPEC UI Considerations).
  */
 export const PILL_BASE_CLASSES =
-  "inline-flex min-h-11 shrink-0 items-center gap-2 rounded-control px-3 text-meta font-semibold whitespace-nowrap md:min-h-8";
+  "inline-flex h-10 shrink-0 items-center gap-2 rounded-control px-2 text-meta font-semibold whitespace-nowrap md:h-8";
 
 export const PILL_UNPRESSED_CLASSES = "bg-ground";
 

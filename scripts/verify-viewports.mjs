@@ -12,9 +12,10 @@
  * first-headline (at scroll 0 the first headline's bottom edge is inside the first viewport, D-17),
  * normal-row-height (every visible collapsed Normal row, and the worst-case row, is at most
  * 140 px tall below 768 px and 120 px from 768 px, D-43; never loosened to pass),
- * the self-contained pill scroller below 1024px and the side rail
- * from 1024px (D-11), tap-target sizes, sticky strip height and pinning,
- * focus never hidden under the strip or rail (WCAG 2.2 SC 2.4.11), relative "Updated" text after hydration (D-13), zero network
+ * the self-contained pill scroller at every width (pill-scroller, D-27), tap-target
+ * sizes (pills 40 px below 768 px, 32 px from it), the one-row control bar (bar-height:
+ * at most 56 px below 768 px, 48 px from it, scroll padding clear of it), its pinning at
+ * 8 px (sticky), focus never hidden under the bar (WCAG 2.2 SC 2.4.11), relative "Updated" text after hydration (D-13), zero network
  * requests while filtering and expanding (FILTER-01), and a clean console.
  * Every interactive element is also held to 24 px (TAP_TARGET_SEL, D-07), and
  * /about, /feeds, /sources and an unknown URL (404) get a shorter pass at the same widths.
@@ -251,7 +252,7 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
       (await page.locator(BAR_SEL).count()) === 0 ? null : "filter bar rendered in the empty state",
     );
     for (const c of [
-      "no-horizontal-overflow", "row-grid", "source-cap", "first-headline", "normal-row-height", "pill-row", "tap-targets", "title-clamp", "bar-height",
+      "no-horizontal-overflow", "row-grid", "source-cap", "first-headline", "normal-row-height", "pill-scroller", "tap-targets", "title-clamp", "bar-height",
       "sticky", "focus-not-obscured", "hydrated-updated", "filter-zero-network",
       "expander-zero-network", "expander-inplace",
     ]) {
@@ -394,24 +395,21 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
     return `${over.length} row(s) over ${limit}px: ${top.map((x) => `${Math.round(x.h)}px "${x.label}"`).join(" | ")}`;
   });
 
-  // c. pill row
-  await check(name, "pill-row", async () => {
+  // c. pill scroller (D-27): the pill group is one nowrap row that scrolls sideways in its
+  // own box at every width; there is no rail.
+  await check(name, "pill-scroller", async () => {
     const s = await page.$eval('[role="group"][aria-label="Filter by section"]', (el) => {
       const cs = getComputedStyle(el);
       return { wrap: cs.flexWrap, ox: cs.overflowX, dir: cs.flexDirection };
     });
-    // One scrolling row below 1024; a stacked column in the side rail from 1024.
-    if (width < 1024) {
-      return s.wrap === "nowrap" && s.ox === "auto"
-        ? null
-        : `expected nowrap/auto, got ${s.wrap}/${s.ox}`;
-    }
-    return s.dir === "column" ? null : `expected a column in the rail, got ${s.dir}`;
+    return s.wrap === "nowrap" && s.ox === "auto" && s.dir === "row"
+      ? null
+      : `expected nowrap/auto/row, got ${s.wrap}/${s.ox}/${s.dir}`;
   });
 
   // d. tap targets
   await check(name, "tap-targets", async () => {
-    const pillMin = width < 768 ? 44 : 32;
+    const pillMin = width < 768 ? 40 : 32;
     const pills = await page.$$eval(PILL_SEL, (els) =>
       els.map((el) => el.getBoundingClientRect().height),
     );
@@ -455,18 +453,25 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
     return r.bad.length ? `${r.bad.length} unclamped: ${r.bad.slice(0, 3).join(" | ")}` : null;
   });
 
-  // e. bar height below 1024 (it must fit the 6rem scroll-padding-top); from
-  // 1024 the bar is a side rail, which must sit fully left of <main>.
+  // e. bar-height (D-27): one row (every pill's top within 2 px), at most 56 px below 768 px and
+  // 48 px from it, and the page's scroll padding clears the bar (8 px gutter + bar + 8 px).
   await check(name, "bar-height", async () => {
-    if (width >= 1024) {
-      const r = await page.evaluate((barSel) => ({
-        barRight: document.querySelector(barSel).getBoundingClientRect().right,
-        mainLeft: document.querySelector("main").getBoundingClientRect().left,
-      }), BAR_SEL);
-      return r.barRight <= r.mainLeft + 1 ? null : `rail right ${r.barRight} overlaps main at ${r.mainLeft}`;
-    }
-    const h = await page.$eval(BAR_SEL, (el) => el.getBoundingClientRect().height);
-    return h <= 96 ? null : `bar height ${h} > 96`;
+    const r = await page.evaluate((barSel) => {
+      const bar = document.querySelector(barSel);
+      const tops = [...bar.querySelectorAll("button[data-filter-pill]")].map((el) => el.getBoundingClientRect().top);
+      const cs = getComputedStyle(document.documentElement);
+      return {
+        h: bar.getBoundingClientRect().height,
+        spread: tops.length ? Math.max(...tops) - Math.min(...tops) : 0,
+        padTop: parseFloat(cs.scrollPaddingTop),
+        padBottom: parseFloat(cs.scrollPaddingBottom),
+      };
+    }, BAR_SEL);
+    const cap = width < 768 ? 56 : 48;
+    if (r.spread > 2) return `pills span ${r.spread}px vertically, the bar must be one row`;
+    if (r.h > cap + 0.5) return `bar height ${r.h} > ${cap}`;
+    if (!(r.padTop >= 8 + r.h + 8)) return `scroll-padding-top ${r.padTop} < 8 + ${r.h} + 8`;
+    return r.padBottom >= 16 ? null : `scroll-padding-bottom ${r.padBottom} < 16`;
   });
 
   const long = await page.evaluate(
@@ -479,7 +484,7 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
       await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight / 2));
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r())));
       const top = await page.$eval(BAR_SEL, (el) => el.getBoundingClientRect().top);
-      return Math.abs(top) <= 1 ? null : `bar top ${top} after scrolling to mid-page`;
+      return Math.abs(top - 8) <= 1 ? null : `bar top ${top} after scrolling to mid-page, expected 8`;
     });
   } else {
     skip(name, "sticky", "page not taller than viewport + 400px");
@@ -496,18 +501,10 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
       const r = await page.evaluate(
         ([barSel]) => ({
           linkTop: document.activeElement?.getBoundingClientRect().top ?? NaN,
-          linkLeft: document.activeElement?.getBoundingClientRect().left ?? NaN,
           barBottom: document.querySelector(barSel).getBoundingClientRect().bottom,
-          barRight: document.querySelector(barSel).getBoundingClientRect().right,
         }),
         [BAR_SEL],
       );
-      // From 1024 the rail is beside the content, so only overlap from the side counts.
-      if (width >= 1024) {
-        return r.linkLeft >= r.barRight - 1
-          ? null
-          : `focused link left ${r.linkLeft} is under the rail (right ${r.barRight})`;
-      }
       return r.linkTop >= r.barBottom - 1
         ? null
         : `focused link top ${r.linkTop} is under the bar (bottom ${r.barBottom})`;

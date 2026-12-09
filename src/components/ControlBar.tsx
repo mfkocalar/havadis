@@ -38,7 +38,8 @@ import type { Section } from "@/lib/types";
 /**
  * The one sticky control bar (D-25, D-26, D-27): section pills that scroll
  * sideways in their own group, the snapshot's "Updated" text and a View
- * disclosure at the end of a single row (56 px below 768 px, 48 px from it).
+ * disclosure at the end of a single row (56 px below 768 px, 48 px from it,
+ * the 1 px bottom rule included).
  * It replaces the strip-or-rail filter bar and the toolbar that sat above the
  * stories.
  *
@@ -159,7 +160,7 @@ export function ControlBar({
       data-filter-bar=""
       className="sticky top-2 z-10 border-b border-rule bg-ground"
     >
-      <div className="relative mx-auto flex h-14 w-full max-w-5xl items-center gap-2 px-4 sm:px-6 md:h-12">
+      <div className="relative mx-auto flex h-[calc(3.5rem-1px)] w-full max-w-5xl items-center gap-2 px-4 sm:px-6 md:h-[calc(3rem-1px)]">
         {/*
          * `relative` makes this scroller the containing block of the pills'
          * `sr-only` (position: absolute) spans. Without it their containing

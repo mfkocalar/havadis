@@ -128,18 +128,13 @@
 }
 
 /*
- * Keep keyboard focus clear of the sticky filter bar (WCAG 2.2 SC 2.4.11,
- * focus not obscured). Below 1024px the bar is a strip across the top, at most
- * ~96px tall, so 6rem offsets scrolled-into-view targets. From 1024px it is a
- * side rail and only a small breathing gap is needed. The filter bar's
- * scrollIntoView({ block: "start" }) after a toggle relies on this.
+ * Keep keyboard focus clear of the sticky control bar (WCAG 2.2 SC 2.4.11,
+ * focus not obscured, D-27). The bar sticks at 8px and is at most 56px tall,
+ * so 5rem (80px = 8 gutter + 56 bar + 16 gap) offsets scrolled-into-view
+ * targets at every width; there is no side rail. The bar's scrollIntoView({
+ * block: "start" }) after a pill toggle relies on this.
  */
 html {
-  scroll-padding-top: 6rem;
-}
-
-@media (width >= 64rem) {
-  html {
-    scroll-padding-top: 1.5rem;
-  }
+  scroll-padding-top: 5rem;
+  scroll-padding-bottom: 1rem;
 }
