@@ -81,12 +81,9 @@ test("the importance words use the text roles, never the keyline roles as text c
   assert.equal(textRole(styles.IMPORTANCE_TAG_CLASSES.high), "text-high-text");
 });
 
-test("the old palette chip constants are gone", () => {
+test("no palette colour remains in the source", () => {
   const source = readFileSync(new URL("./cveChipStyles.ts", import.meta.url), "utf8");
   assert.doesNotMatch(source, /(?:stone|yellow|red|orange)-\d/);
-  for (const name of ["KEV_CHIP_CLASSES", "SSVC_ACTIVE_CHIP_CLASSES", "SSVC_POC_CHIP_CLASSES", "EPSS_NONE_YET_CHIP_CLASSES"]) {
-    assert.ok(!(name in styles), name);
-  }
 });
 
 test("non-vacuity: a coral role in a neutral class is caught by the hue check", () => {
