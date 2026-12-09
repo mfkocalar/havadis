@@ -40,10 +40,14 @@ export function FrontPageFilter({
 /**
  * The stored selection is intersected with the sections on today's page: a
  * saved pick of a section that is empty today must not hide everything else.
+ * The topic rail is single-select (`select`), but a legacy multi-section
+ * selection from the old pills still renders: each of its topics shows pressed
+ * and the next rail press replaces it.
  */
 export function useSectionFilter(): {
   selected: ReadonlySet<Section>;
   toggle: (section: Section) => void;
+  select: (section: Section | null) => void;
 } {
   const { prefs } = useReaderState();
   const present = useContext(PresentSectionsContext);
@@ -55,5 +59,9 @@ export function useSectionFilter(): {
     (section: Section) => readerActions.setPrefs({ sections: [...toggleSection(selected, section)] }),
     [selected],
   );
-  return { selected, toggle };
+  const select = useCallback(
+    (section: Section | null) => readerActions.setPrefs({ sections: section === null ? [] : [section] }),
+    [],
+  );
+  return { selected, toggle, select };
 }

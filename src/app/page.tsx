@@ -4,9 +4,11 @@ import { ArticleCard } from "@/components/ArticleCard";
 import { EmptyState } from "@/components/EmptyState";
 import { ControlBar, FilteredEmpty, type TriageArticle } from "@/components/ControlBar";
 import { FrontPageFilter } from "@/components/FrontPageFilter";
+import { TopicRail } from "@/components/TopicRail";
 import { StoryTable } from "@/components/StoryTable";
 import { TriageKeys } from "@/components/TriageKeys";
 import { cvssUnavailableCount, enrichmentNoticeLines } from "@/lib/enrichment/enrich";
+import { SECTION_DISPLAY_ORDER } from "@/lib/config/sections";
 import { signalContext } from "@/lib/signalTags";
 import { tableRows } from "@/lib/storyTable";
 import type { FilterPill } from "@/lib/sectionFilter";
@@ -73,6 +75,11 @@ export default async function Home() {
     count: group.articles.length,
     articles: metasBySection.get(group.section)!,
   }));
+  // The rail lists all seven sections; one absent today is a disabled topic with count 0.
+  const railPills: FilterPill[] = SECTION_DISPLAY_ORDER.map((section) => {
+    const group = metasBySection.get(section) ?? [];
+    return { section, count: group.length, articles: group };
+  });
   const triageArticles: TriageArticle[] = result.sections.flatMap((group) =>
     metasBySection.get(group.section)!.map((meta) => ({ ...meta, section: group.section })),
   );
@@ -100,36 +107,42 @@ export default async function Home() {
           new Set(result.sections.flatMap((group) => group.articles.flatMap((a) => [a.source, ...a.members.map((m) => m.source)]))).size
         }
       />
-      <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 bg-ground px-4 pt-4 pb-16 sm:px-6">
-        {/* The document keeps exactly one <h1> for assistive technology, visually hidden via `sr-only`. */}
-        <h1 className="sr-only">Latest</h1>
+      <div
+        data-console=""
+        className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 bg-ground px-4 pt-4 pb-16 sm:px-6 lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:items-start lg:gap-6"
+      >
+        <TopicRail pills={railPills} articles={triageArticles} />
+        <main className="flex min-w-0 flex-col gap-4">
+          {/* The document keeps exactly one <h1> for assistive technology, visually hidden via `sr-only`. */}
+          <h1 className="sr-only">Latest</h1>
 
-        {noticeLines.length > 0 && (
-          <section
-            aria-label="Data status"
-            className="-mx-4 border-y border-rule bg-surface px-4 py-2 text-meta text-ink sm:mx-0 sm:rounded-control sm:border-x"
-          >
-            <ul>
-              {noticeLines.map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
-          </section>
-        )}
-
-        <FilteredEmpty articles={triageArticles} />
-        <TriageKeys />
-
-        <StoryTable
-          rows={tableRows(result.articles, enrichment.byCve)}
-          bodies={Object.fromEntries(
-            result.articles.map((article) => [
-              article.id,
-              <ArticleCard key={article.id} article={article} byCve={enrichment.byCve} signals={signals} />,
-            ]),
+          {noticeLines.length > 0 && (
+            <section
+              aria-label="Data status"
+              className="-mx-4 border-y border-rule bg-surface px-4 py-2 text-meta text-ink sm:mx-0 sm:rounded-control sm:border-x"
+            >
+              <ul>
+                {noticeLines.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </section>
           )}
-        />
-      </main>
+
+          <FilteredEmpty articles={triageArticles} />
+          <TriageKeys />
+
+          <StoryTable
+            rows={tableRows(result.articles, enrichment.byCve)}
+            bodies={Object.fromEntries(
+              result.articles.map((article) => [
+                article.id,
+                <ArticleCard key={article.id} article={article} byCve={enrichment.byCve} signals={signals} />,
+              ]),
+            )}
+          />
+        </main>
+      </div>
     </FrontPageFilter>
   );
 }

@@ -59,7 +59,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </div>
         {/* h-12 sits on the header (border-box, so the rule is inside the 48 px cap). */}
         <header className="h-12 border-b border-rule bg-ground">
-          <div className="mx-auto flex h-full w-full max-w-5xl items-center gap-4 px-4 sm:px-6">
+          <div className="mx-auto flex h-full w-full max-w-7xl items-center gap-4 px-4 sm:px-6">
             <p className="flex items-center text-heading font-semibold text-ink">
               Havadis
               <span data-mark="" aria-hidden="true" className="ml-2 size-2 bg-identity" />
@@ -73,7 +73,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </header>
         {children}
         <footer className="border-t border-rule bg-ground">
-          <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center gap-x-5 gap-y-2 px-4 py-6 text-meta text-ink-muted sm:px-6">
+          <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center gap-x-5 gap-y-2 px-4 py-6 text-meta text-ink-muted sm:px-6">
             <span>Connect a reader or agent:</span>
             <a href="/feed.xml" className={FOOTER_LINK}>RSS</a>
             <a href="/feed.json" className={FOOTER_LINK}>JSON Feed</a>

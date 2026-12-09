@@ -357,6 +357,46 @@ test("every pill's data-count equals the number of story tbodies in its section,
   );
 });
 
+test("the topic rail lists All stories and every section in display order with counts that match the story rows, before main", async () => {
+  const res = await fetch(BASE_URL);
+  const body = await res.text();
+  const rows = storyRows(body);
+
+  if (rows.length === 0) {
+    assert.ok(body.includes("No stories in the lookback window"));
+    assert.ok(!body.includes("data-topic-rail"), "the empty state must render no topic rail");
+    return;
+  }
+
+  assert.equal(body.split("data-topic-rail").length - 1, 1, "expected exactly one topic rail");
+  assert.ok(body.indexOf("data-topic-rail") < body.indexOf("<main"), "the rail must precede <main>");
+
+  const topicTags = openingTags(body, "button").filter((t) => t.includes("data-topic="));
+  assert.deepEqual(
+    topicTags.map((t) => attrValue(t, "data-topic")),
+    ["all", ...SECTION_DISPLAY_ORDER],
+    "topics must be All stories, then every section in SECTION_DISPLAY_ORDER"
+  );
+  assert.equal(attrValue(topicTags[0], "aria-pressed"), "true", "All stories renders pressed");
+  for (const tag of topicTags.slice(1)) {
+    const section = attrValue(tag, "data-topic");
+    const n = rows.filter((r) => r.section === section).length;
+    assert.equal(attrValue(tag, "aria-pressed"), "false", `${section} renders unpressed before hydration`);
+    assert.equal(attrValue(tag, "data-count"), String(n), `${section}: count must equal its story tbody count`);
+    assert.equal(/\sdisabled(=|\s|>)/.test(tag), n === 0, `${section}: disabled exactly when it has no story`);
+  }
+
+  const readings = openingTags(body, "button")
+    .filter((t) => t.includes("data-reading="))
+    .map((t) => attrValue(t, "data-reading"));
+  assert.deepEqual(readings, ["flagged", "unread"], "the Reading list holds Flagged and Unread");
+
+  assert.ok(
+    body.includes(`Showing all ${sectionsInDisplayOrder(rows).length} section`),
+    "expected the initial live-region status message"
+  );
+});
+
 test("the filter bar renders one unpressed pill per rendered section, in section order, inside the labelled group, above main", async () => {
   const res = await fetch(BASE_URL);
   const body = await res.text();
