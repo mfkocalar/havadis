@@ -9,7 +9,7 @@
  * non-production builds through the same `npm run build`.
  *
  * Usage: node --experimental-strip-types scripts/check-built-seo.mjs [dir]
- * dir defaults to .next/server/app. Exits 1 and prints one SEO_ARTIFACT_FAIL
+ * dir defaults to .next/server/app, or .next/output/static on Vercel. Exits 1 and prints one SEO_ARTIFACT_FAIL
  * line per problem; otherwise prints SEO_ARTIFACT_OK <VERCEL_ENV or local>.
  * Also fails when VERCEL is set but VERCEL_ENV is not.
  */
@@ -24,8 +24,14 @@ if (process.env.VERCEL && !process.env.VERCEL_ENV) {
   process.exit(1);
 }
 
-const dir = process.argv[2] ?? ".next/server/app";
-const files = ["robots.txt.body", "sitemap.xml.body"].map((name) => path.join(dir, name));
+// Locally Next writes `<name>.body` under .next/server/app; on Vercel the build
+// adapter writes the served files to .next/output/static/<name> instead.
+const builtFile = (name) =>
+  process.argv[2]
+    ? path.join(process.argv[2], `${name}.body`)
+    : [path.join(".next/server/app", `${name}.body`), path.join(".next/output/static", name)].find((f) => existsSync(f)) ??
+      path.join(".next/server/app", `${name}.body`);
+const files = ["robots.txt", "sitemap.xml"].map(builtFile);
 const missing = files.filter((file) => !existsSync(file));
 
 const problems = missing.length
