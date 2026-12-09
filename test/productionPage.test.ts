@@ -403,6 +403,13 @@ test("the filter bar renders one unpressed pill per rendered section, in section
     body.indexOf("data-filter-bar") < body.indexOf("<main"),
     "the filter bar must precede <main> in the document"
   );
+  assert.ok(!body.includes("data-triage-toolbar"), "the toolbar above the stories is gone");
+  const bar = body.slice(body.indexOf("data-filter-bar"), body.indexOf("<main"));
+  const view = openingTags(bar, "button").find((t) => t.includes("aria-expanded"));
+  assert.ok(view, "the bar must hold a disclosure button");
+  assert.equal(attrValue(view, "aria-expanded"), "false", "View renders closed");
+  assert.ok(attrValue(view, "aria-controls"), "View must name its panel");
+  assert.ok(/>\s*View\b/.test(bar.slice(bar.indexOf(view))), "the disclosure button reads View");
 });
 
 test("the bar's Updated text is the snapshot's deterministic UTC time in the served HTML", async () => {
