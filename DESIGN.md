@@ -81,7 +81,7 @@ spacing:
 
 Dark is the default theme. The light theme is a faithful counterpart for readers whose system asks for it (`prefers-color-scheme: light`); a browser reporting no preference gets dark. Both themes are first-class and every token pair is contrast-gated by `npm test`.
 
-**History.** The look rejected on 2026-11-10 (uppercase labels, a black masthead slab, boxed controls, a hue per section) is gone and its traits stay banned in CI. On 2026-12-08 one rule from that review was amended: the single-hue rule. Importance may now use two hues, coral for Critical and blue for High, and cyan marks identity. Everything else about that review stands. On 2026-12-09 the stacked section layout (a pinned filter row, one box per section, two-line rows) was replaced by the analyst console after UAT gap G-27-1, following sketch 001-A.
+**History.** The look rejected on 2026-11-10 (uppercase labels, a black masthead slab, boxed controls, a hue per section) is gone and its traits stay banned in CI. On 2026-12-08 one rule from that review was amended: the single-hue rule. Importance may now use two hues, coral for Critical and blue for High, and cyan marks identity. Everything else about that review stands. On 2026-12-09 the stacked section layout (a pinned filter row, one box per section, two-line rows) was replaced by the analyst console.
 
 **Key characteristics:**
 - Decoration is allowed but never covers content: a viewport frame, four corner ticks and a margin grid that shows only beside the console.
@@ -219,7 +219,7 @@ Search matches a trimmed, case-insensitive substring of a story's row text and i
 - **Do** keep every outline that carries meaning a real border or outline, so it survives forced colours.
 - **Do** keep the frame, ticks and grid out of the way of content, and static.
 - **Do** show unavailable data as unavailable.
-- **Do** list the deliberate deviations from sketch 001-A (below) before changing the console toward the sketch.
+- **Do** list the deliberate deviations from the original console sketch (below) before changing the console toward it.
 
 ### Don't:
 - **Don't** put coral, blue or cyan on link text, buttons, headings, topic names, CVE ids or exploitation tags. Coral and blue belong to importance only (its tag, its marker, its count value and its row edge). Cyan is identity only: the frame, ticks, mark, link underlines and a pressed topic's edge. Focus is Ink.
@@ -230,7 +230,7 @@ Search matches a trimmed, case-insensitive substring of a story's row text and i
 - **Don't** tint a row, and don't dim a whole row for read; dim the headline only.
 - **Don't** hide a count or a signal behind a clamp.
 
-### Deliberate deviations from sketch 001-A
+### Deliberate deviations from the original console sketch
 
 - The tier is a word in the sub line, not a coloured dot (colour must not be the only cue).
 - No green "live" dot (an off-token hue).
