@@ -13,7 +13,7 @@
  * line per problem; otherwise prints SEO_ARTIFACT_OK <VERCEL_ENV or local>.
  * Also fails when VERCEL is set but VERCEL_ENV is not.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { builtSeoProblems } from "../src/lib/seo.ts";
 
@@ -34,6 +34,11 @@ const problems = missing.length
 
 if (problems.length > 0) {
   for (const problem of problems) console.log(`SEO_ARTIFACT_FAIL ${problem}`);
+  // Where the built files went instead (the Vercel adapter may relocate them).
+  for (const root of [".next", ".vercel/output"].filter((r) => existsSync(r))) {
+    const found = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((f) => /(?:^|\/)(?:robots\.txt|sitemap\.xml)/.test(f));
+    console.log(`SEO_ARTIFACT_FOUND ${root}: ${found.join(", ") || "(none)"}`);
+  }
   process.exit(1);
 }
 console.log(`SEO_ARTIFACT_OK ${process.env.VERCEL_ENV ?? "local"}`);
