@@ -8,6 +8,7 @@ import { SectionMark } from "@/components/SectionMark";
 import { TriageKeys } from "@/components/TriageKeys";
 import { TriageToolbar, type TriageArticle } from "@/components/TriageToolbar";
 import { cvssUnavailableCount, enrichmentNoticeLines } from "@/lib/enrichment/enrich";
+import { signalContext } from "@/lib/signalTags";
 import { planSectionCap } from "@/lib/planSectionCap";
 import { articleCountLabel, type FilterPill } from "@/lib/sectionFilter";
 
@@ -92,6 +93,8 @@ export default async function Home() {
     metasBySection.get(group.section)!.map((meta) => ({ ...meta, section: group.section })),
   );
 
+  const signals = signalContext(enrichment.health, result.generatedAt);
+
   // Data status lines (D-20): empty when every source is healthy and every
   // subject CVE's CVSS was read.
   const noticeLines = enrichmentNoticeLines(
@@ -173,14 +176,14 @@ export default async function Home() {
                     <div className="flex flex-col gap-4">
                       <div className={ROW_LIST_CLASSES}>
                         {group.articles.slice(0, visibleCount).map((article) => (
-                          <ArticleCard key={article.id} article={article} byCve={enrichment.byCve} />
+                          <ArticleCard key={article.id} article={article} byCve={enrichment.byCve} signals={signals} />
                         ))}
                       </div>
                       {hiddenCount > 0 && (
                         <SectionExpander section={group.section} total={total}>
                           <div className={ROW_LIST_CLASSES}>
                             {group.articles.slice(visibleCount).map((article) => (
-                              <ArticleCard key={article.id} article={article} byCve={enrichment.byCve} />
+                              <ArticleCard key={article.id} article={article} byCve={enrichment.byCve} signals={signals} />
                             ))}
                           </div>
                         </SectionExpander>

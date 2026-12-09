@@ -69,6 +69,35 @@ function mainHtml(body: string): string {
   return body.slice(start, end);
 }
 
+type SignalSpan = { tag: string; kind: string; open: string; start: number; text: string };
+
+/** Every signal tag span in `main` with its text (comments and tags stripped); spans nest, so depth is counted. */
+function signalSpans(main: string): SignalSpan[] {
+  const out: SignalSpan[] = [];
+  for (const m of main.matchAll(/<span\b[^>]*\sdata-signal-tag="([^"]*)"[^>]*>/g)) {
+    const kind = m[0].match(/\sdata-signal-kind="([^"]*)"/)?.[1] ?? "";
+    let depth = 1;
+    let i = (m.index as number) + m[0].length;
+    const bodyStart = i;
+    while (depth > 0) {
+      const next = main.slice(i).search(/<\/?span\b/);
+      assert.ok(next >= 0, "unbalanced span in a signal tag");
+      i += next;
+      depth += main.startsWith("</", i) ? -1 : 1;
+      i = main.indexOf(">", i) + 1;
+    }
+    const inner = main.slice(bodyStart, i - "</span>".length);
+    out.push({
+      tag: m[1],
+      kind,
+      open: m[0],
+      start: m.index as number,
+      text: inner.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]*>/g, "").replace(/&lt;/g, "<"),
+    });
+  }
+  return out;
+}
+
 type SectionChunk = { section: string; count: string; html: string };
 
 /**
@@ -627,8 +656,6 @@ test("an unknown URL returns 404 with the branded not-found page (UX-01)", async
 const NVD_HREF_SHAPE = /^https:\/\/nvd\.nist\.gov\/vuln\/detail\/CVE-\d{4}-\d{4,7}$/;
 const FALSE_ASSURANCE =
   /not (?:in|listed in) kev|not exploited|no known exploitation|exploitation none|ssvc none|not assessed/i;
-const KEV_CHIP_TAIL = "KEV · \\d{4}-\\d{2}-\\d{2}<\\/span>";
-const SSVC_CHIP_TAIL = "SSVC (?:active|poc)<\\/span>";
 
 /**
  * The Data status lines (UI-SPEC copy contract, D-20), one per affected source
@@ -680,89 +707,38 @@ test("the page's own markup never says a CVE is not in KEV or not exploited", as
   t.diagnostic(`checked ${own.length} bytes of own markup of ${body.length}`);
 });
 
-test("every KEV chip is a span directly after an NVD anchor, with the sr-only prefix and a dated text", async (t) => {
+test("every signal tag is a non-link span after its CVE link, from the fixed vocabulary", async (t) => {
   const res = await fetch(BASE_URL);
   const body = await res.text();
   const main = mainHtml(body);
 
-  const chipCount = [...main.matchAll(/\sdata-kev-chip=/g)].length;
-  const shaped = [
-    ...main.matchAll(
-      new RegExp(
-        `(<a\\b[^>]*>)[^<]*<\\/a><span data-kev-chip=""[^>]*><span class="sr-only">Known exploited, <\\/span>(?:<!-- -->)?${KEV_CHIP_TAIL}`,
-        "g"
-      )
-    ),
-  ];
-  assert.equal(shaped.length, chipCount, "every KEV chip must follow an anchor and have the exact content shape");
-  for (const m of shaped) {
-    const href = attrValue(m[1], "href");
-    assert.ok(href !== null && NVD_HREF_SHAPE.test(href), `KEV chip follows a non-NVD anchor: ${m[1]}`);
-  }
-  for (const tag of openingTags(main, "span").filter((s) => s.includes("data-kev-chip"))) {
-    assert.ok(!tag.includes("href="), "a KEV chip is never a link");
-  }
-  t.diagnostic(`KEV chips: ${chipCount}`);
-});
-
-test("every SSVC chip is a span directly after an NVD anchor, never after a KEV chip, with the sr-only prefix and a fixed text", async (t) => {
-  const res = await fetch(BASE_URL);
-  const body = await res.text();
-  const main = mainHtml(body);
-
-  const chipCount = [...main.matchAll(/\sdata-ssvc-chip=/g)].length;
-  const shaped = [
-    ...main.matchAll(
-      /(<a\b[^>]*>)[^<]*<\/a><span data-ssvc-chip="(active|poc)"[^>]*><span class="sr-only">CISA assessment, <\/span>(?:<!-- -->)?SSVC (active|poc)<\/span>/g
-    ),
-  ];
-  assert.equal(shaped.length, chipCount, "every SSVC chip must follow an anchor and have the exact content shape");
-  for (const m of shaped) {
-    const href = attrValue(m[1], "href");
-    assert.ok(href !== null && NVD_HREF_SHAPE.test(href), `SSVC chip follows a non-NVD anchor: ${m[1]}`);
-    assert.equal(m[2], m[3], "the visible SSVC text must name the same level as the data attribute");
-  }
-  assert.doesNotMatch(main, new RegExp(`${KEV_CHIP_TAIL}<span data-ssvc-chip`), "no SSVC chip may follow a KEV chip");
-  for (const tag of openingTags(main, "span").filter((s) => s.includes("data-ssvc-chip"))) {
-    assert.ok(!tag.includes("href="), "an SSVC chip is never a link");
-  }
-  t.diagnostic(`SSVC chips: ${chipCount}`);
-});
-
-test("every EPSS chip is a span after its CVE anchor or its KEV chip, with a score or 'no EPSS yet' text", async (t) => {
-  const res = await fetch(BASE_URL);
-  const body = await res.text();
-  const main = mainHtml(body);
-
-  const chipCount = [...main.matchAll(/\sdata-epss-chip=/g)].length;
-  const shaped = [
-    ...main.matchAll(
-      new RegExp(
-        `(<\\/a>|${KEV_CHIP_TAIL}|${SSVC_CHIP_TAIL})<span data-epss-chip="(score|none-yet)"[^>]*>([^<]*)<\\/span>`,
-        "g"
-      )
-    ),
-  ];
-  assert.equal(shaped.length, chipCount, "every EPSS chip must directly follow an anchor, a KEV chip or an SSVC chip");
-
-  let scored = 0;
-  let noneYet = 0;
-  for (const m of shaped) {
-    if (m[1] === "</a>") {
-      const anchorStart = main.lastIndexOf("<a ", m.index as number);
-      const href = attrValue(main.slice(anchorStart, main.indexOf(">", anchorStart) + 1), "href");
-      assert.ok(href !== null && NVD_HREF_SHAPE.test(href), "an EPSS chip after an anchor follows an NVD anchor");
-    }
-    if (m[2] === "score") {
-      scored++;
-      assert.match(m[3], /^EPSS (?:\d\.\d{2}|&lt;0\.01)$/, `unexpected EPSS chip text: ${m[3]}`);
+  const spans = signalSpans(main);
+  for (const s of spans) {
+    assert.ok(!s.open.includes("href="), "a signal tag is never a link");
+    const anchorStart = main.lastIndexOf("<a ", s.start);
+    const anchorTag = main.slice(anchorStart, main.indexOf(">", anchorStart) + 1);
+    const href = attrValue(anchorTag, "href");
+    assert.ok(href !== null && NVD_HREF_SHAPE.test(href), `a ${s.kind} tag must follow an NVD anchor, saw ${anchorTag}`);
+    assert.doesNotMatch(s.text, FALSE_ASSURANCE, s.text);
+    assert.ok(!s.text.includes("EPSS 0."), `a score is a percent, never a fraction: ${s.text}`);
+    if (s.kind === "exploited") {
+      assert.match(s.text, /^Exploited · (?:KEV [A-Z][a-z]{2} \d{1,2}(?:, \d{4})?|CISA SSVC)$/);
+    } else if (s.kind === "poc") {
+      assert.equal(s.text, "PoC public · CISA SSVC");
+    } else if (s.kind === "probability") {
+      assert.match(s.text, /^Exploitation probability, EPSS (?:<1|\d{1,2}|100)%$/);
+    } else if (s.kind === "not-scored") {
+      assert.equal(s.text, "EPSS not yet scored");
+    } else if (s.kind === "severity") {
+      assert.match(s.text, /^Technical severity, CVSS \d{1,2}\.\d$/);
+    } else if (s.kind === "unknown") {
+      assert.match(s.text, /^(?:KEV \?KEV|EPSS \?EPSS) data unavailable, status unknown$/);
+      assert.ok(s.open.includes("title="), "an unknown token explains itself in its title");
     } else {
-      noneYet++;
-      assert.equal(m[3], "no EPSS yet");
+      assert.fail(`unexpected signal kind ${s.kind}`);
     }
   }
-  assert.ok(!main.includes("EPSS 0.00"), "a score below 0.01 reads <0.01, never 0.00");
-  t.diagnostic(`EPSS chips: ${chipCount} (${scored} scored, ${noneYet} no EPSS yet)`);
+  t.diagnostic(`signal tags: ${spans.length}`);
 });
 
 test("at most one Data status section, at the top of main before the first section, each li from the fixed vocabulary", async (t) => {

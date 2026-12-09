@@ -8,6 +8,7 @@ import { SourceTierBadge } from "@/components/SourceTierBadge";
 import { SourceTypeLabel } from "@/components/SourceTypeLabel";
 import { CveChips } from "@/components/CveChips";
 import { planAlsoReported } from "@/lib/alsoReported";
+import type { SignalContext } from "@/lib/signalTags";
 import { nvdUrl, planMentionedCves } from "@/lib/cveChips";
 import type { CveEnrichment, Importance, Story, StoryMember, WhyRun } from "@/lib/types";
 
@@ -105,9 +106,11 @@ function WhyRunView({ run }: { run: WhyRun }) {
 export function ArticleCard({
   article,
   byCve,
+  signals,
 }: {
   article: Story;
   byCve?: Readonly<Record<string, CveEnrichment>>;
+  signals: SignalContext;
 }) {
   const titleId = `title-${article.id}`;
   const level = article.importance === "normal" ? null : article.importance;
@@ -243,7 +246,7 @@ export function ArticleCard({
         </div>
 
         <div className="flex min-w-0 flex-wrap content-start items-center gap-1.5 self-center [grid-area:sig] xl:self-start">
-          <CveChips cves={article.cves} byCve={byCve} />
+          <CveChips cves={article.cves} byCve={byCve} signals={signals} />
         </div>
 
         <div className="justify-self-end font-mono text-xs leading-6 text-stone-600 [grid-area:time] dark:text-stone-400">

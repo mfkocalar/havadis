@@ -65,6 +65,35 @@ function articleChunks(main: string): string[] {
   return [...main.matchAll(/<article\b[\s\S]*?<\/article>/g)].map((m) => m[0]);
 }
 
+type SignalSpan = { tag: string; kind: string; open: string; start: number; text: string };
+
+/** Every signal tag span in `main` with its text (comments and tags stripped); spans nest, so depth is counted. */
+function signalSpans(main: string): SignalSpan[] {
+  const out: SignalSpan[] = [];
+  for (const m of main.matchAll(/<span\b[^>]*\sdata-signal-tag="([^"]*)"[^>]*>/g)) {
+    const kind = m[0].match(/\sdata-signal-kind="([^"]*)"/)?.[1] ?? "";
+    let depth = 1;
+    let i = (m.index as number) + m[0].length;
+    const bodyStart = i;
+    while (depth > 0) {
+      const next = main.slice(i).search(/<\/?span\b/);
+      assert.ok(next >= 0, "unbalanced span in a signal tag");
+      i += next;
+      depth += main.startsWith("</", i) ? -1 : 1;
+      i = main.indexOf(">", i) + 1;
+    }
+    const inner = main.slice(bodyStart, i - "</span>".length);
+    out.push({
+      tag: m[1],
+      kind,
+      open: m[0],
+      start: m.index as number,
+      text: inner.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]*>/g, "").replace(/&lt;/g, "<"),
+    });
+  }
+  return out;
+}
+
 const NOT_FIXTURE = "not a fixture build: run npm run build:fixture first";
 
 test("in CI the built / is the fixture edition", () => {
@@ -108,15 +137,22 @@ test("the default fixture's only notice is the CVSS line", (t) => {
   assert.ok(!html.includes("data-enrichment-notice"));
 });
 
-test("the chips show KEV, SSVC active, SSVC poc, no EPSS yet and an overflow count", (t) => {
+test("the rows show every signal shape with its fixed wording", (t) => {
   if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
   const main = mainHtml(html);
-  assert.match(main, /<span\b[^>]*\sdata-kev-chip=/);
-  assert.match(main, /<span\b[^>]*\sdata-ssvc-chip="active"/);
-  assert.match(main, /<span\b[^>]*\sdata-ssvc-chip="poc"/);
-  assert.match(main, /<span\b[^>]*\sdata-epss-chip="none-yet"/);
-  // React may put an empty HTML comment between the plus sign and the number.
-  assert.match(main, /<span\b[^>]*>\+(?:<!-- -->)?\d+<\/span>/);
+  const spans = signalSpans(main);
+  const textsOf = (kind: string) => spans.filter((s) => s.kind === kind).map((s) => s.text);
+  assert.ok(textsOf("exploited").some((x) => x.startsWith("Exploited · KEV ")), "KEV exploited tag");
+  assert.ok(textsOf("exploited").includes("Exploited · CISA SSVC"), "SSVC exploited tag");
+  assert.ok(textsOf("poc").includes("PoC public · CISA SSVC"), "PoC tag");
+  assert.ok(textsOf("not-scored").includes("EPSS not yet scored"), "EPSS not scored");
+  assert.ok(textsOf("severity").some((x) => x.startsWith("Technical severity, CVSS ")), "CVSS tag");
+  assert.ok(
+    textsOf("probability").some((x) => /^Exploitation probability, EPSS (?:<1|\d{1,2}|100)%$/.test(x)),
+    "EPSS probability tag"
+  );
+  assert.ok(main.includes("and 9 more") || main.includes("and <!-- -->9<!-- --> more"), "overflow text for the twelve-CVE story");
+  assert.equal(textsOf("unknown").length, 0, "the default fixture's KEV and EPSS are healthy");
 });
 
 test("at least two section expanders and seven distinct sections render", (t) => {
