@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { SOURCES } from "../src/lib/config/sources.ts";
 
@@ -9,7 +9,8 @@ import { SOURCES } from "../src/lib/config/sources.ts";
  * a hand-typed "51 curated feeds" cannot survive a registry change. Also gates
  * the privacy wording (D-38): the analytics disclosure follows Vercel's own
  * terms, and no doc may claim the analytics are anonymous or collect no
- * personal data. Hermetic: file reads only.
+ * personal data. The docs may not name a `src/` path that does not exist
+ * (G-27-2). Hermetic: file reads only.
  */
 
 const read = (file: string): string => readFileSync(path.join(process.cwd(), file), "utf8");
@@ -75,3 +76,15 @@ for (const [file, text] of Object.entries(prose)) {
 test("README says flags and read marks stay in the browser", () => {
   assert.match(countDocs["README.md"], /never sent to Havadis/);
 });
+
+// G-27-2: a doc naming a deleted file (the removed front-page layout config) is stale.
+const SRC_PATH = /\bsrc\/[\w./-]+/g;
+
+for (const file of ["README.md", "PRODUCT.md", "DESIGN.md"]) {
+  test(`${file}: every src/ path it names exists on disk`, () => {
+    const paths = [...new Set([...read(file).matchAll(SRC_PATH)].map((m) => m[0].replace(/\.+$/, "")))];
+    if (file !== "PRODUCT.md") assert.ok(paths.length > 0, `${file} names no src/ path; the pattern is broken`);
+    const missing = paths.filter((p) => !existsSync(path.join(process.cwd(), p)));
+    assert.deepEqual(missing, [], `${file} names src/ paths that do not exist: ${missing.join(", ")}`);
+  });
+}

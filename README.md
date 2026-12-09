@@ -126,7 +126,6 @@ Failure policy, one sentence each. Edition: the last good edition is kept, and a
 | Crawler identity (User-Agent, public contact URL and opt-out channel) | `src/lib/config/crawler.ts` |
 | Section keywords | `src/lib/config/sections.ts` |
 | Ranking weights | `src/lib/config/ranking.ts` |
-| Per-section story cap (6 shown, the rest behind "Show all" once at least 3 would be hidden) | `src/lib/config/frontPageLayout.ts` |
 | KEV, EPSS and SSVC tunables (feed URLs, cache windows, lookup cap, size caps, timeouts, batch size) | `src/lib/enrichment/config.ts` |
 | Importance rules (critical / high / normal) | `src/lib/importance/assess.ts` |
 
