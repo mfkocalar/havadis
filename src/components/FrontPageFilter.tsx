@@ -2,8 +2,7 @@
 
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from "react";
 import { readerActions, useReaderState } from "@/components/useReaderState";
-import { countVisible, hasArticleFilters, type ArticleMeta } from "@/lib/readerState";
-import { isSectionVisible, toggleSection } from "@/lib/sectionFilter";
+import { toggleSection } from "@/lib/sectionFilter";
 import type { Section } from "@/lib/types";
 
 /**
@@ -20,10 +19,8 @@ import type { Section } from "@/lib/types";
  * would break the layout). It only provides the list of sections on today's
  * page (closed enum values, T-01-07).
  *
- * `SectionVisibility` sets the `hidden` attribute on a bare div around a
- * section. It never unmounts (D-07 principle): all cards stay in the server
- * HTML. A section is also hidden when the article filters leave none of its
- * cards visible, so filtering never shows an empty heading.
+ * `CardShell` hides each story tbody for the same state. It never unmounts
+ * (D-07 principle): all rows stay in the server HTML.
  */
 
 const PresentSectionsContext = createContext<readonly Section[]>([]);
@@ -59,33 +56,4 @@ export function useSectionFilter(): {
     [selected],
   );
   return { selected, toggle };
-}
-
-export function SectionVisibility({
-  section,
-  articles,
-  children,
-}: {
-  section: Section;
-  articles: readonly ArticleMeta[];
-  children: ReactNode;
-}) {
-  const { prefs, read, flags } = useReaderState();
-  const { selected } = useSectionFilter();
-  const filtering = hasArticleFilters(prefs);
-  const empty = filtering && countVisible(articles, prefs, read, flags) === 0;
-  return <div hidden={!isSectionVisible(selected, section) || empty}>{children}</div>;
-}
-
-/** A section heading's count: the total, or how many the article filters leave. */
-export function SectionCount({ total, articles }: { total: number; articles: readonly ArticleMeta[] }) {
-  const { prefs, read, flags } = useReaderState();
-  return hasArticleFilters(prefs) ? (
-    <>
-      {countVisible(articles, prefs, read, flags)}
-      <span className="text-ink-subtle"> of {total}</span>
-    </>
-  ) : (
-    <>{total}</>
-  );
 }
