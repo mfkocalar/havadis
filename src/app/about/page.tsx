@@ -55,7 +55,7 @@ export default function AboutPage() {
       <h2 className={`${H2}`}>Source health</h2>
       <p className={`mt-4 ${BODY}`}>
         Each source shows one of five states on the{" "}
-        <Link href="/sources" className={LINK}>
+        <Link href="/sources" className={`${LINK} inline-flex min-h-6 items-center`}>
           sources page
         </Link>
         .
