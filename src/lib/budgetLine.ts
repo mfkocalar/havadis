@@ -1,6 +1,3 @@
-import { EPSS_BATCH_SIZE, EPSS_MAX_IDS, SSVC_MAX_LOOKUPS } from "./enrichment/config.ts";
-import type { EnrichmentHealth } from "./types.ts";
-
 /**
  * The budget log line (PLAT-04, D-01 to D-04, D-13): one structured line per
  * producer call, so the platform budget table can be recomputed from runtime
@@ -8,7 +5,7 @@ import type { EnrichmentHealth } from "./types.ts";
  * follower captures the lines; nothing here stores a counter anywhere.
  *
  * Format: the fixed prefix `budget ` and one JSON object whose keys always
- * appear in this order, ssvc lines adding `st` last:
+ * appear in this order, ssvc lines adding `st` last and edition lines `crit` last:
  *
  *   budget {"p":"edition","ok":1,"ms":812,"cpuMs":371,"n":143,"bytes":205367,"rcW":1,"rcR":0,"kvCmd":0}
  *
@@ -16,7 +13,7 @@ import type { EnrichmentHealth } from "./types.ts";
  *   ok     1 when the producer resolved (epss: no batch failed), else 0
  *   ms     elapsed wall time of the producer, whole milliseconds
  *   cpuMs  process.cpuUsage() user plus system delta around the producer, whole ms
- *   n      items handled (articles, KEV entries, 1 CVE, EPSS ids, EPSS ids at render)
+ *   n      items handled (articles, KEV entries, 1 CVE, EPSS ids, CVEs in the edition at render)
  *   bytes  JSON size of the stored or fetched payload, where the producer has one
  *   rcW    Runtime Cache writes (exact for the three unstable_cache producers,
  *          an upper bound for epss, where `fetch` cache hits are not observable)
@@ -24,6 +21,8 @@ import type { EnrichmentHealth } from "./types.ts";
  *   kvCmd  Upstash commands issued by the producer, from the store's own counter
  *          (0 for producers with no store, and in Phase 21, D-07)
  *   st     ssvc only: assessed, not-assessed or failed
+ *   crit   edition only: number of Critical stories; the share is crit / n (D-26);
+ *          nothing in production reads it
  *
  * ms and cpuMs are UPPER BOUNDS (D-13): Fluid Compute can run concurrent work
  * in one instance, and the process-wide CPU delta then includes that work. The
@@ -42,7 +41,7 @@ import type { EnrichmentHealth } from "./types.ts";
 export const BUDGET_PREFIX = "budget ";
 
 /** The producers that emit a line. `render` is one line per `/` render, not a producer. */
-export type BudgetProducer = "edition" | "kev" | "ssvc" | "epss" | "render";
+export type BudgetProducer = "edition" | "kev" | "ssvc" | "epss" | "cve" | "render";
 
 export type SsvcBudgetState = "assessed" | "not-assessed" | "failed";
 
@@ -70,6 +69,7 @@ export type BudgetLine = {
   rcR: number;
   kvCmd: number;
   st?: SsvcBudgetState;
+  crit?: number;
 };
 
 /** What a producer reports about its own result; timings are measured by the helper. */
@@ -81,9 +81,10 @@ export type BudgetCounts = {
   kvCmd?: number;
   ok?: 0 | 1;
   st?: SsvcBudgetState;
+  crit?: number;
 };
 
-const PRODUCERS: readonly BudgetProducer[] = ["edition", "kev", "ssvc", "epss", "render"];
+const PRODUCERS: readonly BudgetProducer[] = ["edition", "kev", "ssvc", "epss", "cve", "render"];
 const SSVC_STATES: readonly SsvcBudgetState[] = ["assessed", "not-assessed", "failed"];
 
 /** Whole non-negative integer, or 0 for anything else (NaN, Infinity, negative). */
@@ -109,6 +110,7 @@ export function formatBudgetLine(line: BudgetLine): string {
   if (line.p === "ssvc") {
     out.st = line.st !== undefined && SSVC_STATES.includes(line.st) ? line.st : "failed";
   }
+  if (line.p === "edition" && line.crit !== undefined) out.crit = count(line.crit);
   return BUDGET_PREFIX + JSON.stringify(out);
 }
 
@@ -127,9 +129,11 @@ export function parseBudgetLine(message: string): BudgetLine | null {
 
     const p = Object.hasOwn(obj, "p") ? obj.p : undefined;
     if (typeof p !== "string" || !PRODUCERS.includes(p as BudgetProducer)) return null;
-    const expected: readonly string[] = p === "ssvc" ? [...BUDGET_KEYS, "st"] : BUDGET_KEYS;
     const keys = Object.keys(obj);
-    if (keys.length !== expected.length || keys.some((k, i) => k !== expected[i])) return null;
+    const fits = (expected: readonly string[]): boolean =>
+      keys.length === expected.length && keys.every((k, i) => k === expected[i]);
+    const hasCrit = p === "edition" && fits([...BUDGET_KEYS, "crit"]);
+    if (!(p === "ssvc" ? fits([...BUDGET_KEYS, "st"]) : hasCrit || fits(BUDGET_KEYS))) return null;
 
     if (obj.ok !== 0 && obj.ok !== 1) return null;
     const num = (v: unknown): number | null =>
@@ -169,6 +173,11 @@ export function parseBudgetLine(message: string): BudgetLine | null {
         return null;
       }
       parsed.st = obj.st as SsvcBudgetState;
+    }
+    if (hasCrit) {
+      const crit = num(obj.crit);
+      if (crit === null) return null;
+      parsed.crit = crit;
     }
     return parsed;
   } catch {
@@ -239,22 +248,11 @@ export async function withBudgetLine<T>(
         rcR: counts.rcR ?? 0,
         kvCmd: counts.kvCmd ?? 0,
         st: counts.st,
+        crit: counts.crit,
       })
     );
   } catch {
     // logging must never change the producer's value
   }
   return value;
-}
-
-/**
- * The modelled Runtime Cache read operations of one `/` render: the edition
- * (1), the KEV map (1), one per SSVC lookup and one per EPSS batch fetch.
- */
-export function renderReadOps(health: EnrichmentHealth): number {
-  return (
-    2 +
-    Math.min(health.ssvc.requested, SSVC_MAX_LOOKUPS) +
-    Math.ceil(Math.min(health.epss.requested, EPSS_MAX_IDS) / EPSS_BATCH_SIZE)
-  );
 }

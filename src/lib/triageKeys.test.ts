@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { isTypingTarget, stepIndex, triageActionForKey, type KeyLike } from "./triageKeys.ts";
 
 /**
- * Unit tests for triageKeys.ts: the j / k / f / r mapping, the cases that must
+ * Unit tests for triageKeys.ts: the /, j, k, f and r mapping, the cases that must
  * stay with the browser (modifiers, text fields, auto-repeat on toggles), and
  * the clamped step between visible stories.
  */
@@ -24,6 +24,15 @@ test("j, k, f and r map to next, prev, flag and read", () => {
   assert.equal(triageActionForKey(press("k"), BODY), "prev");
   assert.equal(triageActionForKey(press("f"), BODY), "flag");
   assert.equal(triageActionForKey(press("r"), BODY), "read");
+});
+
+test("/ maps to search, also with Shift, but not with Meta, Ctrl or Alt", () => {
+  assert.equal(triageActionForKey(press("/"), BODY), "search");
+  assert.equal(triageActionForKey(press("/", { shiftKey: true }), BODY), "search");
+  for (const mod of ["metaKey", "ctrlKey", "altKey"] as const) {
+    assert.equal(triageActionForKey(press("/", { [mod]: true }), BODY), null, mod);
+  }
+  assert.equal(triageActionForKey(press("/"), { tagName: "INPUT" }), null);
 });
 
 test("other keys are not shortcuts", () => {

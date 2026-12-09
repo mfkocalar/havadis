@@ -88,7 +88,11 @@ for (const [name, src] of [
   ["not-found.tsx", NOT_FOUND],
 ] as const) {
   test(`${name} carries nothing of the rejected look`, () => {
-    for (const banned of ["font-display", "uppercase", "tracking-", "accent", "orange-", "yellow-"]) {
+    for (const banned of [
+      "font-display", "uppercase", "tracking-", "accent", "orange-", "yellow-",
+      "bg-crit", "text-crit", "border-crit", "bg-high", "text-high", "border-high",
+      "bg-identity", "text-identity", "border-identity", "decoration-identity",
+    ]) {
       assert.ok(!src.includes(banned), `${name} must not contain ${banned}`);
     }
   });

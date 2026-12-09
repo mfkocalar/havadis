@@ -1,84 +1,43 @@
+import { Fragment, type ReactNode } from "react";
 import clsx from "clsx";
-import { AlsoReportedMore } from "@/components/AlsoReportedMore";
 import { ArticleActions } from "@/components/ArticleActions";
 import { ArticleTime } from "@/components/ArticleTime";
-import { CardShell } from "@/components/CardShell";
+import { CardShell, DetailRow, RowToggle } from "@/components/CardShell";
 import { SourceTierBadge } from "@/components/SourceTierBadge";
 import { SourceTypeLabel } from "@/components/SourceTypeLabel";
-import { CveChips } from "@/components/CveChips";
+import { CveSignalRun, SignalTagView } from "@/components/CveChips";
 import { planAlsoReported } from "@/lib/alsoReported";
-import { planMentionedCves } from "@/lib/cveChips";
-import type { CveEnrichment, Importance, Story, StoryMember } from "@/lib/types";
+import { CVE_LINK_CLASSES, IMPORTANCE_TAG_CLASSES } from "@/lib/cveChipStyles";
+import { epssPercent, planSignalTags, signalCell, type SignalContext, type SignalTag } from "@/lib/signalTags";
+import { nvdUrl, planMentionedCves } from "@/lib/cveChips";
+import type { CveEnrichment, Story, StoryMember, WhyRun } from "@/lib/types";
 
 /**
- * The complete UI-02 article, laid out as one row of the hazard manifest:
- * importance placard, story, exploitation signals, age and actions each keep
- * a fixed column from 1280px up, so a reader compares them straight down a
- * section. Below that the row folds: placard and age on one line, the story,
- * then signals beside the actions.
+ * One story as a table body (UX-08, R3-6): a main row with eight cells (importance,
+ * story, topic, KEV, EPSS, CVSS, age, actions) and an in-place detail row (the why
+ * sentence, summary, every visible subject CVE with its tags, also-mentions, also-reported
+ * and the source line). The story cell holds the headline and a sub line (source, tier, the
+ * strongest subject CVE and "+n sources"); below 768 px it also carries the
+ * importance tag and the KEV and EPSS signals, because those columns are hidden.
+ * The KEV, EPSS and CVSS columns show the strongest subject CVE's signal through
+ * `signalCell`, so an unavailable or missing KEV or EPSS state reads as the dashed
+ * "?" token and the dash stands only for a genuine nothing (D-03, D-20, D-21).
  *
- * All six UI-02 fields, plus the CVE chips (UI-03, a seventh rendered
- * element built from validated IDs, see `CveChips.tsx`), are rendered as
- * ordinary JSX text nodes — no raw-HTML injection prop is used anywhere in
- * this file. `rss-parser` already delivers an HTML-stripped snippet, and
- * feed fields are untrusted external input (threat T-01-07). This stays a
- * Server Component, so no client JavaScript is needed anywhere in this file.
+ * Every field is an ordinary JSX text node: no raw-HTML injection prop is used
+ * anywhere in this file, because feed fields are untrusted input (T-01-07). CVE
+ * hrefs come from `planSignalTags` and `nvdUrl` only (T-03-11). This stays a
+ * Server Component; `ArticleTime` is its only client island and receives only the
+ * normalised ISO string, an absolute UTC time in the prerendered HTML that
+ * switches to a live relative age on the client.
  *
- * Layout: the story cell reads headline, the importance reason, summary,
- * then the source line (source, tier tag, source-type label: SRC-01, see
- * `SourceTypeLabel.tsx`), then, only when the story names other CVEs, the quiet
- * plain-text "Also mentions" line (ENR-09). The CVE panels follow in their own signal cell, so
- * DOM order stays importance, story, source, signals, time, actions.
- *
- * The timestamp is `ArticleTime`: an absolute UTC time in the prerendered HTML
- * (true however old the cached page is, Phase 4 review WR-04), switched to a
- * live relative age on the client. It is the card's only client island and
- * receives only the normalised ISO string.
- *
- * Per D-08 (02-CONTEXT.md), the title is visually bounded to three lines
- * and the summary to two via Tailwind's `line-clamp-*`. This
- * deliberately supersedes `01-02-PLAN.md:157`'s "no ellipsis, no line
- * clamp" mandate and the `01-02-PLAN.md:184` verify gate that asserted no
- * clamp existed — that mandate was correct for Phase 1's single source
- * (a tight 476-character median) and wrong at 13 sources (a measured
- * 0-to-26,744-character spread, UAT G-02-5). The bound is presentational
- * only: no text is rewritten here, the full string still reaches the DOM
- * and the accessibility tree, and this file still renders every field as
- * an ordinary JSX text node with no raw-HTML injection prop anywhere in
- * it. Do not reinstate the old no-clamp gate as a "fix" — read D-08 first.
+ * The headline is clamped to two lines on the link, not the h2, so the link box
+ * stays at least 24 px tall (D-07). The bound is presentational: the full
+ * string stays in the DOM and the accessibility tree.
  */
-/**
- * Importance ramp: a filled red placard for Critical, an outlined ink placard
- * for High, nothing for Normal. The word is always printed, so colour is never
- * the only carrier of importance.
- */
-const IMPORTANCE_PLACARD: Record<Exclude<Importance, "normal">, { label: string; classes: string }> = {
-  critical: {
-    label: "Critical",
-    classes: "bg-red-600 text-white ring-2 ring-inset ring-red-600",
-  },
-  high: {
-    label: "High",
-    classes: "text-stone-950 ring-2 ring-inset ring-stone-950 dark:text-stone-50 dark:ring-stone-200",
-  },
-};
-
-const REASON_TONE: Record<Exclude<Importance, "normal">, string> = {
-  critical: "text-red-700 dark:text-red-400",
-  high: "text-stone-800 dark:text-stone-200",
-};
-
-/**
- * Grid areas per width. Below 768px: placard + age, story, signals + actions.
- * From 768px a placard column opens on the left. From 1280px every field has
- * its own column.
- */
-const ROW_GRID =
-  "grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2.5 [grid-template-areas:'imp_time'_'body_body'_'sig_act'] md:grid-cols-[5.5rem_minmax(0,1fr)_auto] md:[grid-template-areas:'imp_body_time'_'imp_sig_act'] xl:grid-cols-[5.5rem_minmax(0,1fr)_minmax(0,15rem)_3.5rem_auto] xl:[grid-template-areas:'imp_body_sig_time_act']";
 
 /** A member outlet's name as a link to that outlet's own article (D-15, 22-UI-SPEC links). */
 const OUTLET_LINK =
-  "inline-flex min-h-6 items-center text-ink-muted underline decoration-edge underline-offset-4 transition-colors duration-150 hover:decoration-ink motion-reduce:transition-none rounded-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink";
+  "inline-flex min-h-6 items-center text-ink-muted underline decoration-identity underline-offset-4 transition-colors duration-150 hover:decoration-ink motion-reduce:transition-none rounded-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink";
 
 function OutletLink({ member }: { member: StoryMember }) {
   return (
@@ -88,146 +47,258 @@ function OutletLink({ member }: { member: StoryMember }) {
   );
 }
 
+/**
+ * One run of the "why it matters" sentence as plain JSX text (D-22, D-23). A
+ * `cve` run is a link only when `nvdUrl` re-validates the id; otherwise, like
+ * any other value token, it is mono text. The href never comes from a string
+ * built here.
+ */
+function WhyRunView({ run }: { run: WhyRun }) {
+  const href = run.cve === undefined ? null : nvdUrl(run.cve);
+  if (href !== null) {
+    return (
+      <a href={href} target="_blank" rel="noopener noreferrer" className={clsx(OUTLET_LINK, "font-mono")}>
+        {run.text}
+      </a>
+    );
+  }
+  return run.mono === true || run.cve !== undefined ? <span className="font-mono">{run.text}</span> : <>{run.text}</>;
+}
+
+const EDGE_CLASSES = {
+  critical: "border-l-crit",
+  high: "border-l-high",
+  normal: "border-l-transparent",
+} as const;
+
+const dash = (
+  <span aria-hidden="true" className="text-ink-subtle">
+    —
+  </span>
+);
+
+const dot = (
+  <span aria-hidden="true" className="text-ink-subtle">
+    ·
+  </span>
+);
+
+/**
+ * One signal column cell: the tag, or a dash when there is no strongest CVE or nothing to say.
+ * A scored EPSS tag gets a bar whose width is the floored percent (aria-hidden; the text carries the value).
+ */
+function cell(tag: SignalTag | null, epssScore: number | null = null): ReactNode {
+  if (tag === null || tag.kind === "none") return dash;
+  if (tag.signal !== "epss" || tag.kind !== "probability" || epssScore === null) return <SignalTagView tag={tag} />;
+  return (
+    <span className="inline-flex items-center gap-2">
+      <span aria-hidden="true" data-epss-bar className="inline-block h-2 w-14 shrink-0 rounded-control border border-edge align-middle">
+        <span
+          className={clsx("block h-full", tag.strong ? "bg-ink" : "bg-ink-muted")}
+          style={{ width: `${Math.min(100, Math.max(0, epssPercent(epssScore)))}%` }}
+        />
+      </span>
+      <SignalTagView tag={tag} />
+    </span>
+  );
+}
+
 export function ArticleCard({
   article,
   byCve,
+  signals,
 }: {
   article: Story;
   byCve?: Readonly<Record<string, CveEnrichment>>;
+  signals: SignalContext;
 }) {
   const titleId = `title-${article.id}`;
+  const detailId = `detail-${article.id}`;
   const level = article.importance === "normal" ? null : article.importance;
-  const badge = level === null ? null : IMPORTANCE_PLACARD[level];
-  const mentioned = planMentionedCves(article.mentionedCves, article.cves);
   const alsoReported = planAlsoReported(article.members, article.independentPublishers);
+  const mentioned = planMentionedCves(article.mentionedCves, article.cves);
+  const { strongest, others, overflow } = planSignalTags(article.cves, byCve, signals);
+  const entry = strongest !== null && byCve !== undefined && Object.hasOwn(byCve, strongest.id) ? byCve[strongest.id] : null;
+  const importanceTag =
+    level !== null ? (
+      <span data-importance-tag={level} className={IMPORTANCE_TAG_CLASSES[level]}>
+        {level === "critical" ? "Critical" : "High"}
+      </span>
+    ) : null;
+  const kev = strongest === null ? null : signalCell("kev", entry, signals);
+  const epss = strongest === null ? null : signalCell("epss", entry, signals);
+  const cvss = strongest === null ? null : signalCell("cvss", entry, signals);
+  const epssScore = entry?.epss.state === "scored" ? entry.epss.score : null;
+  // Below 768 px the KEV and EPSS columns are hidden, so the story cell repeats whichever says something.
+  const phoneSignals = [kev, epss].filter((t): t is SignalTag => t !== null && t.kind !== "none");
 
   return (
-    <CardShell ids={article.memberIds} importance={article.importance}>
-      <article
-        data-importance={article.importance}
+    <CardShell ids={article.memberIds} importance={article.importance} section={article.section}>
+      <tr
+        data-story-row
+        // The row, not the clamped headline link, carries the keyboard focus
+        // indicator: line-clamp's overflow clip would cut the link's own outline.
         className={clsx(
-          ROW_GRID,
-          // The row, not the clamped headline link, carries the keyboard focus
-          // indicator: line-clamp's overflow clip would cut the link's own outline.
-          "-mx-3 border-b border-stone-300 px-3 py-4 transition-colors duration-150 ease-out has-[h3_a:focus-visible]:bg-stone-200 has-[h3_a:focus-visible]:ring-2 has-[h3_a:focus-visible]:ring-stone-950 has-[h3_a:focus-visible]:ring-inset dark:border-stone-800 dark:has-[h3_a:focus-visible]:bg-stone-800 dark:has-[h3_a:focus-visible]:ring-stone-100",
+          "group/row cursor-pointer border-t border-l-4 border-rule has-[h2_a:focus-visible]:bg-raised has-[h2_a:focus-visible]:outline-2 has-[h2_a:focus-visible]:-outline-offset-2 has-[h2_a:focus-visible]:outline-ink",
+          EDGE_CLASSES[article.importance],
         )}
       >
-        <div className="[grid-area:imp]">
-          {badge ? (
-            <span
-              className={clsx(
-                "inline-flex h-6 items-center justify-center rounded-xs px-2 font-display text-[0.8125rem] font-bold tracking-widest uppercase md:w-full",
-                badge.classes,
-              )}
-            >
-              {badge.label}
-            </span>
-          ) : null}
-        </div>
+        <td className="px-2 py-2 align-middle max-md:hidden">{importanceTag}</td>
 
-        <div className="min-w-0 [grid-area:body]">
+        <td className="min-w-0 px-2 py-2 align-middle">
           {/*
-           * h3, not h2: page.tsx's per-section headings are the page's h2
-           * level (D-16), so the title sits one level down to keep a valid
-           * document outline (WCAG 1.3.1). Three-line clamp (D-08): a guard
-           * for the longest titles on narrow screens; the full string stays
-           * in the DOM and the accessibility tree. The clamp sits on the link,
-           * not the h3, so the link box is at least 24 px tall (D-07); no
-           * `block`, because line-clamp already sets display: -webkit-box.
+           * h2: the page has no per-section headings any more, so the row headline sits
+           * directly under the sr-only h1 (WCAG 1.3.1). The two-line clamp sits on the
+           * link so its box is at least 24 px tall; no `block`, because line-clamp
+           * already sets display: -webkit-box.
            */}
-          <h3 id={titleId} className="text-[1.0625rem] leading-snug font-semibold break-words text-pretty text-stone-950 dark:text-stone-50">
+          <h2 id={titleId} className="min-w-0 text-body font-semibold text-ink break-words text-pretty">
             <a
               href={article.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="w-fit max-w-full leading-6 line-clamp-3 decoration-orange-500 decoration-2 underline-offset-4 outline-none hover:underline focus-visible:underline"
+              className="w-fit max-w-full line-clamp-2 decoration-ink underline-offset-4 outline-none [overflow-wrap:anywhere] hover:underline focus-visible:underline"
             >
               {article.title}
             </a>
-          </h3>
-
-          {level !== null ? (
-            <p className={clsx("mt-1 text-sm font-semibold", REASON_TONE[level])}>
-              {article.importanceReason}
-            </p>
-          ) : null}
-
-          {/*
-           * Two-line clamp (D-08): the summary is context for triage, not the
-           * story, so it is bounded tighter than the title. The paragraph is
-           * omitted entirely (not rendered empty) when the publisher supplied
-           * no summary at all: an explicit length comparison with an explicit
-           * `null` alternative, never a bare truthiness `&&`, and no
-           * placeholder copy (D-05: never show the reader machinery).
-           */}
-          {article.summary.length > 0 ? (
-            <p className="mt-1 line-clamp-2 max-w-[75ch] text-sm leading-relaxed text-stone-600 dark:text-stone-400">
-              {article.summary}
-            </p>
-          ) : null}
-
-          <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-            <span className="text-sm font-semibold text-stone-800 dark:text-stone-200">{article.source}</span>
+          </h2>
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 text-meta text-ink-muted">
+            {importanceTag !== null ? <span className="contents md:hidden">{importanceTag}</span> : null}
+            <span>{article.source}</span>
+            {dot}
             <SourceTierBadge tier={article.sourceTier} />
-            <SourceTypeLabel type={article.sourceType} />
+            {strongest !== null ? (
+              <>
+                {dot}
+                <a href={strongest.href} target="_blank" rel="noopener noreferrer" className={CVE_LINK_CLASSES}>
+                  {strongest.id}
+                </a>
+              </>
+            ) : null}
+            {alsoReported !== null ? (
+              <>
+                {dot}
+                <span>{`+${alsoReported.shown.length + alsoReported.more.length} sources`}</span>
+              </>
+            ) : null}
+          </p>
+          {/* The tags may wrap here: a dated "Exploited · KEV" tag is 184 px wide, more than the cell has at 320 px (WCAG 1.4.10). */}
+          {phoneSignals.length > 0 ? (
+            <div className="mt-1 flex flex-wrap items-center gap-2 [&_[data-signal-tag]]:h-auto [&_[data-signal-tag]]:min-h-5 [&_[data-signal-tag]]:whitespace-normal md:hidden">
+              {phoneSignals.map((t) => (
+                <Fragment key={t.signal}>{cell(t, epssScore)}</Fragment>
+              ))}
+            </div>
+          ) : null}
+        </td>
+
+        <td className="px-2 py-2 align-middle whitespace-nowrap text-ink-muted max-xl:hidden">{article.section}</td>
+        <td className="px-2 py-2 align-middle max-md:hidden">{cell(kev)}</td>
+        <td className="px-2 py-2 align-middle max-md:hidden">{cell(epss, epssScore)}</td>
+        <td className="px-2 py-2 align-middle max-xl:hidden">{cell(cvss)}</td>
+        <td className="px-2 py-2 align-middle max-xl:hidden">
+          <span className="font-mono whitespace-nowrap text-ink-muted">
+            <ArticleTime iso={article.publishedAt} />
+          </span>
+        </td>
+        <td className="px-2 py-2 align-middle">
+          <div className="flex items-center justify-end">
+            <RowToggle detailId={detailId} titleId={titleId} />
+            <ArticleActions ids={article.memberIds} titleId={titleId} />
           </div>
+        </td>
+      </tr>
 
-          {/* DUP-04: other outlets as links in display order; the count is the independent publishers (SRC-17). */}
-          {alsoReported !== null ? (
-            <p data-also-reported className="mt-2 text-meta text-ink-subtle break-words">
-              Also reported by{" "}
-              {alsoReported.shown.map((m, i) => (
-                <span key={m.source}>
-                  {i > 0 ? ", " : null}
-                  <OutletLink member={m} />
-                </span>
-              ))}
-              {alsoReported.more.length > 0 ? (
-                <AlsoReportedMore count={alsoReported.more.length}>
-                  {alsoReported.more.map((m) => (
-                    <span key={m.source}>
-                      {", "}
-                      <OutletLink member={m} />
-                    </span>
-                  ))}
-                </AlsoReportedMore>
-              ) : null}
-              {alsoReported.count !== null ? (
-                <>
-                  {" · "}
-                  <span className="font-mono">{alsoReported.count}</span> independent publishers
-                </>
-              ) : null}
+      <DetailRow id={detailId} className={clsx("border-l-4", EDGE_CLASSES[article.importance])}>
+        <td colSpan={8} className="px-3 pt-1 pb-3">
+          <div className="flex max-w-prose flex-col gap-2 text-meta text-ink-muted [overflow-wrap:anywhere]">
+            {/*
+             * D-23: the sentence only for Critical and High, one ink-muted Meta line
+             * with no clamp (a clamp could hide an "unavailable" tail).
+             */}
+            {level !== null && article.why !== null ? (
+              <p data-why-it-matters className="mt-1 max-w-prose text-meta text-ink-muted break-words">
+                {article.why.map((part, i) => (
+                  <Fragment key={i}>
+                    {i > 0 ? " · " : null}
+                    {part.map((run, j) => (
+                      <WhyRunView key={j} run={run} />
+                    ))}
+                  </Fragment>
+                ))}
+              </p>
+            ) : null}
+
+            {article.summary.trim() !== "" ? (
+              <p data-summary className="text-ink">
+                {article.summary}
+              </p>
+            ) : null}
+
+            {/* D-22, D-39: the strongest and every other visible subject CVE with its own tags; folded ones are counted, never listed. */}
+            {strongest !== null ? (
+              <p data-cve-line className="flex flex-wrap items-center gap-x-2 gap-y-0">
+                <span>CVEs in this story:</span>
+                {[strongest, ...others].map((cve) => (
+                  <Fragment key={cve.id}>
+                    <CveSignalRun cve={cve} />
+                  </Fragment>
+                ))}
+                {overflow > 0 ? <span className="text-ink-subtle">{`and ${overflow} more`}</span> : null}
+              </p>
+            ) : null}
+
+            {/* ENR-09: plain text only, no link, chip or enrichment; absent when nothing valid is left. */}
+            {mentioned !== null ? (
+              <p data-mentioned-cves className="break-words">
+                Also mentions{" "}
+                {mentioned.shown.map((id, i) => (
+                  <span key={id}>
+                    {i > 0 ? ", " : null}
+                    <span className="font-mono whitespace-nowrap">{id}</span>
+                  </span>
+                ))}
+                {mentioned.more > 0 ? ` and ${mentioned.more} more` : null}
+              </p>
+            ) : null}
+
+            {alsoReported !== null ? (
+              // DUP-04: every other outlet as a link in display order; the count is the independent publishers (SRC-17).
+              <p data-also-reported className="break-words">
+                Also reported by{" "}
+                {[...alsoReported.shown, ...alsoReported.more].map((m, i) => (
+                  <span key={m.source}>
+                    {i > 0 ? ", " : null}
+                    <OutletLink member={m} />
+                  </span>
+                ))}
+                {alsoReported.count !== null ? (
+                  <>
+                    {" · "}
+                    <span className="font-mono">{alsoReported.count}</span> independent publishers
+                  </>
+                ) : null}
+              </p>
+            ) : null}
+
+            <p data-source-line className="flex flex-wrap items-center gap-x-2">
+              <span>{article.source}</span>
+              {dot}
+              <SourceTierBadge tier={article.sourceTier} />
+              {dot}
+              <SourceTypeLabel type={article.sourceType} />
+              {dot}
+              <span className="font-mono">
+                <ArticleTime iso={article.publishedAt} />
+              </span>
+              {dot}
+              <a data-source-link href={article.url} target="_blank" rel="noopener noreferrer" className={OUTLET_LINK}>
+                Open article
+              </a>
             </p>
-          ) : null}
-
-          {/* ENR-09: plain text only, no link, chip or enrichment; absent when nothing valid is left. */}
-          {mentioned !== null ? (
-            <p data-mentioned-cves className="mt-2 text-meta text-ink-subtle break-words">
-              Also mentions{" "}
-              {mentioned.shown.map((id, i) => (
-                <span key={id}>
-                  {i > 0 ? ", " : null}
-                  <span className="font-mono whitespace-nowrap text-ink-muted">{id}</span>
-                </span>
-              ))}
-              {mentioned.more > 0 ? ` and ${mentioned.more} more` : null}
-            </p>
-          ) : null}
-        </div>
-
-        <div className="flex min-w-0 flex-wrap content-start items-center gap-1.5 self-center [grid-area:sig] xl:self-start">
-          <CveChips cves={article.cves} byCve={byCve} />
-        </div>
-
-        <div className="justify-self-end font-mono text-xs leading-6 text-stone-600 [grid-area:time] dark:text-stone-400">
-          <ArticleTime iso={article.publishedAt} />
-        </div>
-
-        <div className="justify-self-end [grid-area:act]">
-          <ArticleActions ids={article.memberIds} titleId={titleId} />
-        </div>
-      </article>
+          </div>
+        </td>
+      </DetailRow>
     </CardShell>
   );
 }

@@ -1,5 +1,6 @@
 import { Redis } from "@upstash/redis";
 import { fixtureEditionEnabled } from "../config/fixtureMode.ts";
+import { CVE_ID_SHAPE } from "../cveChips.ts";
 import type { HealthRecord } from "../ingest/health.ts";
 import {
   NULL_STORE,
@@ -51,6 +52,16 @@ export type KvErrorClass = "unconfigured" | "timeout" | "network" | "other";
 export const KV_READ_OPT_IN = "HAVADIS_KV_READ";
 export const KV_NAMESPACE = "prod:v1";
 export const KV_HEALTH_KEY = `${KV_NAMESPACE}:health`;
+export const KV_KEV_KEY = `${KV_NAMESPACE}:kev`;
+export const KV_KEV_CHECK_KEY = `${KV_NAMESPACE}:kev:chk`;
+export const KV_EPSS_KEY = `${KV_NAMESPACE}:epss`;
+export const KV_EPSS_CHECK_KEY = `${KV_NAMESPACE}:epss:chk`;
+export const KV_CVE_CHECK_KEY = `${KV_NAMESPACE}:cve:chk`;
+/** The key of one CVE's stored record; an id that is not a CVE id never becomes part of a key. */
+export function kvCveKey(id: string): string {
+  if (typeof id !== "string" || !CVE_ID_SHAPE.test(id)) throw new Error("kv: invalid CVE id");
+  return `${KV_NAMESPACE}:cve:${id}`;
+}
 export const kvItemsKey = (id: string): string => `${KV_NAMESPACE}:items:${id}`;
 
 type Env = Record<string, string | undefined>;
@@ -75,7 +86,7 @@ export function classifyKvError(err: unknown): KvErrorClass {
   return "other";
 }
 
-const logKv = (op: "read" | "write" | "config", cls: KvErrorClass): void =>
+const logKv = (op: "read" | "write" | "config" | "mget" | "mset", cls: KvErrorClass): void =>
   console.warn(`kv ${JSON.stringify({ op, class: cls })}`);
 
 function defaultClient({ url, token }: KvConfig): KvClient {
@@ -157,6 +168,30 @@ export function createStore(
       } catch (err) {
         logKv("read", classifyKvError(err));
         return null;
+      }
+    },
+
+    async getMany(keys) {
+      if (keys.length === 0) return [];
+      try {
+        const values = await issue(() => client.mget(...keys));
+        if (!Array.isArray(values)) {
+          logKv("mget", "other");
+          return null;
+        }
+        return keys.map((_, i) => (typeof values[i] === "string" ? (values[i] as string) : null));
+      } catch (err) {
+        logKv("mget", classifyKvError(err));
+        return null;
+      }
+    },
+
+    async setMany(entries) {
+      if (!writable || Object.keys(entries).length === 0) return;
+      try {
+        await issue(() => client.mset(entries));
+      } catch (err) {
+        logKv("mset", classifyKvError(err));
       }
     },
 

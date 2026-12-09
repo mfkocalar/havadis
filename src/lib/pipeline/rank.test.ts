@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { rankScore, rankWithinSection } from "./rank.ts";
+import { BAND_RANK, rankScore, rankWithinSection } from "./rank.ts";
 import { TIER_WEIGHT } from "../config/ranking.ts";
 import { makeArticle } from "../../../test/fixtures/makeArticle.ts";
-import type { Article, SourceTier } from "../types.ts";
+import type { Article, Importance, SourceTier } from "../types.ts";
 
 /**
  * Hermetic unit tests for rank.ts / ranking.ts (CLASSIFY-02, D-09/D-10/D-11).
@@ -15,16 +15,24 @@ import type { Article, SourceTier } from "../types.ts";
 const NOW = Date.parse("2026-09-23T12:00:00.000Z");
 
 let urlCounter = 0;
-function article(title: string, sourceTier: SourceTier, publishedAt: string): Article {
+function article(
+  title: string,
+  sourceTier: SourceTier,
+  publishedAt: string,
+  importance: Importance = "normal"
+): Article & { importance: Importance } {
   urlCounter += 1;
-  return makeArticle({
-    title,
-    url: `urn:test:${urlCounter}`,
-    source: "Test Source",
-    sourceTier,
-    publishedAt,
-    summary: "",
-  });
+  return {
+    ...makeArticle({
+      title,
+      url: `urn:test:${urlCounter}`,
+      source: "Test Source",
+      sourceTier,
+      publishedAt,
+      summary: "",
+    }),
+    importance,
+  };
 }
 
 function hoursAgo(hours: number): string {
@@ -113,4 +121,32 @@ test("TIER_WEIGHT satisfies D-10's ordering and has an entry for every SourceTie
   for (const tier of allTiers) {
     assert.equal(typeof TIER_WEIGHT[tier], "number", `expected a numeric weight for ${tier}`);
   }
+});
+
+test("band strictly dominates score: the weakest Critical precedes the strongest High, and High precedes normal (IMP-07)", () => {
+  const crit = article("Critical old low-tier", "Tech & General", hoursAgo(23), "critical");
+  const high = article("High new top-tier", "Government", hoursAgo(0), "high");
+  const normal = article("Normal new top-tier", "Government", hoursAgo(0), "normal");
+  assert.ok(rankScore(crit, NOW) < rankScore(high, NOW), "fixture: Critical must score below High");
+  assert.deepEqual(
+    rankWithinSection([normal, high, crit], NOW).map((a) => a.title),
+    ["Critical old low-tier", "High new top-tier", "Normal new top-tier"]
+  );
+  assert.deepEqual(BAND_RANK, { critical: 0, high: 1, normal: 2 });
+});
+
+test("inside one band the tier x recency score still orders, and equal band and score keep input order", () => {
+  const publishedAt = hoursAgo(2);
+  const old = article("High old", "Tech & General", hoursAgo(20), "high");
+  const fresh = article("High fresh", "Government", hoursAgo(1), "high");
+  const tieA = article("Tie A", "Threat Intelligence", publishedAt, "high");
+  const tieB = article("Tie B", "Threat Intelligence", publishedAt, "high");
+  assert.deepEqual(
+    rankWithinSection([old, tieA, tieB, fresh], NOW).map((a) => a.title),
+    ["High fresh", "Tie A", "Tie B", "High old"]
+  );
+  assert.deepEqual(
+    rankWithinSection([tieB, tieA], NOW).map((a) => a.title),
+    ["Tie B", "Tie A"]
+  );
 });

@@ -1,302 +1,25 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { USER_AGENT } from "../config/crawler.ts";
+import { gunzipSync } from "node:zlib";
 import { parseBudgetLine } from "../budgetLine.ts";
-import type { EpssState, KevMap } from "../types.ts";
-import { enrichCves } from "./enrich.ts";
-import { fetchEpss, epssUrl, parseEpssChunk, selectEpssIds, sortedBatches } from "./epss.ts";
-import {
-  EPSS_FAIL_IDS,
-  EPSS_NO_ROW_IDS,
-  epssFixtureScore,
-  startEnrichmentServer,
-  type EnrichmentServer,
-} from "../../../test/fixtures/enrichmentServer.ts";
+import { NULL_STORE } from "../state/store.ts";
+import { KV_CVE_CHECK_KEY, KV_EPSS_CHECK_KEY, KV_EPSS_KEY, KV_KEV_CHECK_KEY, KV_KEV_KEY, createStore, type KvClient } from "../state/kv.ts";
+import { serializeCheckRecord } from "../state/store.ts";
+import { epssBulkFile, startEnrichmentServer, type EnrichmentServer } from "../../../test/fixtures/enrichmentServer.ts";
+import { EPSS_FILE_URL, EPSS_MAX_AGE_MS, EPSS_REFRESH_AGE_MS, SIGNAL_RETRY_MS } from "./config.ts";
+import { loadEpss, parseStoredEpss, scanEpss, type EpssLoadDeps } from "./epss.ts";
+import { loadSignals } from "./signals.ts";
 
 /**
- * Hermetic tests for the EPSS batcher, URL builder and row validator (ENR-02,
- * ENR-03, D-19): no network, no clock. Fetchers are injected and built from
- * `new Response(...)`.
+ * EPSS from the daily bulk file (ENR-11, D-05, D-32): hermetic, no network off
+ * 127.0.0.1, no clock (`now` is explicit). The bulk file comes from the local
+ * test server or from in-memory gzip buffers.
  */
 
-const BASE = "https://epss.test/api";
-
-function id(i: number): string {
-  return `CVE-2024-${String(10000 + i)}`;
-}
-
-function ids(n: number, start = 0): string[] {
-  return Array.from({ length: n }, (_, i) => id(start + i));
-}
-
-type Recorded = { url: string; init: RequestInit & { next?: { revalidate?: number } } };
-
-/** A fetcher that answers every batch with a consistent OK body, skipping `noRow`, and records each request. */
-function okFetcher(noRow: ReadonlySet<string> = new Set()) {
-  const requests: Recorded[] = [];
-  const fetcher = async (url: string, init: Recorded["init"] = {}): Promise<Response> => {
-    requests.push({ url, init });
-    const requested = new URL(url).searchParams.get("cve")?.split(",") ?? [];
-    const data = requested
-      .filter((c) => !noRow.has(c))
-      .map((c) => ({ cve: c, epss: "0.910000000", percentile: "0.99", date: "2026-10-09" }));
-    return new Response(JSON.stringify({ status: "OK", total: data.length, data }));
-  };
-  return { requests, fetcher };
-}
-
-const scored = (score: number): EpssState => ({ state: "scored", score, date: "2026-10-09" });
-
-function body(rows: unknown[], extra: Record<string, unknown> = {}): unknown {
-  return { status: "OK", total: rows.length, data: rows, ...extra };
-}
-
-const row = (cve: string, epss: unknown = "0.5", date: unknown = "2026-10-09") => ({
-  cve,
-  epss,
-  percentile: "0.9",
-  date,
-});
-
-test("selectEpssIds de-duplicates, drops bad shapes, keeps first-appearance order and splits at the cap", () => {
-  const out = selectEpssIds(
-    ["CVE-2024-0003", "CVE-2024-0001", "nope", "cve-2024-0002", "CVE-2024-0003", "CVE-2024-0002", "CVE-2024-0004"],
-    2
-  );
-  assert.deepStrictEqual(out.kept, ["CVE-2024-0003", "CVE-2024-0001"]);
-  assert.deepStrictEqual(out.overflow, ["CVE-2024-0002", "CVE-2024-0004"]);
-  assert.deepStrictEqual(selectEpssIds([], 5), { kept: [], overflow: [] });
-});
-
-test("sortedBatches chunks sorted IDs: 0, 1, 50, 51 and 500 IDs", () => {
-  assert.deepStrictEqual(sortedBatches([], 50), []);
-  assert.deepStrictEqual(sortedBatches([id(0)], 50), [[id(0)]]);
-  assert.deepStrictEqual(sortedBatches(ids(50), 50).map((b) => b.length), [50]);
-  assert.deepStrictEqual(sortedBatches(ids(51), 50).map((b) => b.length), [50, 1]);
-  const five = sortedBatches(ids(500), 50);
-  assert.equal(five.length, 10);
-  for (const batch of five) {
-    assert.deepStrictEqual(batch, [...batch].sort());
-  }
-  const reversed = sortedBatches([...ids(120)].reverse(), 50);
-  assert.deepStrictEqual(reversed, sortedBatches(ids(120), 50));
-});
-
-test("epssUrl joins with literal commas, and 50 sixteen-character IDs stay under 900 characters", () => {
-  assert.equal(epssUrl(["CVE-2024-0001", "CVE-2024-0002"], BASE), `${BASE}?cve=CVE-2024-0001,CVE-2024-0002&limit=100`);
-  const longest = Array.from({ length: 50 }, (_, i) => `CVE-2024-${String(1000000 + i)}`);
-  assert.ok(longest.every((c) => c.length === 16));
-  const url = epssUrl(longest, "https://api.first.org/data/v1/epss");
-  assert.ok(url.length <= 900, `url is ${url.length} characters`);
-  assert.ok(!url.includes("%2C"));
-});
-
-test("no IDs make no request", async () => {
-  const { requests, fetcher } = okFetcher();
-  const out = await fetchEpss([], { url: BASE, fetcher });
-  assert.deepStrictEqual(out, {});
-  assert.equal(requests.length, 0);
-});
-
-test("one ID makes exactly one request for that one ID", async () => {
-  const { requests, fetcher } = okFetcher();
-  const out = await fetchEpss([id(7)], { url: BASE, fetcher });
-  assert.equal(requests.length, 1);
-  assert.equal(requests[0].url, `${BASE}?cve=${id(7)}&limit=100`);
-  assert.deepStrictEqual(out, { [id(7)]: scored(0.91) });
-});
-
-test("120 IDs in two input orders make the same 3 URLs byte for byte", async () => {
-  const forward = okFetcher();
-  const backward = okFetcher();
-  await fetchEpss(ids(120), { url: BASE, fetcher: forward.fetcher });
-  await fetchEpss([...ids(120)].reverse(), { url: BASE, fetcher: backward.fetcher });
-  assert.equal(forward.requests.length, 3);
-  const a = forward.requests.map((r) => r.url).sort();
-  const b = backward.requests.map((r) => r.url).sort();
-  assert.deepStrictEqual(a, b);
-});
-
-test("duplicates collapse: 60 IDs listed twice make 2 requests", async () => {
-  const { requests, fetcher } = okFetcher();
-  const out = await fetchEpss([...ids(60), ...ids(60)], { url: BASE, fetcher });
-  assert.equal(requests.length, 2);
-  assert.equal(Object.keys(out).length, 60);
-});
-
-test("501 IDs make 10 requests and the 501st input ID is unavailable even when it sorts first", async () => {
-  const { requests, fetcher } = okFetcher();
-  const input = [...ids(500, 1), id(0)];
-  assert.equal(input.length, 501);
-  assert.ok([...input].sort()[0] === id(0), "the 501st input ID sorts first");
-  const out = await fetchEpss(input, { url: BASE, fetcher });
-  assert.equal(requests.length, 10);
-  assert.deepStrictEqual(out[id(0)], { state: "unavailable" });
-  assert.equal(Object.keys(out).length, 501);
-  assert.equal(out[id(1)].state, "scored");
-  assert.ok(requests.every((r) => !r.url.includes(id(0))));
-});
-
-test("exactly 500 IDs make 10 requests and exactly 51 make 2", async () => {
-  const a = okFetcher();
-  await fetchEpss(ids(500), { url: BASE, fetcher: a.fetcher });
-  assert.equal(a.requests.length, 10);
-  const b = okFetcher();
-  await fetchEpss(ids(51), { url: BASE, fetcher: b.fetcher });
-  assert.equal(b.requests.length, 2);
-  const c = okFetcher();
-  await fetchEpss(ids(50), { url: BASE, fetcher: c.fetcher });
-  assert.equal(c.requests.length, 1);
-});
-
-test("every request carries the crawler User-Agent and next.revalidate 3600", async () => {
-  const { requests, fetcher } = okFetcher();
-  await fetchEpss(ids(60), { url: BASE, fetcher });
-  assert.equal(requests.length, 2);
-  for (const r of requests) {
-    const headers = r.init.headers as Record<string, string>;
-    assert.equal(headers["User-Agent"], USER_AGENT);
-    assert.deepStrictEqual(r.init.next, { revalidate: 3600 });
-    assert.equal(Object.hasOwn(r.init, "cache"), false);
-  }
-});
-
-test("a consistent answer maps listed IDs to scored and requested IDs without a row to no-row", async () => {
-  const { fetcher } = okFetcher(new Set([id(1)]));
-  const out = await fetchEpss([id(0), id(1)], { url: BASE, fetcher });
-  assert.deepStrictEqual(out[id(0)], scored(0.91));
-  assert.deepStrictEqual(out[id(1)], { state: "no-row" });
-});
-
-test("a 500 or a thrown fetcher makes only that batch unavailable", async () => {
-  const input = ids(60);
-  const batches = sortedBatches(input, 50);
-  const failing = new Set(batches[0]);
-  const fetcher = async (url: string): Promise<Response> => {
-    const requested = new URL(url).searchParams.get("cve")?.split(",") ?? [];
-    if (requested.length === 50) throw new Error("connection refused");
-    const data = requested.map((c) => row(c));
-    return new Response(JSON.stringify(body(data)));
-  };
-  const out = await fetchEpss(input, { url: BASE, fetcher });
-  for (const c of failing) assert.deepStrictEqual(out[c], { state: "unavailable" });
-  for (const c of batches[1]) assert.equal(out[c].state, "scored");
-
-  const refuse = async (url: string): Promise<Response> =>
-    new URL(url).searchParams.get("cve")?.includes(batches[1][0])
-      ? new Response("boom", { status: 500 })
-      : new Response(JSON.stringify(body(batches[0].map((c) => row(c)))));
-  const out2 = await fetchEpss(input, { url: BASE, fetcher: refuse });
-  for (const c of batches[1]) assert.deepStrictEqual(out2[c], { state: "unavailable" });
-  for (const c of batches[0]) assert.equal(out2[c].state, "scored");
-});
-
-test("an inconsistent answer makes the whole batch unavailable, never no-row", () => {
-  const batch = ["CVE-2024-0001", "CVE-2024-0002"];
-  const r = row("CVE-2024-0001");
-  assert.deepStrictEqual(parseEpssChunk(body([r], { total: 2 }), batch), { ok: false });
-  assert.deepStrictEqual(parseEpssChunk(body([r], { status: "ERROR" }), batch), { ok: false });
-  assert.deepStrictEqual(parseEpssChunk(body([r], { total: "1" }), batch), { ok: false });
-  assert.deepStrictEqual(parseEpssChunk({ status: "OK", total: 0, data: "no" }, batch), { ok: false });
-  assert.deepStrictEqual(parseEpssChunk({ status: "OK", total: 0 }, batch), { ok: false });
-  assert.deepStrictEqual(parseEpssChunk([], batch), { ok: false });
-  assert.deepStrictEqual(parseEpssChunk(null, batch), { ok: false });
-  assert.deepStrictEqual(parseEpssChunk("OK", batch), { ok: false });
-  const tooMany = body([row("CVE-2024-0001"), row("CVE-2024-0002"), row("CVE-2024-0003")]);
-  assert.deepStrictEqual(parseEpssChunk(tooMany, batch), { ok: false });
-});
-
-test("parseEpssChunk: NaN, exponent, negative values and a bad date make that CVE unavailable", () => {
-  const batch = ["CVE-2024-0001", "CVE-2024-0002", "CVE-2024-0003", "CVE-2024-0004", "CVE-2024-0005"];
-  const chunk = parseEpssChunk(
-    body([
-      row("CVE-2024-0001", "NaN"),
-      row("CVE-2024-0002", "1e999"),
-      row("CVE-2024-0003", "-1"),
-      row("CVE-2024-0004", "0.5", "10/09/2026"),
-      row("CVE-2024-0005", "0.5"),
-    ]),
-    batch
-  );
-  assert.ok(chunk.ok);
-  if (!chunk.ok) return;
-  for (const c of batch.slice(0, 4)) assert.deepStrictEqual(chunk.states[c], { state: "unavailable" });
-  assert.deepStrictEqual(chunk.states["CVE-2024-0005"], scored(0.5));
-});
-
-test("parseEpssChunk: a value above 1 is clamped, and an uppercased lowercase cve is accepted", () => {
-  const batch = ["CVE-2024-0001", "CVE-2024-0002"];
-  const chunk = parseEpssChunk(body([row("CVE-2024-0001", "2"), row("cve-2024-0002", "0.0049")]), batch);
-  assert.ok(chunk.ok);
-  if (!chunk.ok) return;
-  assert.deepStrictEqual(chunk.states["CVE-2024-0001"], scored(1));
-  assert.deepStrictEqual(chunk.states["CVE-2024-0002"], scored(0.0049));
-});
-
-test("parseEpssChunk: unrequested, __proto__ and markup cve rows add no key", () => {
-  const batch = ["CVE-2024-0001", "CVE-2024-0002", "CVE-2024-0003", "CVE-2024-0004"];
-  const chunk = parseEpssChunk(
-    body([
-      row("CVE-2024-0001", "0.3"),
-      row("CVE-2099-9999"),
-      row("__proto__"),
-      row("<b>CVE-2024-0001</b>"),
-    ]),
-    batch
-  );
-  assert.ok(chunk.ok);
-  if (!chunk.ok) return;
-  assert.deepStrictEqual(Object.keys(chunk.states).sort(), batch);
-  assert.equal(Object.getPrototypeOf(chunk.states), Object.prototype);
-  assert.deepStrictEqual(chunk.states["CVE-2024-0001"], scored(0.3));
-  assert.deepStrictEqual(chunk.states["CVE-2024-0002"], { state: "no-row" });
-});
-
-test("parseEpssChunk: the first valid row wins, and a CVE with only invalid rows is unavailable", () => {
-  const batch = ["CVE-2024-0001", "CVE-2024-0002", "CVE-2024-0003", "CVE-2024-0004", "CVE-2024-0005"];
-  const chunk = parseEpssChunk(
-    body([
-      row("CVE-2024-0001", "oops"),
-      row("CVE-2024-0001", "0.25"),
-      row("CVE-2024-0001", "0.75"),
-      row("CVE-2024-0002", "x"),
-      row("CVE-2024-0002", "y"),
-    ]),
-    batch
-  );
-  assert.ok(chunk.ok);
-  if (!chunk.ok) return;
-  assert.deepStrictEqual(chunk.states["CVE-2024-0001"], scored(0.25));
-  assert.deepStrictEqual(chunk.states["CVE-2024-0002"], { state: "unavailable" });
-});
-
-test("parseEpssChunk ignores non-object rows and a missing epss", () => {
-  const batch = ["CVE-2024-0001", "CVE-2024-0002", "CVE-2024-0003", "CVE-2024-0004", "CVE-2024-0005"];
-  const chunk = parseEpssChunk(body([null, "row", [1], { cve: 5 }, { cve: "CVE-2024-0001" }]), batch);
-  assert.ok(chunk.ok);
-  if (!chunk.ok) return;
-  assert.deepStrictEqual(chunk.states["CVE-2024-0001"], { state: "unavailable" });
-  assert.deepStrictEqual(chunk.states["CVE-2024-0002"], { state: "no-row" });
-});
-
-test("fetchEpss never throws on a hostile fetcher or hostile input", async () => {
-  const throwing = async (): Promise<Response> => {
-    throw new Error("boom");
-  };
-  const out = await fetchEpss([id(0), "junk", id(1)], { url: BASE, fetcher: throwing });
-  assert.deepStrictEqual(out, {
-    [id(0)]: { state: "unavailable" },
-    [id(1)]: { state: "unavailable" },
-  });
-  const hostile = { get length(): never { throw new Error("boom"); } } as unknown as string[];
-  assert.deepStrictEqual(await fetchEpss(hostile, { url: BASE }), {});
-});
-
-/**
- * Failure isolation against real sockets (ROADMAP SC2, ENR-03, D-11, D-18).
- * One fixture server backs this block; every case asserts bands and
- * properties (counts, set membership, elapsed bounds), never raw scores.
- */
+// The server's file is dated 2026-12-06T12:55:00Z; NOW is 5 h later.
+const NOW = Date.parse("2026-12-06T17:55:00.000Z");
+const HOUR = 60 * 60 * 1000;
+const PROD = { VERCEL_ENV: "production", KV_REST_API_URL: "https://kv.invalid", KV_REST_API_TOKEN: "t-rw" };
 
 let server: EnrichmentServer;
 before(async () => {
@@ -306,230 +29,366 @@ after(async () => {
   await server.close();
 });
 
-const FAST = { timeoutMs: 300, maxBytes: 256 * 1024 };
-const fixtureIds = (n: number) => Array.from({ length: n }, (_, i) => `CVE-2024-${String(10000 + i)}`);
-
-function allUnavailable(out: Record<string, EpssState>, input: readonly string[]) {
-  assert.deepStrictEqual(Object.keys(out).sort(), [...input].sort());
-  for (const c of input) assert.deepStrictEqual(out[c], { state: "unavailable" }, c);
+function fakeClient(seed: Record<string, string> = {}) {
+  const strings = new Map(Object.entries(seed));
+  const calls: { op: "mget" | "mset"; arg: unknown }[] = [];
+  const client: KvClient = {
+    async hgetall() {
+      throw new Error("unused");
+    },
+    async mget(...keys) {
+      calls.push({ op: "mget", arg: keys });
+      return keys.map((k) => strings.get(k) ?? null);
+    },
+    async hset() {
+      throw new Error("unused");
+    },
+    async mset(entries) {
+      calls.push({ op: "mset", arg: entries });
+      for (const [k, v] of Object.entries(entries)) strings.set(k, v);
+      return "OK";
+    },
+  };
+  return { client, strings, calls, count: (op: "mget" | "mset") => calls.filter((c) => c.op === op).length };
 }
 
-test("/epss-ok with 120 IDs: exactly 3 sorted, de-duplicated requests under 900 characters", async () => {
-  const input = fixtureIds(120);
-  server.requests.length = 0;
-  const out = await fetchEpss([...input].reverse(), { url: `${server.baseUrl}/epss-ok`, ...FAST });
-  assert.equal(server.requests.length, 3);
-  for (const line of server.requests) {
-    assert.ok(line.length < 900, `request line is ${line.length} characters`);
-    const m = line.match(/^\/epss-ok\?cve=([^&]*)&limit=100$/);
-    assert.ok(m, line);
-    const list = (m as RegExpMatchArray)[1].split(",");
-    assert.ok(list.length <= 50);
-    assert.deepStrictEqual(list, [...new Set(list)].sort());
-  }
-  assert.deepStrictEqual(Object.keys(out).sort(), input);
-  for (const c of input) {
-    if (EPSS_NO_ROW_IDS.has(c)) {
-      assert.deepStrictEqual(out[c], { state: "no-row" }, c);
-    } else {
-      const e = out[c];
-      assert.equal(e.state, "scored", c);
-      if (e.state === "scored") {
-        assert.ok(Math.abs(e.score - Number(epssFixtureScore(c))) < 1e-9, c);
-        assert.equal(e.date, "2026-10-09");
-      }
-    }
-  }
-});
-
-test("/epss-partial: only the batch holding a failing ID is unavailable, health is partial", async () => {
-  const input = fixtureIds(120);
-  const deps = { url: `${server.baseUrl}/epss-partial`, ...FAST };
-  const out = await fetchEpss(input, deps);
-  const failingBatch = sortedBatches(input, 50).find((b) => b.some((c) => EPSS_FAIL_IDS.has(c))) as string[];
-  assert.ok(failingBatch.length > 0 && failingBatch.length < input.length);
-  for (const c of input) {
-    if (failingBatch.includes(c)) {
-      assert.deepStrictEqual(out[c], { state: "unavailable" }, c);
-    } else {
-      assert.notEqual(out[c].state, "unavailable", c);
-    }
-  }
-  const kev: KevMap = { version: 1, fetchedAt: new Date().toISOString(), catalogVersion: "x", entries: {} };
-  const snap = await enrichCves(input, { kev: { status: "ok", map: kev } }, Date.now(), {
-    epss: deps,
-    ssvc: { lookup: async () => ({ state: "not-assessed" }) },
-  });
-  assert.deepStrictEqual(snap.health.epss, {
-    status: "partial",
-    requested: 120,
-    unavailable: failingBatch.length,
-  });
-});
-
-test("/epss-inconsistent: every ID unavailable, never no-row", async () => {
-  const input = fixtureIds(5);
-  allUnavailable(await fetchEpss(input, { url: `${server.baseUrl}/epss-inconsistent`, ...FAST }), input);
-});
-
-test("/epss-hostile: no key outside the requested IDs, clamped and invalid rows handled", async () => {
-  const input = fixtureIds(12);
-  const out = await fetchEpss(input, { url: `${server.baseUrl}/epss-hostile`, ...FAST });
-  assert.deepStrictEqual(Object.keys(out).sort(), input);
-  assert.equal(Object.getPrototypeOf(out), Object.prototype);
-  for (const bad of input.slice(0, 3)) assert.deepStrictEqual(out[bad], { state: "unavailable" }, bad);
-  assert.deepStrictEqual(out[input[3]], { state: "scored", score: 1, date: "2026-10-09" });
-  assert.deepStrictEqual(out[input[4]], { state: "scored", score: 0.4, date: "2026-10-09" });
-  for (const c of input.slice(5)) assert.deepStrictEqual(out[c], { state: "no-row" }, c);
-});
-
-test("/hang with a 300 ms budget resolves quickly with every ID unavailable", async (t) => {
-  const input = fixtureIds(60);
-  const start = Date.now();
-  const out = await fetchEpss(input, { url: `${server.baseUrl}/hang`, ...FAST });
-  const elapsed = Date.now() - start;
-  t.diagnostic(`/hang elapsed ${elapsed} ms`);
-  assert.ok(elapsed < 2000, `took ${elapsed} ms`);
-  allUnavailable(out, input);
-});
-
-test("/slow-body with a 300 ms budget resolves quickly with every ID unavailable", async (t) => {
-  const input = fixtureIds(60);
-  const start = Date.now();
-  const out = await fetchEpss(input, { url: `${server.baseUrl}/slow-body`, ...FAST });
-  const elapsed = Date.now() - start;
-  t.diagnostic(`/slow-body elapsed ${elapsed} ms`);
-  assert.ok(elapsed < 2000, `took ${elapsed} ms`);
-  allUnavailable(out, input);
-});
-
-test("/oversize with a 16 KiB cap resolves with every ID unavailable", async (t) => {
-  const input = fixtureIds(5);
-  const start = Date.now();
-  const out = await fetchEpss(input, { url: `${server.baseUrl}/oversize`, timeoutMs: 5000, maxBytes: 16_384 });
-  t.diagnostic(`/oversize elapsed ${Date.now() - start} ms`);
-  allUnavailable(out, input);
-});
-
-test("/status-500, /malformed and /html: every ID unavailable", async () => {
-  const input = fixtureIds(5);
-  for (const route of ["/status-500", "/malformed", "/html", "/missing"]) {
-    allUnavailable(await fetchEpss(input, { url: `${server.baseUrl}${route}`, ...FAST }), input);
-  }
-});
-
-test("a refused connection leaves every ID unavailable", async () => {
-  const closed = await startEnrichmentServer();
-  const dead = closed.baseUrl;
-  await closed.close();
-  const input = fixtureIds(5);
-  allUnavailable(await fetchEpss(input, { url: `${dead}/epss-ok`, ...FAST }), input);
-});
-
-test("every failure route resolves with a state per ID and never no-row", async () => {
-  const input = fixtureIds(8);
-  for (const route of ["/hang", "/slow-body", "/oversize", "/status-500", "/malformed", "/html", "/epss-inconsistent"]) {
-    const out = await fetchEpss(input, { url: `${server.baseUrl}${route}`, timeoutMs: 300, maxBytes: 16_384 });
-    assert.deepStrictEqual(Object.keys(out).sort(), input, route);
-    for (const c of input) assert.notEqual(out[c].state, "no-row", `${route} ${c}`);
-  }
-});
-
-test("enrichCves against /hang resolves with EPSS unavailable and the KEV states untouched", async () => {
-  const kev: KevMap = {
-    version: 1,
-    fetchedAt: new Date().toISOString(),
-    catalogVersion: "x",
-    entries: { "CVE-2024-10000": { added: "2026-10-03", due: "2026-10-24", ransomware: false } },
-  };
-  const input = fixtureIds(3);
-  const snap = await enrichCves(input, { kev: { status: "ok", map: kev } }, Date.now(), {
-    epss: { url: `${server.baseUrl}/hang`, ...FAST },
-    ssvc: { lookup: async () => ({ state: "not-assessed" }) },
-  });
-  assert.deepStrictEqual(snap.health.epss, { status: "unavailable", requested: 3, unavailable: 3 });
-  assert.equal(snap.health.kev.status, "ok");
-  assert.equal(snap.byCve["CVE-2024-10000"].kev.state, "listed");
-  assert.equal(snap.byCve["CVE-2024-10001"].kev.state, "not-listed");
-  for (const c of input) assert.deepStrictEqual(snap.byCve[c].epss, { state: "unavailable" });
+/** KEV is not due and CVE record lookups are paused, so only the EPSS request can happen. */
+const kevQuiet = (): Record<string, string> => ({
+  [KV_KEV_KEY]: JSON.stringify({
+    v: 1,
+    lastModified: null,
+    map: { version: 1, fetchedAt: new Date(NOW - HOUR).toISOString(), catalogVersion: "2026.12.05", entries: {} },
+  }),
+  [KV_KEV_CHECK_KEY]: serializeCheckRecord({ v: 1, checkedAt: NOW - HOUR, nextAt: NOW + HOUR }),
+  [KV_CVE_CHECK_KEY]: serializeCheckRecord({ v: 1, checkedAt: NOW - HOUR, nextAt: NOW + HOUR }),
 });
 
 /**
- * fetchEpss logs exactly one budget line per call and still never throws
- * (PLAT-04, D-03). console.info is mocked and its calls are parsed back.
+ * The real validated fetcher refuses a redirect to http, and the local server
+ * is http, so the server's 302 is followed by a plain fetch here. The redirect
+ * rules themselves are the fetcher's own tests; this proves the relative
+ * Location and the gzip body over a real socket.
  */
-function budgetLinesOf(info: { mock: { calls: Array<{ arguments: unknown[] }> } }) {
-  return info.mock.calls.map((c) => parseBudgetLine(String(c.arguments[0])));
+const followingFetcher = ((url: string, init: RequestInit = {}) => fetch(url, { ...init, redirect: "follow" })) as never;
+
+test("tracer: the bulk file is followed through its 302, scanned, stored as a watch set and served by loadSignals", async () => {
+  const fake = fakeClient(kevQuiet());
+  const store = createStore(PROD, () => fake.client);
+  const url =
+    `${server.baseUrl}/epss-current.csv.gz?rows=5&row=CVE-2024-10001:0.91000:0.99000&row=CVE-2024-10002:0.00042:0.12000`;
+  const deps = { fetcher: followingFetcher, epss: { url, minRows: 5, maxRows: 100 } };
+  const ids = ["CVE-2024-10001", "CVE-2024-10002", "CVE-2024-10003"];
+
+  const snap = await loadSignals(ids, store, NOW, deps);
+
+  assert.deepEqual(snap.byCve["CVE-2024-10001"].epss, { state: "scored", score: 0.91, percentile: 0.99, date: "2026-12-06" });
+  assert.deepEqual(snap.byCve["CVE-2024-10002"].epss, { state: "scored", score: 0.00042, percentile: 0.12, date: "2026-12-06" });
+  assert.deepEqual(snap.byCve["CVE-2024-10003"].epss, { state: "no-row" });
+  assert.deepEqual(snap.health.epss, { status: "ok", requested: 3, unavailable: 0 });
+
+  assert.equal(server.requests.length, 2, "the 302 and the file");
+  assert.match(server.requests[1], /^\/epss_scores-2026-12-06\.csv\.gz\?/);
+  assert.equal(fake.count("mget"), 1);
+  assert.equal(fake.count("mset"), 1);
+  const written = fake.calls.find((c) => c.op === "mset")?.arg as Record<string, string>;
+  assert.deepEqual(Object.keys(written).sort(), [KV_EPSS_CHECK_KEY, KV_EPSS_KEY].sort());
+  const rec = JSON.parse(written[KV_EPSS_KEY]);
+  assert.deepEqual(Object.keys(rec.rows), ids);
+  assert.equal(rec.rows["CVE-2024-10003"], null, "a validated 'no row' is stored as null");
+  assert.equal(rec.scoreDate, "2026-12-06T12:55:00Z");
+  assert.equal(JSON.parse(written[KV_EPSS_CHECK_KEY]).nextAt, NOW + HOUR);
+
+  // Same ids, same hour: served from the stored record, no request.
+  const again = await loadSignals(ids, store, NOW + 10 * 60 * 1000, deps);
+  assert.equal(server.requests.length, 2);
+  assert.equal(again.byCve["CVE-2024-10001"].epss.state, "scored");
+  assert.equal(fake.count("mset"), 1);
+});
+
+test("the default fetcher refuses the server's http redirect: every id reads unavailable and only the check record is written", async () => {
+  const fake = fakeClient(kevQuiet());
+  const store = createStore(PROD, () => fake.client);
+  const before = server.requests.length;
+  const snap = await loadSignals(["CVE-2024-10001"], store, NOW, {
+    epss: { url: `${server.baseUrl}/epss-current.csv.gz?rows=5`, minRows: 5, maxRows: 100 },
+  });
+  assert.equal(server.requests.length, before + 1, "only the redirect response, never the target");
+  assert.deepEqual(snap.byCve["CVE-2024-10001"].epss, { state: "unavailable" });
+  const written = fake.calls.find((c) => c.op === "mset")?.arg as Record<string, string>;
+  assert.deepEqual(Object.keys(written), [KV_EPSS_CHECK_KEY]);
+});
+
+// ---- boundaries and failures (ENR-11) ----------------------------------------------------------
+
+const SCORED_AT = "2026-12-06T12:55:00Z";
+const SCORED_MS = Date.parse(SCORED_AT);
+const IDS = ["CVE-2024-10001", "CVE-2024-10002", "CVE-2024-10003"];
+const ROWS = ["CVE-2024-10001,0.91000,0.99000", "CVE-2024-10002,0.00042,0.12000"];
+const FLOORS = { minRows: 5, maxRows: 100 };
+const FILE_URL = "https://epss.test/epss_scores-current.csv.gz";
+
+const goodFile = (over: Parameters<typeof epssBulkFile>[0] = {}) => epssBulkFile({ rows: 5, lines: ROWS, ...over });
+
+/** A fetcher that answers every request with `answer()` and records the URLs asked. */
+function fetcherOf(answer: () => Response) {
+  const urls: string[] = [];
+  const fetcher = (async (url: string) => {
+    urls.push(url);
+    return answer();
+  }) as never;
+  return { urls, fetcher };
+}
+const serving = (buf: Uint8Array<ArrayBuffer>) => fetcherOf(() => new Response(buf));
+
+const storedRecord = (over: { scoreDate?: string; rows?: Record<string, [number, number] | null> } = {}): string =>
+  JSON.stringify({
+    v: 1,
+    scoreDate: over.scoreDate ?? SCORED_AT,
+    modelVersion: "v2025.03.14",
+    fetchedAt: SCORED_MS,
+    rows: over.rows ?? { "CVE-2024-10001": [0.5, 0.5], "CVE-2024-10002": null, "CVE-2024-10003": [0.2, 0.3] },
+  });
+const check = (nextAt: number, checkedAt: number | null = SCORED_MS): string =>
+  serializeCheckRecord({ v: 1, checkedAt, nextAt });
+const NEVER_DUE = Number.MAX_SAFE_INTEGER;
+
+function load(
+  stored: { epss?: string | null; chk?: string | null },
+  now: number,
+  deps: EpssLoadDeps,
+  ids: readonly string[] = IDS
+) {
+  const lines: string[] = [];
+  return loadEpss({ epss: stored.epss ?? null, chk: stored.chk ?? null }, ids, now, {
+    ...FLOORS,
+    url: FILE_URL,
+    emit: (l) => lines.push(l),
+    ...deps,
+  }).then((r) => ({ ...r, lines }));
 }
 
-test("fetchEpss([]) logs one epss line with n 0, bytes 0 and rcW 0 and resolves to {}", async (t) => {
-  const info = t.mock.method(console, "info", () => {});
-  const { fetcher } = okFetcher();
-  assert.deepStrictEqual(await fetchEpss([], { url: BASE, fetcher }), {});
+const onlyCheck = (writes: Record<string, string>) => assert.deepEqual(Object.keys(writes), [KV_EPSS_CHECK_KEY]);
 
-  const lines = budgetLinesOf(info);
-  assert.equal(lines.length, 1);
-  const line = lines[0];
-  assert.ok(line, "the logged line parses");
-  assert.equal(line.p, "epss");
-  assert.equal(line.ok, 1);
-  assert.equal(line.n, 0);
-  assert.equal(line.bytes, 0);
-  assert.equal(line.rcW, 0);
+test("a score date of exactly EPSS_MAX_AGE_MS is used and 1 ms later every id reads unavailable (ENR-11)", async () => {
+  const stored = { epss: storedRecord(), chk: check(NEVER_DUE) };
+  const at = await load(stored, SCORED_MS + EPSS_MAX_AGE_MS, {});
+  assert.deepEqual(Object.values(at.states).map((x) => x.state), ["scored", "no-row", "scored"]);
+  assert.equal(at.health.status, "ok");
+  const late = await load(stored, SCORED_MS + EPSS_MAX_AGE_MS + 1, {});
+  assert.deepEqual(Object.values(late.states).map((x) => x.state), ["unavailable", "unavailable", "unavailable"]);
+  assert.deepEqual(late.health, { status: "unavailable", requested: 3, unavailable: 3 });
 });
 
-test("fetchEpss on 120 valid IDs logs n 120 and rcW 3", async (t) => {
-  const info = t.mock.method(console, "info", () => {});
-  const { fetcher } = okFetcher();
-  await fetchEpss(ids(120), { url: BASE, fetcher });
-
-  const lines = budgetLinesOf(info);
-  assert.equal(lines.length, 1);
-  assert.equal(lines[0]?.n, 120);
-  assert.equal(lines[0]?.rcW, 3);
-  assert.equal(lines[0]?.ok, 1);
-  assert.ok((lines[0]?.bytes ?? 0) > 0, "the fetched body size is counted");
+test("a score date exactly EPSS_REFRESH_AGE_MS old triggers no download and 1 ms older triggers one", async () => {
+  const f = serving(goodFile());
+  const stored = { epss: storedRecord() };
+  const at = await load(stored, SCORED_MS + EPSS_REFRESH_AGE_MS, { fetcher: f.fetcher });
+  assert.equal(f.urls.length, 0);
+  assert.deepEqual(at.writes, {});
+  await load(stored, SCORED_MS + EPSS_REFRESH_AGE_MS + 1, { fetcher: f.fetcher });
+  assert.equal(f.urls.length, 1);
 });
 
-test("fetchEpss on 501 IDs logs n 500 and rcW 10 (the overflow is never requested)", async (t) => {
-  const info = t.mock.method(console, "info", () => {});
-  const { fetcher } = okFetcher();
-  await fetchEpss(ids(501), { url: BASE, fetcher });
-
-  const lines = budgetLinesOf(info);
-  assert.equal(lines.length, 1);
-  assert.equal(lines[0]?.n, 500);
-  assert.equal(lines[0]?.rcW, 10);
-  assert.equal(lines[0]?.ok, 1);
+test("an id missing from the record triggers a download only when the check record allows it", async () => {
+  const f = serving(goodFile());
+  const rows = { "CVE-2024-10001": [0.5, 0.5] as [number, number] };
+  const held = await load({ epss: storedRecord({ rows }), chk: check(SCORED_MS + 1) }, SCORED_MS, { fetcher: f.fetcher });
+  assert.equal(f.urls.length, 0, "nextAt is in the future");
+  assert.equal(held.states["CVE-2024-10002"].state, "unavailable", "absent from the record is unavailable, never no-row");
+  assert.deepEqual(held.health, { status: "partial", requested: 3, unavailable: 2 });
+  const due = await load({ epss: storedRecord({ rows }), chk: check(SCORED_MS) }, SCORED_MS, { fetcher: f.fetcher });
+  assert.equal(f.urls.length, 1);
+  assert.equal(due.states["CVE-2024-10002"].state, "scored");
+  assert.equal(due.states["CVE-2024-10003"].state, "no-row");
 });
 
-test("fetchEpss with one failing batch still resolves and logs ok 0", async (t) => {
-  const info = t.mock.method(console, "info", () => {});
-  const good = okFetcher().fetcher;
-  let n = 0;
-  const fetcher = async (url: string, init?: Recorded["init"]): Promise<Response> =>
-    ++n === 2 ? new Response("down", { status: 503 }) : good(url, init);
-  const out = await fetchEpss(ids(120), { url: BASE, fetcher });
-  assert.equal(Object.keys(out).length, 120);
-
-  const lines = budgetLinesOf(info);
-  assert.equal(lines.length, 1);
-  assert.equal(lines[0]?.ok, 0);
-  assert.equal(lines[0]?.rcW, 3);
+test("a stored 'no row' is believed: no download while the record is fresh and complete", async () => {
+  const f = serving(goodFile());
+  const r = await load({ epss: storedRecord() }, SCORED_MS + HOUR, { fetcher: f.fetcher });
+  assert.equal(f.urls.length, 0);
+  assert.equal(r.states["CVE-2024-10002"].state, "no-row");
 });
 
-test("fetchEpss with a throwing fetcher resolves and logs one line without the error text", async (t) => {
-  const info = t.mock.method(console, "info", () => {});
-  const fetcher = async (): Promise<Response> => {
-    throw new Error("connect refused https://epss.test/api CVE-2024-10000");
-  };
-  const out = await fetchEpss(ids(3), { url: BASE, fetcher });
-  assert.equal(Object.keys(out).length, 3);
+test("rows exactly at the floor are accepted, one fewer is unavailable, above the ceiling is unavailable", async () => {
+  const run = (rows: number, maxRows = 100) =>
+    load({}, SCORED_MS + HOUR, { fetcher: serving(goodFile({ rows })).fetcher, maxRows });
+  const at = await run(5);
+  assert.equal(at.states["CVE-2024-10001"].state, "scored");
+  const below = await run(4);
+  assert.equal(below.states["CVE-2024-10001"].state, "unavailable");
+  onlyCheck(below.writes);
+  const atMax = await run(10, 10);
+  assert.equal(atMax.states["CVE-2024-10001"].state, "scored");
+  const above = await run(11, 10);
+  assert.equal(above.states["CVE-2024-10001"].state, "unavailable");
+  onlyCheck(above.writes);
+});
 
-  assert.equal(info.mock.calls.length, 1);
-  const text = String(info.mock.calls[0].arguments[0]);
-  assert.equal(parseBudgetLine(text)?.ok, 0);
-  assert.ok(!text.includes("CVE-"));
-  assert.ok(!text.includes("http"));
-  assert.ok(!text.includes("refused"));
+test("compressed bytes exactly at the cap pass, one byte over fails; decompressed characters likewise", async () => {
+  const buf = goodFile({ rows: 50 });
+  const raw = gunzipSync(buf).length;
+  const scan = (caps: Parameters<typeof scanEpss>[3]) =>
+    scanEpss(new Response(buf).body!, new Set(IDS), SCORED_MS, { minRows: 5, maxRows: 100, ...caps });
+  assert.equal((await scan({ maxCompressedBytes: buf.length })).compressedBytes, buf.length);
+  await assert.rejects(scan({ maxCompressedBytes: buf.length - 1 }), /compressed cap/);
+  assert.equal((await scan({ maxDecompressedBytes: raw })).rows, 50);
+  await assert.rejects(scan({ maxDecompressedBytes: raw - 1 }), /decompressed cap/);
+});
+
+test("a drifted or broken file makes EPSS unavailable for the whole edition and writes only the check record", async () => {
+  const cases: [string, Uint8Array<ArrayBuffer>][] = [
+    ["missing comment line", goodFile({ comment: null })],
+    ["wrong header", goodFile({ header: "cve,score,percentile" })],
+    ["a score date more than 1 h in the future", goodFile({ scoreDate: "2026-12-06T18:55:01Z" })],
+    ["an unreal score date", goodFile({ scoreDate: "2026-02-30T00:00:00Z" })],
+    ["one malformed row", goodFile({ lines: [...ROWS, "CVE-2000-1,0.5"] })],
+    ["a row id that is not a CVE id", goodFile({ lines: [...ROWS, "not-a-cve,0.5,0.5"] })],
+    ["a wanted score of 1.5", goodFile({ lines: ["CVE-2024-10001,1.5,0.5", ROWS[1]] })],
+    ["a wanted percentile of 0.5e1", goodFile({ lines: ["CVE-2024-10001,0.5,0.5e1", ROWS[1]] })],
+    ["a wanted score of NaN", goodFile({ lines: ["CVE-2024-10001,NaN,0.5", ROWS[1]] })],
+    ["a negative wanted score", goodFile({ lines: ["CVE-2024-10001,-0.1,0.5", ROWS[1]] })],
+  ];
+  // The stored record has a different id set, so a download is due; it must survive a failed one.
+  const stored = { epss: storedRecord({ rows: { "CVE-2024-10001": [0.5, 0.5] } }), chk: check(SCORED_MS) };
+  for (const [name, buf] of cases) {
+    const r = await load(stored, SCORED_MS + HOUR, { fetcher: serving(buf).fetcher });
+    onlyCheck(r.writes);
+    assert.equal(r.states["CVE-2024-10001"].state, "scored", `${name}: the stored record stays in use`);
+    assert.equal(r.states["CVE-2024-10002"].state, "unavailable", name);
+    assert.equal(JSON.parse(r.writes[KV_EPSS_CHECK_KEY]).checkedAt, SCORED_MS, `${name}: checkedAt is not advanced`);
+  }
+  // With nothing stored, every id is unavailable (never no-row).
+  const none = await load({}, SCORED_MS + HOUR, { fetcher: serving(cases[1][1]).fetcher });
+  assert.deepEqual(Object.values(none.states).map((x) => x.state), ["unavailable", "unavailable", "unavailable"]);
+});
+
+test("a score date exactly 1 h in the future is accepted", async () => {
+  const r = await load({}, SCORED_MS - HOUR, { fetcher: serving(goodFile()).fetcher });
+  assert.equal(r.states["CVE-2024-10001"].state, "scored");
+});
+
+test("scores and percentiles are stored as parsed: 0 and 1 are valid and nothing is rounded", async () => {
+  const buf = goodFile({ lines: ["CVE-2024-10001,1,0", "CVE-2024-10002,0.123456789012,0.987654321098"] });
+  const r = await load({}, SCORED_MS + HOUR, { fetcher: serving(buf).fetcher });
+  assert.deepEqual(r.states["CVE-2024-10001"], { state: "scored", score: 1, percentile: 0, date: "2026-12-06" });
+  assert.deepEqual(r.states["CVE-2024-10002"], { state: "scored", score: 0.123456789012, percentile: 0.987654321098, date: "2026-12-06" });
+  assert.deepEqual(JSON.parse(r.writes[KV_EPSS_KEY]).rows["CVE-2024-10002"], [0.123456789012, 0.987654321098]);
+});
+
+test("a truncated gzip is unavailable and writes only the check record", async () => {
+  const r = await load({}, SCORED_MS + HOUR, { fetcher: serving(goodFile({ truncate: true })).fetcher });
+  assert.equal(r.states["CVE-2024-10001"].state, "unavailable");
+  onlyCheck(r.writes);
+});
+
+test("an abort mid-stream is unavailable and writes only the check record", async () => {
+  const buf = goodFile({ rows: 50 });
+  const fetcher = (async () => {
+    const half = buf.subarray(0, Math.floor(buf.length / 2));
+    // Delivers half the file and then stalls: only the abort ends it.
+    return new Response(new ReadableStream({ start: (c) => c.enqueue(half) }));
+  }) as never;
+  const r = await load({}, SCORED_MS + HOUR, { fetcher, timeoutMs: 40 });
+  assert.equal(r.states["CVE-2024-10001"].state, "unavailable");
+  onlyCheck(r.writes);
+});
+
+test("zero ids: no request, health ok with requested 0, nothing written", async () => {
+  const f = serving(goodFile());
+  const r = await load({}, SCORED_MS + HOUR, { fetcher: f.fetcher }, []);
+  assert.equal(f.urls.length, 0);
+  assert.deepEqual(r.health, { status: "ok", requested: 0, unavailable: 0 });
+  assert.deepEqual(r.writes, {});
+  assert.deepEqual(r.states, {});
+});
+
+test("KV off: the file is downloaded on every call and nothing is written", async () => {
+  let writes = 0;
+  const store = { ...NULL_STORE, setMany: async () => void writes++ };
+  const urls: string[] = [];
+  const fetcher = (async (url: string) => {
+    if (url !== EPSS_FILE_URL) return new Response(null, { status: 503 });
+    urls.push(url);
+    return new Response(goodFile());
+  }) as never;
+  const deps = { fetcher, epss: { ...FLOORS } };
+  for (let i = 0; i < 2; i++) {
+    const snap = await loadSignals(IDS, store, SCORED_MS + HOUR, deps);
+    assert.equal(snap.byCve["CVE-2024-10001"].epss.state, "scored");
+  }
+  assert.equal(urls.length, 2);
+  assert.equal(writes, 0);
+});
+
+test("a 503 with Retry-After pushes nextAt out by that long and keeps the stored record", async () => {
+  const f = fetcherOf(() => new Response(null, { status: 503, headers: { "retry-after": "1800" } }));
+  const rows = { "CVE-2024-10001": [0.5, 0.5] as [number, number] };
+  const r = await load({ epss: storedRecord({ rows }) }, SCORED_MS + HOUR, { fetcher: f.fetcher });
+  onlyCheck(r.writes);
+  assert.equal(JSON.parse(r.writes[KV_EPSS_CHECK_KEY]).nextAt, SCORED_MS + HOUR + 1800 * 1000);
+  const plain = await load({ epss: storedRecord({ rows }) }, SCORED_MS + HOUR, {
+    fetcher: fetcherOf(() => new Response(null, { status: 500 })).fetcher,
+  });
+  assert.equal(JSON.parse(plain.writes[KV_EPSS_CHECK_KEY]).nextAt, SCORED_MS + HOUR + SIGNAL_RETRY_MS);
+});
+
+test("the epss budget line carries counts only: ids and compressed bytes, rcW 0, no id, url or error text (D-10)", async () => {
+  const buf = goodFile();
+  const ok = await load({}, SCORED_MS + HOUR, { fetcher: serving(buf).fetcher });
+  assert.equal(ok.lines.length, 1);
+  const line = parseBudgetLine(ok.lines[0]);
+  assert.deepEqual({ ...line, ms: 0, cpuMs: 0 }, {
+    p: "epss", ok: 1, ms: 0, cpuMs: 0, n: 3, bytes: buf.length, rcW: 0, rcR: 0, kvCmd: 0,
+  });
+  const bad = await load({}, SCORED_MS + HOUR, { fetcher: serving(goodFile({ comment: null })).fetcher });
+  assert.equal(bad.lines.length, 1);
+  assert.equal(parseBudgetLine(bad.lines[0])?.ok, 0);
+  for (const line of [...ok.lines, ...bad.lines]) assert.doesNotMatch(line, /CVE|https?:|rejected|epss\.test/);
+});
+
+test("two refreshes at once each produce a complete, valid record (the last MSET wins)", async () => {
+  const buf = goodFile();
+  const [a, b] = await Promise.all([
+    load({}, SCORED_MS + HOUR, { fetcher: serving(buf).fetcher }),
+    load({}, SCORED_MS + 2 * HOUR, { fetcher: serving(buf).fetcher }),
+  ]);
+  for (const r of [a, b]) {
+    const rec = parseStoredEpss(r.writes[KV_EPSS_KEY]);
+    assert.deepEqual(Object.keys(rec?.rows ?? {}), IDS);
+  }
+});
+
+test("parseStoredEpss accepts a well-formed record and refuses anything else", () => {
+  const rec = parseStoredEpss(storedRecord());
+  assert.deepEqual(rec?.rows["CVE-2024-10001"], [0.5, 0.5]);
+  assert.equal(rec?.rows["CVE-2024-10002"], null);
+  assert.equal(Object.getPrototypeOf(rec?.rows), null);
+  const bad = (o: object) => JSON.stringify({ ...JSON.parse(storedRecord()), ...o });
+  for (const raw of [
+    null,
+    "{",
+    "[]",
+    bad({ v: 2 }),
+    bad({ scoreDate: "2026-02-30T00:00:00Z" }),
+    bad({ scoreDate: "2026-12-06" }),
+    bad({ modelVersion: "a,b" }),
+    bad({ fetchedAt: 1.5 }),
+    bad({ rows: [] }),
+    bad({ rows: { "not-a-cve": null } }),
+    bad({ rows: { "CVE-2024-10001": [1.5, 0.5] } }),
+    bad({ rows: { "CVE-2024-10001": [0.5] } }),
+    bad({ rows: { "CVE-2024-10001": "0.5" } }),
+    '{"v":1,"scoreDate":"2026-12-06T12:55:00Z","modelVersion":"v","fetchedAt":1,"rows":{"__proto__":null}}',
+    "x".repeat(1024 * 1024 + 1),
+  ]) {
+    assert.equal(parseStoredEpss(raw), null, String(raw).slice(0, 60));
+  }
+});
+
+test("CRLF line endings and a missing final newline are read", async () => {
+  const { gzipSync } = await import("node:zlib");
+  const text = ["#model_version:v1,score_date:" + SCORED_AT, "cve,epss,percentile", ...ROWS, "CVE-2000-1000,0.1,0.1", "CVE-2000-1001,0.1,0.1", "CVE-2000-1002,0.1,0.1"].join("\r\n");
+  const scan = await scanEpss(new Response(gzipSync(Buffer.from(text))).body!, new Set(IDS), SCORED_MS, FLOORS);
+  assert.equal(scan.rows, 5);
+  assert.deepEqual(scan.found.get("CVE-2024-10001"), [0.91, 0.99]);
 });

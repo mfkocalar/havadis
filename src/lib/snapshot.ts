@@ -1,16 +1,8 @@
 import { unstable_cache } from "next/cache";
-import { renderReadOps, withBudgetLine } from "./budgetLine.ts";
+import { withBudgetLine } from "./budgetLine.ts";
 import { fixtureCacheKey } from "./config/fixtureMode.ts";
 import { EDITION_CACHE_KEY, produceEdition, type OkEdition } from "./edition.ts";
-import {
-  KEV_REVALIDATE_SECONDS,
-  SSVC_CACHE_KEY,
-  SSVC_REVALIDATE_SECONDS,
-} from "./enrichment/config.ts";
-import { enrichCves, uniqueCves } from "./enrichment/enrich.ts";
-import { KEV_CACHE_KEY, produceKev } from "./enrichment/kev.ts";
-import { produceSsvcMeasured } from "./enrichment/ssvc.ts";
-import type { CacheableSsvcState, EnrichmentSnapshot, KevRead } from "./types.ts";
+import type { EnrichmentSnapshot } from "./types.ts";
 
 /**
  * The single read path the front page and the feed routes use (feeds since
@@ -70,29 +62,17 @@ import type { CacheableSsvcState, EnrichmentSnapshot, KevRead } from "./types.ts
  *    measurement: Vercel's CPU metric needed a paid add-on. The worst case of
  *    one regeneration per window all month is about 7.5% of the Hobby plan's
  *    4 hours of Active CPU (D-11).
- * 9. The KEV slim map is a second entry under KEV_CACHE_KEY with its own tag
- *    and a 6-hour window (D-12). It is read in parallel with the edition by
- *    `getFrontPageData`, never from inside another cached callback (a nested
- *    call bypasses the cache). EPSS is fetched at render, also outside every
- *    cached callback. KEV is non-fatal (item 7): `getKev` reports
- *    `unavailable` instead of throwing, and an outage never reads as "not
- *    listed" (ENR-03).
- * 10. SSVC is a per-CVE keyed seam (`cachedLookup`, Phase 7.2, D-12). The
- *    argument is a validated CVE ID and is part of the cache key, so there is
- *    one slim entry per CVE under SSVC_CACHE_KEY with its own tag and a window
- *    of SSVC_REVALIDATE_SECONDS. A throwing refresh keeps the stale entry, and a
- *    throw with no entry stores nothing; both were proven on a Vercel preview
- *    in Plan 07.2-01. It is called at render from `enrichCves`, never from
- *    inside another cached callback. Only `assessed` and `not-assessed` are ever
- *    stored (the producer throws on everything else). Every call of the
- *    producer, a miss or a stale refresh, logs exactly one budget line with p
- *    ssvc (numbers and the state enum only, never a CVE ID) and a cache hit
- *    logs nothing, so the re-fetch count is the number of p=ssvc lines in the
- *    production logs (src/lib/budgetLine.ts).
- * 11. In fixture mode (Phase 22) every key gets the -fixture suffix, applied in
- *    `cachedSnapshot` and `cachedLookup`, so a fixture entry can never be
- *    served under a live key (or the reverse) in `.next/cache` or a shared
- *    Runtime Cache; `npm run build:fixture` also starts from an empty `.next`.
+ * 9. The edition carries its own signal snapshot (`enrichment`, Phase 26 D-03),
+ *    so the page, the chips and the feeds read one entry and there is no
+ *    render-time join. The KEV and per-CVE SSVC Runtime Cache entries are gone
+ *    (ENR-13); `getFrontPageData` reads the one edition entry and logs one
+ *    render budget line.
+ * 10. In fixture mode (Phase 22) every key gets the -fixture suffix, plus the
+ *    variant name for the empty and outage variants, applied in
+ *    `cachedSnapshot`, so a fixture entry can never be served under a live key
+ *    (or the reverse), nor under another variant's key, in `.next/cache` or a
+ *    shared Runtime Cache; `npm run build:fixture` also starts from an empty
+ *    `.next`.
  */
 
 /** The shared cache window, and so the route's ISR window, in seconds. */
@@ -104,8 +84,7 @@ export const SNAPSHOT_TAG = "havadis-snapshot";
 /**
  * Generic seam over `unstable_cache`. `produce` must THROW to reject a
  * refresh: a returned value, even an empty one, overwrites the last good
- * entry for a full window, while a throw keeps it. Phase 7's KEV map reuses
- * this seam with its own key. Call arguments must never carry the clock
+ * entry for a full window, while a throw keeps it. Call arguments must never carry the clock
  * (they become part of the cache key and the cache would never hit), and it
  * must never be called from inside another `cachedSnapshot` callback (a
  * nested call bypasses the cache).
@@ -144,101 +123,26 @@ export async function getSnapshot(): Promise<OkEdition> {
   }
 }
 
-/** Cache tag carried by the KEV map entry; purging the edition tag never purges it. */
-export const KEV_TAG = "havadis-kev";
-
-// The callback's source text is part of the cache key: never edit this arrow
-// function, put logic in `produceKev` instead. The KEV key carries its own tag
-// so purging SNAPSHOT_TAG never purges it.
-const readKev = cachedSnapshot(KEV_CACHE_KEY, () => produceKev(Date.now()), {
-  revalidate: KEV_REVALIDATE_SECONDS,
-  tags: [KEV_TAG],
-});
-
-/**
- * Returns the shared cached KEV map. Never throws (KEV is non-fatal): when a
- * refresh is rejected and there is no previous map to fall back on, it returns
- * `unavailable`, which downstream reads as "unknown", never "not listed".
- */
-export async function getKev(): Promise<KevRead> {
-  try {
-    return { status: "ok", map: await readKev() };
-  } catch (err) {
-    console.error(
-      "getKev failed (no previous KEV map):",
-      err instanceof Error ? err.message : "unknown"
-    );
-    return { status: "unavailable" };
-  }
-}
-
-/** Cache tag carried by the per-CVE SSVC entries; purging the edition tag never purges them. */
-export const SSVC_TAG = "havadis-ssvc";
-
-/**
- * Generic seam over `unstable_cache` for a producer that takes arguments. The
- * arguments become part of the cache key, so callers pass only validated,
- * clock-free values (a CVE ID). The same failure policy as `cachedSnapshot`
- * holds: `produce` must THROW to reject a refresh, and a throw keeps the last
- * good entry. Never call it from inside another cached callback.
- */
-export function cachedLookup<A extends string[], T>(
-  key: string,
-  produce: (...args: A) => Promise<T>,
-  opts: { revalidate: number; tags: string[] }
-): (...args: A) => Promise<T> {
-  return unstable_cache(produce, [fixtureCacheKey(key)], opts);
-}
-
-/**
- * `produceSsvc` with its budget line, through `produceSsvcMeasured`. It runs
- * only when `unstable_cache` calls the producer (a miss or a stale refresh), so
- * every call logs exactly one budget line with p ssvc, holding numbers and the
- * state enum only and no CVE ID, and a cache hit logs nothing. It stays a LOCAL
- * function: the compiled arrow text below is part of the cache key, so moving
- * it to another file would change the key.
- */
-async function produceSsvcLogged(id: string): Promise<CacheableSsvcState> {
-  return produceSsvcMeasured(id);
-}
-
-// The callback's source text is part of the cache key: never edit this arrow
-// function, put logic in `produceSsvcLogged` and `produceSsvc`. The CVE ID is
-// the argument, so it is part of the key. The window must stay at or above 900.
-const readSsvc = cachedLookup(SSVC_CACHE_KEY, (id: string) => produceSsvcLogged(id), {
-  revalidate: SSVC_REVALIDATE_SECONDS,
-  tags: [SSVC_TAG],
-});
-
-/** What the front page renders: the cached edition plus its render-time enrichment. */
+/** What the front page renders: the cached edition and the signal snapshot it carries. */
 export type FrontPageData = {
   result: OkEdition;
   enrichment: EnrichmentSnapshot;
 };
 
 /**
- * The one read the page makes: the cached edition and the KEV map are read in
- * parallel (never one inside the other), then joined at render. The clock is
- * sampled once here, at the render boundary, because the page component may
- * not read it. Enrichment never removes an article. One render line (p render)
- * carries the modelled read operations for the PLAT-04 reads meter; it is not a
+ * The one read the page makes: the cached edition, whose own `enrichment` the
+ * chips and the notice use (Phase 26 D-03, IMP-06). One render line (p render)
+ * carries the modelled Runtime Cache read (the edition, 1); it is not a
  * producer line.
  */
 export async function getFrontPageData(): Promise<FrontPageData> {
   return withBudgetLine("render", async () => {
-    const [result, kev] = await Promise.all([getSnapshot(), getKev()]);
-    const now = Date.now();
-    const enrichment = await enrichCves(
-      uniqueCves(result.articles),
-      { kev, cardCves: result.articles.map((a) => a.cves) },
-      now,
-      { ssvc: { lookup: readSsvc } }
-    );
-    return { result, enrichment };
+    const result = await getSnapshot();
+    return { result, enrichment: result.enrichment };
   }, (data) => ({
-    n: data.enrichment.health.epss.requested,
+    n: Object.keys(data.enrichment.byCve).length,
     bytes: 0,
     rcW: 0,
-    rcR: renderReadOps(data.enrichment.health),
+    rcR: 1,
   }));
 }

@@ -15,6 +15,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { siteUrl } from "../src/lib/config/site.ts";
+import { SITEMAP_PATHS, builtSeoProblems } from "../src/lib/seo.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BUILT_APP = path.join(ROOT, ".next/server/app");
@@ -118,7 +119,7 @@ test("with SITE_URL set, no og, twitter or head link URL points at localhost", (
       if (href) urls.push(href);
     }
     for (const u of urls) {
-      assert.ok(!/localhost/i.test(u), `${page}: head URL points at localhost: ${u}`);
+      assert.ok(!/localhost|127\.0\.0\.1/i.test(u), `${page}: head URL points at localhost: ${u}`);
     }
   }
 });
@@ -151,8 +152,7 @@ test("no runtime image function exists under src (D-17)", () => {
   }
 });
 
-const HOME_DESCRIPTION =
-  "A public security newspaper for practitioners. Current cybersecurity coverage from curated sources, grouped by section and ranked by urgency.";
+const HOME_DESCRIPTION = "A source-independent security newspaper for security experts.";
 
 const TITLE_TABLE = [
   { page: "index", title: "Havadis: daily security news for practitioners", description: HOME_DESCRIPTION },
@@ -315,4 +315,56 @@ test("favicon.ico holds PNG frames of 16, 32 and 48 px", () => {
     const frame = ico.subarray(offset, offset + length);
     assert.deepEqual(pngSize(frame), { width: size, height: size }, `frame ${i} IHDR`);
   });
+});
+
+test("the masthead tagline moved to the meta description and /about (D-28)", () => {
+  const index = builtHtml("index");
+  const header = index.match(/<header[\s\S]*?<\/header>/)?.[0] ?? "";
+  assert.ok(header.length > 0, "the built index has a <header>");
+  assert.ok(!header.includes("source-independent"), "the masthead no longer carries the tagline");
+  assert.equal(metaContent(index, "description"), HOME_DESCRIPTION);
+  assert.ok(
+    builtHtml("about").includes("source-independent security newspaper"),
+    "/about keeps its source-independent security newspaper sentence",
+  );
+});
+
+function builtBody(name: string): string {
+  return readFileSync(path.join(BUILT_APP, name), "utf8");
+}
+
+test("the built sitemap lists the four public pages on SITE_URL, in order, and never localhost", () => {
+  const body = builtBody("sitemap.xml.body");
+  const locs = [...body.matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1]);
+  assert.ok(!body.includes("<lastmod>"), "no lastmod");
+  if (!process.env.SITE_URL?.trim()) {
+    assert.deepEqual(locs, [], "no SITE_URL: the sitemap is empty");
+    return;
+  }
+  const origin = new URL(siteUrl()).origin;
+  assert.deepEqual(
+    locs,
+    SITEMAP_PATHS.map((p) => siteUrl() + p),
+  );
+  for (const loc of locs) {
+    assert.equal(new URL(loc).origin, origin);
+    assert.ok(!/localhost|127\.0\.0\.1/.test(loc), `sitemap names localhost: ${loc}`);
+  }
+});
+
+test("the built robots.txt and sitemap.xml pass builtSeoProblems for this build's environment", () => {
+  const robots = builtBody("robots.txt.body");
+  assert.deepEqual(builtSeoProblems(robots, builtBody("sitemap.xml.body"), process.env), []);
+  if (process.env.VERCEL_ENV !== "production") {
+    assert.ok(robots.includes("Disallow: /"));
+    assert.ok(!robots.includes("Sitemap:"));
+  }
+});
+
+test("no built page carries a canonical link (D-36)", () => {
+  for (const page of PAGES) {
+    const html = builtHtml(page);
+    const head = html.slice(0, html.indexOf("</head>"));
+    assert.ok(!/<link\b[^>]*\brel="canonical"/.test(head), `${page}: canonical link present`);
+  }
 });

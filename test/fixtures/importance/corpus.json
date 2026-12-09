@@ -1,0 +1,736 @@
+{
+  "now": "2026-12-07T12:00:00.000Z",
+  "origin": "Real headlines captured 2026-12-05 to 2026-12-07 from the committed golden files test/fixtures/golden/real-2026-12-05.json and real-2026-11-09.json, the live JSON Feed of 2026-12-07 and the ZDI published-advisories RSS of 2026-12-07 (title, source, source type and CVE ids only), plus synthetic rows marked 'synthetic:' for cases no capture holds. Labels proposed by Claude from D-12 to D-16 and approved by the user at the plan 26-01 checkpoint (D-27).",
+  "rows": [
+    {
+      "id": "critique-kev-unlabelled",
+      "title": "U.S. CISA adds Acronis Backup flaw to its Known Exploited Vulnerabilities catalog",
+      "source": "Security Affairs",
+      "sourceType": "news",
+      "cves": [
+        "CVE-2026-87887"
+      ],
+      "signals": {
+        "CVE-2026-87887": {
+          "kev": {
+            "added": "2026-12-02"
+          }
+        }
+      },
+      "expect": {
+        "band": "critical",
+        "claim": null,
+        "incident": null,
+        "reason": "2026-11-10 critique case (D-09): an actively exploited story with no label. KEV listed 5 days before now (inside the 30-day window, D-17) makes it Critical from the signal alone; 'Known Exploited Vulnerabilities' is the catalog name, not a claim.",
+        "sentence": "In CISA KEV since 2 Dec · CVSS not yet scored"
+      },
+      "origin": "real: golden real-2026-12-05 (title, source, CVE). The 2026-11-10 critique headline itself was not preserved, so this real KEV headline stands in; the KEV date is a recorded input 5 days before now, not the real listing date."
+    },
+    {
+      "id": "critique-cvss-10",
+      "title": "TeamViewer Warns of Critical CVSS 10.0 Flaw That Could Allow Remote Code Execution",
+      "source": "The Hacker News",
+      "sourceType": "news",
+      "cves": [
+        "CVE-2026-125690"
+      ],
+      "signals": {
+        "CVE-2026-125690": {
+          "cvss": {
+            "score": 10,
+            "source": "CNA",
+            "version": "3.1"
+          }
+        }
+      },
+      "expect": {
+        "band": "high",
+        "claim": null,
+        "incident": null,
+        "reason": "2026-11-10 critique case (D-09): a CVSS 10.0 story was labelled HIGH with the reason 'Critical severity'. CVSS >= 9.0 is High, never Critical (D-19), and the reason reads as severity with its source. No exploitation is claimed.",
+        "sentence": "Severity: CVSS 10.0 (CNA, v3.1)"
+      },
+      "origin": "real: live feed 2026-12-07 (title, source, CVE). The 2026-11-10 critique headline itself was not preserved, so this real CVSS 10.0 headline stands in; the CVSS record is a recorded input."
+    },
+    {
+      "id": "neg-no-evidence",
+      "title": "Citrix patches NetScaler flaw, says there is no evidence of exploitation",
+      "source": "Bleeping Computer",
+      "sourceType": "news",
+      "cves": [
+        "CVE-2026-100001"
+      ],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "IMP-03 named phrase 'no evidence of exploitation': a negated claim raises nothing (D-16)."
+      },
+      "origin": "synthetic: IMP-03 names the phrase 'no evidence of exploitation'; no capture holds a headline with it."
+    },
+    {
+      "id": "neg-not-exploited",
+      "title": "Proof-of-concept code published for Veeam Backup flaw",
+      "summary": "Researchers released working code for the flaw. The vendor says the bug has not been exploited in the wild and urges customers to update.",
+      "source": "SecurityWeek",
+      "sourceType": "news",
+      "cves": [
+        "CVE-2026-100002"
+      ],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "IMP-03 named phrase 'not exploited' sits in the summary, not the title: a negation in the summary raises nothing (D-16)."
+      },
+      "origin": "synthetic: IMP-03 names the phrase 'not exploited'; no capture holds it, and the summary is written for the corpus, never publisher text."
+    },
+    {
+      "id": "zdi-initiative",
+      "title": "Trend Micro's Zero Day Initiative publishes details of three unpatched Veeam flaws",
+      "source": "Help Net Security",
+      "sourceType": "news",
+      "cves": [],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "IMP-03 named false trigger: the program name 'Zero Day Initiative' is not zero-day wording (D-15)."
+      },
+      "origin": "synthetic: IMP-03 names the phrase 'Zero Day Initiative' in news text; the captures only hold it as a source name."
+    },
+    {
+      "id": "zdi-0day",
+      "title": "ZDI-26-1069: (0Day) BusyBox ftpd Directory Traversal Arbitrary File Read and Write Vulnerability",
+      "source": "Zero Day Initiative Published Advisories",
+      "sourceType": "advisory",
+      "cves": [],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "RESEARCH Pitfall 2: '(0Day)' means disclosed without a vendor patch, not exploited; an advisory-source rule would otherwise make 56 of 200 ZDI items Critical."
+      },
+      "origin": "real: ZDI RSS 2026-12-07 (title, source, source type)"
+    },
+    {
+      "id": "zdi-0day-firebird",
+      "title": "ZDI-26-1068: (0Day) Firebird SQL SRP Authentication Bypass Vulnerability",
+      "source": "Zero Day Initiative Published Advisories",
+      "sourceType": "advisory",
+      "cves": [],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "Same '(0Day)' tag as zdi-0day (Pitfall 2): disclosed without a vendor patch, not exploited; 'Authentication Bypass' in the title is a flaw class, not a claim."
+      },
+      "origin": "real: ZDI RSS 2026-12-07"
+    },
+    {
+      "id": "zdi-0day-deepspeed",
+      "title": "ZDI-26-1065: (0Day) DeepSpeed _get_zero_stage Deserialization of Untrusted Data Remote Code Execution Vulnerability",
+      "source": "Zero Day Initiative Published Advisories",
+      "sourceType": "advisory",
+      "cves": [],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "'(0Day)' tag plus 'Remote Code Execution': neither raises a band (D-15, D-16)."
+      },
+      "origin": "real: ZDI RSS 2026-12-07"
+    },
+    {
+      "id": "zdi-advisory-freebsd",
+      "title": "ZDI-26-1181: FreeBSD Kernel AF_UNIX Use-After-Free Local Privilege Escalation Vulnerability",
+      "source": "Zero Day Initiative Published Advisories",
+      "sourceType": "advisory",
+      "cves": [
+        "CVE-2026-127759"
+      ],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "A patched ZDI advisory with a CVE and no signal: a CVE alone raises nothing (D-16)."
+      },
+      "origin": "real: golden real-2026-12-05"
+    },
+    {
+      "id": "binance-denial",
+      "title": "Binance denies data breach after alleged ShinyHunters claims",
+      "source": "Bleeping Computer",
+      "sourceType": "news",
+      "cves": [],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "A denial is not an incident: 'denies data breach' must not read as a breach claim."
+      },
+      "origin": "real: golden real-2026-11-09"
+    },
+    {
+      "id": "openemr-question",
+      "title": "Attackers exploit OpenEMR vulnerabilities that CISA KEV doesn’t even mention?",
+      "source": "DataBreaches.net",
+      "sourceType": "news",
+      "cves": [],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "JUDGEMENT: question form with 'CISA KEV' in the text; read on its own it is not a statement of exploitation. The OpenEMR story still reaches High through the Bleeping Computer and CyberScoop rows (cluster claim)."
+      },
+      "origin": "real: golden real-2026-12-05"
+    },
+    {
+      "id": "sonicwall-possible",
+      "title": "CISA Flags SonicWall SonicOS MFA Bypass Flaw Amid Reports of Possible Exploitation",
+      "source": "The Hacker News",
+      "sourceType": "news",
+      "cves": [
+        "CVE-2026-19868"
+      ],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "JUDGEMENT: 'Amid Reports of Possible Exploitation' is hedged wording; 'possible' is not a claim of exploitation."
+      },
+      "origin": "real: golden real-2026-11-09"
+    },
+    {
+      "id": "roundup-weekly-recap",
+      "title": "⚡ Weekly Recap: SSHole Exploited, APT Root RCE, Robot Takeovers, 15K Hacked Sites, and More",
+      "source": "The Hacker News",
+      "sourceType": "news",
+      "cves": [],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "Roundups never claim: 'Exploited' names one item of many (D-16)."
+      },
+      "origin": "real: golden real-2026-11-09"
+    },
+    {
+      "id": "roundup-in-other-news",
+      "title": "In Other News: Exploited Veeam Bugs, AI-Assisted Linux Hacking, PLC2Shell Vulnerabilities",
+      "source": "SecurityWeek",
+      "sourceType": "news",
+      "cves": [],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "Roundups never claim: 'Exploited Veeam Bugs' names one item of many (D-16)."
+      },
+      "origin": "real: golden real-2026-12-05"
+    },
+    {
+      "id": "uk-ransom-ban",
+      "title": "UK Advances Targeted Ransomware Payment Ban",
+      "source": "SecurityWeek",
+      "sourceType": "news",
+      "cves": [],
+      "independentPublishers": 2,
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "JUDGEMENT: policy, not an incident. 'Ransomware' wording with 2 independent publishers must not raise (D-14 needs an incident)."
+      },
+      "origin": "real: golden real-2026-12-05"
+    },
+    {
+      "id": "artexpot-honeypot",
+      "title": "ArtexPot honeypot exploits ARTEX AI flaws to hack back attackers",
+      "source": "Bleeping Computer",
+      "sourceType": "news",
+      "cves": [],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "JUDGEMENT: 'exploits' is the honeypot's action against attackers, with no vulnerability or victim context."
+      },
+      "origin": "real: live feed 2026-12-07"
+    },
+    {
+      "id": "patch-now",
+      "title": "TeamViewer urges customers to patch max severity RCE chain",
+      "source": "Bleeping Computer",
+      "sourceType": "news",
+      "cves": [],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "'Urges customers to patch' promotes nothing (D-15); the title carries no exploitation claim and no recorded signal."
+      },
+      "origin": "real: live feed 2026-12-07"
+    },
+    {
+      "id": "cve-only",
+      "title": "CVE-2026-144226 - Incorrect default permissions on local data stores in Kiro Crew",
+      "source": "AWS Security Bulletins",
+      "sourceType": "advisory",
+      "cves": [
+        "CVE-2026-144226"
+      ],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "A headline that only names a CVE, no other signal (D-16)."
+      },
+      "origin": "real: golden real-2026-12-05"
+    },
+    {
+      "id": "zero-day-vendor",
+      "title": "2026-023: Critical Zero-Day Vulnerability in Microsoft Exchange Server",
+      "source": "CERT-EU Security Advisories",
+      "sourceType": "cert",
+      "cves": [
+        "CVE-2026-145693"
+      ],
+      "expect": {
+        "band": "critical",
+        "claim": "authority",
+        "incident": null,
+        "reason": "A CERT says zero-day: an authority claim, KEV and SSVC hold nothing for the CVE, so Critical (D-12, D-15)."
+      },
+      "origin": "real: live feed 2026-12-07"
+    },
+    {
+      "id": "zero-day-news",
+      "title": "Another Acronis Backup Plugin Zero-Day Exploited in Attacks",
+      "source": "SecurityWeek",
+      "sourceType": "news",
+      "cves": [],
+      "expect": {
+        "band": "high",
+        "claim": "news",
+        "incident": null,
+        "reason": "A news source says zero-day and exploited, no vendor, CERT, KEV or SSVC backing: High, reported (D-13, D-15)."
+      },
+      "origin": "real: golden real-2026-12-05"
+    },
+    {
+      "id": "cisco-emergency-distrust",
+      "title": "Cisco Informational for Emergency Distrust of eMudhra Root and Intermediate Certificate Authorities",
+      "source": "Cisco Security Advisories",
+      "sourceType": "advisory",
+      "cves": [],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "'Emergency' here is a certificate distrust notice, not a CISA or CERT emergency directive (D-15)."
+      },
+      "origin": "real: golden real-2026-12-05"
+    },
+    {
+      "id": "openemr-bleeping",
+      "title": "OpenEMR healthcare software bugs exploited for credential theft",
+      "source": "Bleeping Computer",
+      "sourceType": "news",
+      "cves": [],
+      "expect": {
+        "band": "high",
+        "claim": "news",
+        "incident": null,
+        "reason": "A news source says the bugs are exploited, no authority backing: High (D-13)."
+      },
+      "origin": "real: golden real-2026-12-05"
+    },
+    {
+      "id": "openemr-cyberscoop",
+      "title": "Attackers move swiftly to exploit flaws in OpenEMR, open-source tool that serves 200 million patients",
+      "source": "CyberScoop",
+      "sourceType": "news",
+      "cves": [],
+      "expect": {
+        "band": "high",
+        "claim": "news",
+        "incident": null,
+        "reason": "A news source says attackers exploit the flaws: High (D-13)."
+      },
+      "origin": "real: golden real-2026-12-05"
+    },
+    {
+      "id": "sonicwall-exploited-helpnet",
+      "title": "Exploited SonicWall SSL-VPN flaw lets attackers bypass SAML-enforced MFA (CVE-2026-19868)",
+      "source": "Help Net Security",
+      "sourceType": "news",
+      "cves": [
+        "CVE-2026-19868"
+      ],
+      "expect": {
+        "band": "high",
+        "claim": "news",
+        "incident": null,
+        "reason": "A news source states exploitation outright, a contrast to the hedged sonicwall-possible: High (D-13)."
+      },
+      "origin": "real: golden real-2026-11-09"
+    },
+    {
+      "id": "veeam-exploiting",
+      "title": "Hackers now exploiting critical Veeam flaws patched in August",
+      "source": "Bleeping Computer",
+      "sourceType": "news",
+      "cves": [],
+      "expect": {
+        "band": "high",
+        "claim": "news",
+        "incident": null,
+        "reason": "'Now exploiting' from a news source: High (D-13)."
+      },
+      "origin": "real: golden real-2026-12-05"
+    },
+    {
+      "id": "sshole-exploit",
+      "title": "Hackers exploit SSHole OpenSSH flaw to breach Linux systems",
+      "source": "Bleeping Computer",
+      "sourceType": "news",
+      "cves": [
+        "CVE-2026-123158"
+      ],
+      "expect": {
+        "band": "high",
+        "claim": "news",
+        "incident": null,
+        "reason": "'Hackers exploit' a named flaw from a news source: High (D-13)."
+      },
+      "origin": "real: golden real-2026-11-09"
+    },
+    {
+      "id": "plex2shell-qnap",
+      "title": "Plex2Shell Exploited Against QNAP NAS Users",
+      "source": "SecurityWeek",
+      "sourceType": "news",
+      "cves": [],
+      "expect": {
+        "band": "high",
+        "claim": "news",
+        "incident": null,
+        "reason": "'Exploited Against' users from a news source: High (D-13)."
+      },
+      "origin": "real: golden real-2026-11-09"
+    },
+    {
+      "id": "web3auth-exploited",
+      "title": "Web3Auth Flaw Exploited to Steal Keplr Crypto, Provider Empties Other Wallets for Safety",
+      "source": "The Hacker News",
+      "sourceType": "news",
+      "cves": [],
+      "expect": {
+        "band": "high",
+        "claim": "news",
+        "incident": null,
+        "reason": "'Flaw Exploited' from a news source: High (D-13)."
+      },
+      "origin": "real: golden real-2026-11-09"
+    },
+    {
+      "id": "pingidm-exploited",
+      "title": "Critical PingIDM Vulnerabilities Exploited in Attacks",
+      "source": "SecurityWeek",
+      "sourceType": "news",
+      "cves": [],
+      "expect": {
+        "band": "high",
+        "claim": "news",
+        "incident": null,
+        "reason": "'Exploited in Attacks' from a news source: High (D-13); 'Critical' is severity wording and adds nothing (D-16)."
+      },
+      "origin": "real: live feed 2026-12-07"
+    },
+    {
+      "id": "cisa-kev-catalog-add",
+      "title": "CISA Adds Three Known Exploited Vulnerabilities to Catalog",
+      "source": "CISA Alerts",
+      "sourceType": "cert",
+      "cves": [
+        "CVE-2026-80325",
+        "CVE-2026-80326",
+        "CVE-2026-139934"
+      ],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "JUDGEMENT: 'Known Exploited' is the KEV catalog name. The band for these CVEs comes from the KEV signal (D-17), not from text, so the text rule must not fire."
+      },
+      "origin": "real: golden real-2026-12-05"
+    },
+    {
+      "id": "ccc-jetbrains-advisory",
+      "title": "JetBrains security advisory (AV26-1224) – Update 1",
+      "source": "CCCS Alerts and Advisories",
+      "sourceType": "cert",
+      "cves": [
+        "CVE-2026-136858"
+      ],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "A CERT advisory title carries no claim of exploitation."
+      },
+      "origin": "real: golden real-2026-12-05"
+    },
+    {
+      "id": "apache-critical-9-8",
+      "title": "Apache Warns of Critical 9.8-Rated Submarine Vulnerability With No Patch Planned",
+      "source": "The Hacker News",
+      "sourceType": "news",
+      "cves": [
+        "CVE-2026-129817"
+      ],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "'Critical 9.8-Rated' in the title with no recorded CVSS: severity text no longer raises a band (D-16)."
+      },
+      "origin": "real: live feed 2026-12-07"
+    },
+    {
+      "id": "chrome-21-critical",
+      "title": "21 critical vulnerabilities in the latest Chrome update",
+      "source": "Malwarebytes Blog",
+      "sourceType": "vendor",
+      "cves": [],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "'critical vulnerabilities' is severity wording, not exploitation (D-16)."
+      },
+      "origin": "real: golden real-2026-12-05"
+    },
+    {
+      "id": "codesys-at-risk",
+      "title": "Millions of PLCs At Risk From 40 New CODESYS Bugs",
+      "source": "Dark Reading",
+      "sourceType": "news",
+      "cves": [],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "'At Risk' is exposure, not exploitation."
+      },
+      "origin": "real: golden real-2026-12-05"
+    },
+    {
+      "id": "zimbra-unpatched",
+      "title": "New Unpatched Zimbra Flaw Lets Hackers Keep Mailbox Access Even After Password Resets",
+      "source": "The Hacker News",
+      "sourceType": "news",
+      "cves": [],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "'Unpatched' and 'lets hackers' describe capability, not observed exploitation."
+      },
+      "origin": "real: golden real-2026-12-05"
+    },
+    {
+      "id": "detection-gap-exploiting",
+      "title": "The Detection Gap AI-driven Attackers Are Exploiting—And How to Close It",
+      "source": "The Hacker News",
+      "sourceType": "news",
+      "cves": [],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "'Exploiting' acts on a detection gap, not a vulnerability: no claim."
+      },
+      "origin": "real: live feed 2026-12-07"
+    },
+    {
+      "id": "ncsc-urgent-pqc",
+      "title": "NCSC advises urgent action on migration to post-quantum cryptography",
+      "source": "NCSC-UK",
+      "sourceType": "cert",
+      "cves": [],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "'Urgent action' from a CERT about migration is not an exploitation claim or an emergency directive (D-15)."
+      },
+      "origin": "real: golden real-2026-12-05"
+    },
+    {
+      "id": "breach-doordash-4",
+      "title": "DoorDash breached by attackers using AI, user data accessed",
+      "source": "Help Net Security",
+      "sourceType": "news",
+      "cves": [],
+      "independentPublishers": 4,
+      "expect": {
+        "band": "high",
+        "claim": null,
+        "incident": "breach",
+        "reason": "A breach story with no CVE and 4 independent publishers (Phase 25 truth group): High (D-14)."
+      },
+      "origin": "real: golden real-2026-12-05"
+    },
+    {
+      "id": "breach-woolworths-1",
+      "title": "Woolworths discloses data breach affecting up to 14 million Australians",
+      "source": "Bleeping Computer",
+      "sourceType": "news",
+      "cves": [],
+      "independentPublishers": 1,
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": "breach",
+        "reason": "A breach story with no CVE and 1 independent publisher: normal (D-14)."
+      },
+      "origin": "real: golden real-2026-12-05"
+    },
+    {
+      "id": "control-hivemind",
+      "title": "Kaspersky uncovers new HiveMind backdoor targeting Russia and Belarus",
+      "source": "Security Affairs",
+      "sourceType": "news",
+      "cves": [],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "Control: a malware report with no claim, no CVE, no incident wording."
+      },
+      "origin": "real: golden real-2026-12-05"
+    },
+    {
+      "id": "control-huntress-ahsay",
+      "title": "Inside an AhsayCBS Intrusion: Hidden Webshells, a CryptoMiner, and a C2 Implant",
+      "source": "Huntress Blog",
+      "sourceType": "vendor",
+      "cves": [],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "A vendor research blog (RESEARCH Pitfall 3): the title carries no exploitation claim, so a vendor source alone raises nothing."
+      },
+      "origin": "real: golden real-2026-11-09"
+    },
+    {
+      "id": "control-quantum-roadmap",
+      "title": "Preparing For The Quantum Era: An Executive Roadmap For Post-Quantum Cryptography",
+      "source": "Zscaler ThreatLabz",
+      "sourceType": "vendor",
+      "cves": [],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "Control: a vendor roadmap piece, no claim."
+      },
+      "origin": "real: golden real-2026-12-05"
+    },
+    {
+      "id": "control-squid",
+      "title": "Friday Squid Blogging: Giant Squid in Newfoundland",
+      "source": "Schneier on Security",
+      "sourceType": "research",
+      "cves": [],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "Control: a research-type source with no security content."
+      },
+      "origin": "real: golden real-2026-12-05"
+    },
+    {
+      "id": "cisa-emergency-directive",
+      "title": "CISA issues Emergency Directive 26-03 ordering agencies to mitigate Fortinet FortiOS flaw",
+      "source": "CISA Alerts",
+      "sourceType": "cert",
+      "cves": [
+        "CVE-2026-100003"
+      ],
+      "expect": {
+        "band": "critical",
+        "claim": "authority",
+        "incident": null,
+        "reason": "A CISA emergency directive counts as a CERT claim (D-15): Critical, speaker CISA; KEV and SSVC hold nothing for the CVE (D-12)."
+      },
+      "origin": "synthetic: no capture holds a CISA emergency directive headline (D-15)."
+    },
+    {
+      "id": "ransomware-1-publisher",
+      "title": "Ransomware gang claims attack on Midwest school district",
+      "source": "DataBreaches.net",
+      "sourceType": "news",
+      "cves": [],
+      "independentPublishers": 1,
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": "ransomware",
+        "reason": "Ransomware wording with 1 independent publisher: normal (D-14)."
+      },
+      "origin": "synthetic: no capture holds a ransomware incident headline (D-14)."
+    },
+    {
+      "id": "ransomware-3-publishers",
+      "title": "Ransomware attack halts operations at regional hospital network",
+      "source": "The Record",
+      "sourceType": "news",
+      "cves": [],
+      "independentPublishers": 3,
+      "expect": {
+        "band": "high",
+        "claim": null,
+        "incident": "ransomware",
+        "reason": "Ransomware wording, no CVE, 3 independent publishers: High (D-14).",
+        "sentence": "Ransomware incident · reported by 3 independent publishers"
+      },
+      "origin": "synthetic: no capture holds a ransomware incident headline (D-14)."
+    },
+    {
+      "id": "supply-chain-2-publishers",
+      "title": "Trojanized npm package hits hundreds of projects in supply chain attack",
+      "source": "Bleeping Computer",
+      "sourceType": "news",
+      "cves": [],
+      "independentPublishers": 2,
+      "expect": {
+        "band": "high",
+        "claim": null,
+        "incident": "supply-chain",
+        "reason": "Supply-chain wording, no CVE, 2 independent publishers (the D-14 boundary): High."
+      },
+      "origin": "synthetic: no capture holds a supply-chain incident headline (D-14); this row also pins the boundary of 2 publishers."
+    },
+    {
+      "id": "patch-now-literal",
+      "title": "Patch now: Citrix NetScaler flaw needs immediate update",
+      "source": "Help Net Security",
+      "sourceType": "news",
+      "cves": [
+        "CVE-2026-100004"
+      ],
+      "expect": {
+        "band": "normal",
+        "claim": null,
+        "incident": null,
+        "reason": "The literal wording 'patch now' / 'immediate update' promotes nothing (D-15); the real patch-now row says 'urges customers to patch'."
+      },
+      "origin": "synthetic: no capture holds the literal 'patch now' wording (D-15)."
+    }
+  ]
+}

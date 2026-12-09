@@ -5,13 +5,15 @@ import { useReaderState } from "@/components/useReaderState";
 import { stepIndex, triageActionForKey, type TriageKeyAction } from "@/lib/triageKeys";
 
 /**
- * Keyboard triage for the front page: j / k move focus to the next or
+ * Keyboard triage for the front page: / focuses the search box and selects its
+ * text, j / k move focus to the next or
  * previous visible story's headline link, f and r press that story's own Flag
  * and Read buttons (so a shortcut does exactly what a click does, through the
  * same reader store). Renders no DOM.
  *
- * "Visible" means rendered: rows hidden by a filter, a collapsed section or
- * the six-row cap are skipped, because they have no client rects. When r
+ * Rows are the story tbodies of the front-page table. "Visible" means
+ * rendered: rows hidden by a filter are skipped, because they have no client
+ * rects (there is no collapsed section or six-row cap any more). When r
  * hides the focused row (Unread only is on), focus moves on to the next
  * visible story so the pass can continue.
  *
@@ -21,7 +23,7 @@ import { stepIndex, triageActionForKey, type TriageKeyAction } from "@/lib/triag
  * server already rendered, so the route stays static (T-01-07).
  */
 
-const ROW_SELECTOR = "main article";
+const ROW_SELECTOR = "main tbody[data-story]";
 
 function visibleRows(): HTMLElement[] {
   return [...document.querySelectorAll<HTMLElement>(ROW_SELECTOR)].filter(
@@ -30,14 +32,20 @@ function visibleRows(): HTMLElement[] {
 }
 
 function focusRow(row: HTMLElement | undefined) {
-  const link = row?.querySelector<HTMLElement>("h3 a");
+  const link = row?.querySelector<HTMLElement>("h2 a");
   if (!link) return;
   link.focus({ preventScroll: true });
-  // `scroll-padding-top` (globals.css) keeps the row clear of the sticky strip.
+  // `scroll-padding-top` (globals.css) keeps the focused row clear of the frame's 8 px gutter; nothing is pinned over main.
   link.scrollIntoView({ block: "nearest" });
 }
 
 function handle(action: TriageKeyAction) {
+  if (action === "search") {
+    const input = document.querySelector<HTMLInputElement>("input[data-search-input]");
+    input?.focus();
+    input?.select();
+    return;
+  }
   const rows = visibleRows();
   const active = document.activeElement;
   const current = active ? rows.findIndex((row) => row.contains(active)) : -1;

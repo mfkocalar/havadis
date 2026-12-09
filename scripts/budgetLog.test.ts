@@ -335,6 +335,32 @@ test("renderTable gives a byte-identical string for shuffled rows", () => {
   assert.match(first, /^coverage: 1440\/1440 min \(100\.0%\)/);
 });
 
+const SHARE_OPTS = { allot: { rcWrites: 200000, rcReads: 1000000, kv: 500000, cpuS: 14400 } };
+const shareLine = (rows: Row[]) =>
+  renderTable(fullDay(rows), SHARE_OPTS).split("\n").find((l) => l.startsWith("critical share"));
+
+test("renderTable reports the median and maximum Critical share over ok edition lines that carry crit (D-26)", () => {
+  const rows = [
+    brow("edition", 0, "e1", { n: 50, crit: 2 }),
+    brow("edition", 15, "e2", { n: 50, crit: 5 }),
+    brow("edition", 30, "e3", { n: 40, crit: 0 }),
+    brow("edition", 45, "e4", { n: 50, crit: 40, ok: 0 }),
+  ];
+  assert.equal(shareLine(rows), "critical share (D-26): median 4.0%, max 10.0% over 3 edition lines");
+});
+
+test("renderTable says no edition line carries crit when none does, and old lines still render (D-26)", () => {
+  const rows = [brow("edition", 0, "e1", { n: 50 }), brow("kev", 0, "k1")];
+  assert.equal(shareLine(rows), "critical share (D-26): no edition line carries crit");
+});
+
+test("renderTable has a cve row after epss that counts cve lines (D-10)", () => {
+  const out = renderTable(fullDay([brow("cve", 0, "c1", { n: 16, bytes: 2900, rcW: 0 })]), SHARE_OPTS).split("\n");
+  const cve = out.findIndex((l) => l.startsWith("| cve |"));
+  assert.ok(cve > out.findIndex((l) => l.startsWith("| epss |")));
+  assert.ok(out[cve].startsWith("| cve | 1.0 | 1/0 |"), out[cve]);
+});
+
 test("the Upstash row is NOT-MEASURED while every kvCmd is 0 and never reads OK", () => {
   const rows = fullDay([brow("edition", 0, "e1"), brow("kev", 0, "k1")]);
   const opts = { allot: { rcWrites: 200000, rcReads: 1000000, kv: 500000, cpuS: 14400 } };

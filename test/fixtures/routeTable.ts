@@ -30,4 +30,6 @@ export const ROUTE_TABLE: Readonly<Record<string, RouteExpectation>> = {
   "/icon.svg": false,
   "/apple-icon.png": false,
   "/manifest.webmanifest": false,
+  "/sitemap.xml": false,
+  "/robots.txt": false,
 };

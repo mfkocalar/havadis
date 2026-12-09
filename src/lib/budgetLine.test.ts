@@ -4,11 +4,9 @@ import {
   BUDGET_PREFIX,
   formatBudgetLine,
   parseBudgetLine,
-  renderReadOps,
   withBudgetLine,
   type BudgetLine,
 } from "./budgetLine.ts";
-import type { EnrichmentHealth } from "./types.ts";
 
 /**
  * Hermetic tests of the budget line (PLAT-04, D-02, D-13): an injected `emit`
@@ -33,6 +31,7 @@ const PRODUCERS: BudgetLine[] = [
   { ...BASE, p: "kev", n: 1500, bytes: 180000 },
   { ...BASE, p: "ssvc", n: 1, bytes: 90, st: "assessed" },
   { ...BASE, p: "epss", n: 120, bytes: 40000, rcW: 3 },
+  { ...BASE, p: "cve", n: 100, bytes: 31000, rcW: 0 },
   { ...BASE, p: "render", n: 120, bytes: 0, rcW: 0, rcR: 19 },
 ];
 
@@ -121,6 +120,60 @@ for (const [name, text] of BAD_CASES) {
 
 test("parse: an ssvc line with an unknown st is rejected", () => {
   assert.equal(parseBudgetLine(wire({ ...OK_FIELDS, p: "ssvc", st: "weird" })), null);
+});
+
+test("parse: a cve line carries the plain key set, st on it is rejected, and an old ssvc line still parses (D-10)", () => {
+  const cve = { ...BASE, p: "cve", n: 100, bytes: 31000, rcW: 0 } as BudgetLine;
+  assert.deepStrictEqual(parseBudgetLine(formatBudgetLine(cve)), cve);
+  assert.equal(parseBudgetLine(wire({ ...cve, st: "assessed" })), null);
+  assert.equal(formatBudgetLine({ ...cve, st: "assessed" }).includes('"st"'), false);
+  const oldSsvc = wire({ p: "ssvc", ok: 1, ms: 40, cpuMs: 2, n: 1, bytes: 90, rcW: 1, rcR: 0, kvCmd: 0, st: "assessed" });
+  assert.deepStrictEqual(parseBudgetLine(oldSsvc)?.st, "assessed");
+});
+
+test("format: an edition line with crit ends with crit, and crit -1, NaN and 2.6 write 0, 0 and 3 (D-26)", () => {
+  const text = formatBudgetLine({ ...BASE, crit: 3 });
+  assert.ok(text.endsWith('"kvCmd":0,"crit":3}'));
+  for (const [given, written] of [[-1, 0], [Number.NaN, 0], [2.6, 3]] as const) {
+    assert.equal(parseBudgetLine(formatBudgetLine({ ...BASE, crit: given }))?.crit, written);
+  }
+});
+
+test("format: an edition line without crit writes no crit key, and crit on other producers is dropped (D-26)", () => {
+  assert.equal(formatBudgetLine(BASE).includes("crit"), false);
+  for (const p of ["kev", "ssvc", "epss", "cve", "render"] as const) {
+    assert.equal(formatBudgetLine({ ...BASE, p, crit: 2 }).includes("crit"), false);
+  }
+});
+
+test("parse: an edition line with crit or an old one without it round-trips unchanged (D-26)", () => {
+  for (const line of [{ ...BASE, crit: 3 }, { ...BASE, crit: 0 }, BASE]) {
+    const text = formatBudgetLine(line);
+    assert.deepStrictEqual(parseBudgetLine(text), line);
+    assert.equal(formatBudgetLine(parseBudgetLine(text) as BudgetLine), text);
+  }
+});
+
+test("parse: an edition crit of a string, a float or a negative, crit before kvCmd, and crit on any other producer are rejected (D-26, T-26-30)", () => {
+  const withCrit = { ...BASE, crit: 3 } as Record<string, unknown>;
+  assert.equal(parseBudgetLine(wire({ ...withCrit, crit: "3" })), null);
+  assert.equal(parseBudgetLine(wire({ ...withCrit, crit: 3.5 })), null);
+  assert.equal(parseBudgetLine(wire({ ...withCrit, crit: -1 })), null);
+  const { kvCmd, crit, ...rest } = withCrit;
+  assert.equal(parseBudgetLine(wire({ ...rest, crit, kvCmd })), null);
+  for (const p of ["kev", "ssvc", "epss", "cve", "render"]) {
+    assert.equal(parseBudgetLine(wire({ ...withCrit, p, ...(p === "ssvc" ? { st: "assessed" } : {}) })), null);
+  }
+});
+
+test("withBudgetLine: crit from describe is emitted on success and never on failure (D-26)", async () => {
+  const lines: string[] = [];
+  await withBudgetLine("edition", async () => 1, () => ({ n: 5, bytes: 1, rcW: 1, crit: 2 }), (l) => lines.push(l));
+  await assert.rejects(
+    withBudgetLine("edition", async () => { throw new Error("x"); }, () => ({ n: 5, bytes: 1, rcW: 1, crit: 2 }), (l) => lines.push(l))
+  );
+  assert.equal(parseBudgetLine(lines[0])?.crit, 2);
+  assert.equal(lines[1].includes("crit"), false);
 });
 
 test("parse: trailing whitespace is tolerated", () => {
@@ -308,26 +361,4 @@ test("withBudgetLine: the default emit writes one console.info line", async (t) 
   );
   assert.equal(info.mock.calls.length, 1);
   assert.equal(parseBudgetLine(String(info.mock.calls[0].arguments[0]))?.p, "kev");
-});
-
-function health(ssvcRequested: number, epssRequested: number): EnrichmentHealth {
-  return {
-    kev: { status: "ok", fetchedAt: null },
-    epss: { status: "ok", requested: epssRequested, unavailable: 0 },
-    ssvc: { status: "ok", requested: ssvcRequested, unavailable: 0 },
-  };
-}
-
-test("renderReadOps: 16 SSVC and 16 EPSS candidates model 19 reads", () => {
-  assert.equal(renderReadOps(health(16, 16)), 19);
-});
-
-test("renderReadOps: SSVC lookups are capped at 100", () => {
-  assert.equal(renderReadOps(health(150, 0)), 102);
-});
-
-test("renderReadOps: EPSS batches round up and are capped at 500 ids", () => {
-  assert.equal(renderReadOps(health(0, 50)), 3);
-  assert.equal(renderReadOps(health(0, 51)), 4);
-  assert.equal(renderReadOps(health(0, 501)), 12);
 });

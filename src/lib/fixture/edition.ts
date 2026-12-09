@@ -34,6 +34,27 @@ export const FIXTURE_TWELVE_CVE_TITLE =
 /** The title of the one story whose summary is the empty string. */
 export const FIXTURE_EMPTY_SUMMARY_TITLE = "Fixture Executive Digest runs a short item with no summary at all";
 
+/** Phase 26 (D-09): the 2026-11-10 critique case where attackers exploit a recently KEV-listed CVE. */
+export const FIXTURE_KEV_CRITIQUE_TITLE = "Fixture CERT says attackers exploit CVE-2099-10101 in the Zorblax file gateway";
+
+/** Phase 26 (D-09): the critique case whose only signal is CVSS 10.0, so it is High, never "Critical severity". */
+export const FIXTURE_CVSS_CRITIQUE_TITLE = "Fixture Wire reports a CVSS 10.0 flaw, CVE-2099-10102, in the Quillmeet meeting tool";
+
+/** Phase 26: the lead title of the every-part story (two sources, the same two subject CVEs, 2 independent publishers). */
+export const FIXTURE_EVERY_PART_TITLE = "Fixture Ministry Bulletin confirms CVE-2099-10201 and CVE-2099-10202 flaws in the Brindle edge gateway";
+
+/** Phase 26: the story whose CVSS source reads unavailable while EPSS raises it. */
+export const FIXTURE_CVSS_UNAVAILABLE_TITLE = "Fixture Intel Brief tracks a flaw, CVE-2099-10301, in the Tarnwick chat server";
+
+/**
+ * D-43: the worst-case Normal row's lead title (ASCII, no exploitation, attack,
+ * ransomware or incident wording, so it stays Normal). Its outlet name is longer
+ * than every registry source name and its tier the widest, so the 120 and 140 px
+ * row gates and the source-name cap are measured on it.
+ */
+export const FIXTURE_WORST_CASE_TITLE =
+  "Fixture Vulnerability and Threat Research Desk documents CVE-2099-10401, a flaw in the Harrowgate deployment console used by fictional teams";
+
 /** One fictional incident reported by five sources: five URLs, five titles that normalise differently, one story once clustered (DUP-01). */
 export const FIXTURE_CLUSTER_TITLES: readonly string[] = [
   "Fixtureland Freight confirms breach of its dispatch portal",
@@ -60,16 +81,20 @@ const CERT: FixtureSource = { host: "cert", source: "Fixture CERT", sourceTier: 
 const MINISTRY: FixtureSource = { host: "ministry", source: "Fixture Ministry Bulletin", sourceTier: "Government", sourceType: "government" };
 const VENDOR: FixtureSource = { host: "vendor", source: "Fixture Vendor Blog", sourceTier: "Enterprise Security", sourceType: "vendor" };
 const INTEL: FixtureSource = { host: "intel", source: "Fixture Intel Brief", sourceTier: "Threat Intelligence", sourceType: "research" };
+const RESEARCH_DESK: FixtureSource = { host: "researchdesk", source: "Fixture Vulnerability and Threat Research Desk", sourceTier: "Enterprise Security", sourceType: "advisory" };
 const DIGEST: FixtureSource = { host: "digest", source: "Fixture Executive Digest", sourceTier: "Executive News", sourceType: "news" };
 
 /**
  * Fictional mentioned CVEs by story slug (ENR-09): ten for the twelve-CVE
  * story (shows 3 and "and 7 more"), one for the login-library story. They are
- * absent from every title and summary, so they can never become chips.
+ * absent from every title and summary, so they can never become chips. The
+ * worst-case Normal row has one more (CVE-2099-40012), so it holds both the
+ * "other outlets" and the "mentioned CVEs" expander triggers (D-43).
  */
 export const FIXTURE_MENTIONED_CVES: Record<string, string[]> = {
   "twelve-cves": Array.from({ length: 10 }, (_, i) => `CVE-2099-${String(40001 + i)}`),
   "login-library": ["CVE-2099-40011"],
+  "worst-case-strip": ["CVE-2099-40012"],
 };
 
 /**
@@ -80,12 +105,15 @@ export const FIXTURE_MENTIONED_CVES: Record<string, string[]> = {
  * `publishedAt` is `now` minus a fixed number of minutes, so the same `now`
  * always gives the same edition.
  *
- * Composed, the edition fills all 7 sections: Vulnerabilities 10 and
+ * Composed, the edition fills all 7 sections: Vulnerabilities 15 and
  * Advisories 9 (both collapse behind an expander), Ransomware exactly 8 (the
  * no-collapse boundary), Breaches 1 (the 5-copy cluster), and the rest small. It
  * covers all 6 source tiers and 6 source types, and critical, high and normal
  * importance. The CVE stories use CVE-2099-10001 to 10005 (10001 and 10003 KEV,
- * 10002 SSVC active, 10004 SSVC poc, 10005 no EPSS row) and the 12-CVE title
+ * 10002 SSVC active, 10004 SSVC poc, 10005 no EPSS row), 10101 (recent KEV),
+ * 10102 (CVSS 10.0 only), 10201 and 10202 (one story from two sources, every
+ * signal part on 10201, the claim part from the ministry member's summary), 10301 (CVSS unavailable) and
+ * 10401 (EPSS 5% and CVSS 8.8, under the High cut: the worst-case Normal row, one story from two outlets), and the 12-CVE title
  * uses CVE-2099-30001 to 30012.
  */
 export function fixtureArticles(now: number): Article[] {
@@ -116,12 +144,21 @@ export function fixtureArticles(now: number): Article[] {
     story(DIGEST, "no-summary", 18, FIXTURE_EMPTY_SUMMARY_TITLE, ""),
     story(MINISTRY, "reporting-rule", 20, "Fixture Ministry Bulletin outlines a sample reporting rule for small operators", "A fictional ministry sets a fictional reporting date for fictional operators."),
 
-    // Vulnerabilities (10 rows, collapses).
+    // Vulnerabilities (15 rows, collapses).
     story(LABS, "cve-2099-10001", 25, "Fixture Labs details CVE-2099-10001, a flaw used in ransomware intrusions", "A fictional write-up of a fictional vulnerability, written for the fixture edition."),
     story(ADVISORY, "cve-2099-10002", 40, "Fixture Advisory Desk tracks CVE-2099-10002 in a demo product", "A fictional advisory about a fictional product, written for the fixture edition."),
     story(CERT, "twelve-cves", 3, FIXTURE_TWELVE_CVE_TITLE, "A fictional bulletin that names twelve fictional identifiers in its headline."),
     story(INTEL, "cve-2099-10003-10004", 15, "Fixture Intel Brief links CVE-2099-10003 and CVE-2099-10004 to a fictional gateway", "A fictional brief on two fictional identifiers affecting one fictional gateway."),
     story(MINISTRY, "router-flaw", 8, "Fixture Ministry Bulletin says a fictional router flaw is actively exploited", "Tracked as CVE-2099-10005 in a fictional router line, with no fix date given."),
+    // Phase 26 (D-09, UI-SPEC): the two 2026-11-10 critique cases, the every-part story (two sources, the same two CVEs) and the CVSS-unavailable story.
+    story(CERT, "attackers-exploit", 18, FIXTURE_KEV_CRITIQUE_TITLE, "A fictional bulletin on a fictional flaw used against fictional gateways."),
+    story(WIRE, "cvss-ten", 26, FIXTURE_CVSS_CRITIQUE_TITLE, "A fictional report on a fictional flaw with a fictional top score."),
+    story(CERT, "gateway-two-cves", 2, "Fixture CERT details attacks on CVE-2099-10201 and CVE-2099-10202 in the Brindle edge gateway", "A fictional write-up of two fictional flaws in one fictional gateway."),
+    story(MINISTRY, "gateway-two-cves-confirmed", 4, FIXTURE_EVERY_PART_TITLE, "A fictional vendor confirms two fictional flaws in its fictional gateway, one exploited in the wild."),
+    story(INTEL, "cvss-unavailable", 38, FIXTURE_CVSS_UNAVAILABLE_TITLE, "A fictional brief on a fictional flaw in a fictional chat server."),
+    // D-43: the worst-case Normal row. The advisory type outranks news, so RESEARCH_DESK leads; the wire copy shares CVE-2099-10401 and clusters with it.
+    story(RESEARCH_DESK, "worst-case-strip", 150, FIXTURE_WORST_CASE_TITLE, "A fictional write-up of a fictional flaw with a middling score, written for the fixture edition."),
+    story(WIRE, "worst-case-strip-wire", 146, "Fixture Wire covers CVE-2099-10401, a flaw in the Harrowgate deployment console", "A fictional report on a fictional flaw in a fictional console."),
     story(LABS, "login-library", 55, "Fixture Labs explains a fictional vulnerability in a sample login library", "A calm explainer on how a fictional library mishandles a fictional token."),
     story(VENDOR, "storage-vulnerability", 70, "Fixture Vendor Blog describes a vulnerability in a demo storage appliance", "A fictional vendor describes a fictional fix for a fictional appliance."),
     story(WIRE, "plugin-flaw", 85, "Fixture Wire covers a flaw in a sample content plugin", "A fictional report on a fictional plugin used by fictional sites."),

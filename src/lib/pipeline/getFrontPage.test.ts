@@ -4,7 +4,12 @@ import { readFileSync } from "node:fs";
 import { makeArticle } from "../../../test/fixtures/makeArticle.ts";
 import type { Article } from "../types.ts";
 import { SECTION_DISPLAY_ORDER } from "../config/sections.ts";
-import { composeFrontPage } from "./getFrontPage.ts";
+import { buildEdition, composeFrontPage } from "./getFrontPage.ts";
+import { unavailableSnapshot } from "../enrichment/enrich.ts";
+import { whyText } from "../importance/why.ts";
+import { findFeedVariant, toJsonFeed } from "../feeds/buildFeed.ts";
+import { NULL_STORE } from "../state/store.ts";
+import type { EnrichmentSnapshot } from "../types.ts";
 
 /**
  * Hermetic tests proving the composed pipeline (classify -> cluster ->
@@ -197,19 +202,145 @@ test("an article with no CVE ID gets an empty cves array through the composed pi
   assert.deepEqual(result.articles[0].cves, []);
 });
 
-// This test guards a copy contract, not behaviour: it pins the exact
-// verbatim empty-state string 02-UI-SPEC.md marks as reused for both a
-// genuinely quiet 24h window and the D-06 all-sources-failed case, so a
-// future edit to page.tsx cannot silently drift that copy out from under
-// this phase's failure-isolation guarantee.
-test("D-06 copy contract: page.tsx still renders the verbatim Phase 1 empty-state copy", () => {
-  const pageSource = readFileSync(
-    new URL("../../app/page.tsx", import.meta.url),
-    "utf-8"
+// This test guards a copy contract, not behaviour: the zero-article guard
+// branch renders EmptyState (D-29), and that component keeps its fixed copy,
+// its /sources link and a lookback sentence built from config, never typed hours.
+test("D-29 copy contract: the guard branch renders EmptyState with the lookback copy and a source-status link", () => {
+  const pageSource = readFileSync(new URL("../../app/page.tsx", import.meta.url), "utf-8");
+  const emptySource = readFileSync(new URL("../../components/EmptyState.tsx", import.meta.url), "utf-8");
+  assert.match(pageSource, /<EmptyState/, "page.tsx renders EmptyState in the guard branch");
+  assert.match(emptySource, /No stories in the lookback window/);
+  assert.match(emptySource, /See source status/);
+  assert.match(emptySource, /href="\/sources"/);
+  assert.match(emptySource, /lookbackSentence\(\)/);
+  assert.doesNotMatch(emptySource, /\d+ hours/, "the hours come from LOOKBACK_HOURS, never typed in the component");
+});
+
+const DAY = 24 * HOUR;
+const CVE_ID = "CVE-2026-4242";
+
+/** A snapshot for CVE_ID with every provider answering and nothing exploited or scored. */
+function knownAbsent(): EnrichmentSnapshot {
+  const snap = unavailableSnapshot([CVE_ID]);
+  snap.byCve[CVE_ID] = {
+    kev: { state: "not-listed" },
+    epss: { state: "no-row" },
+    ssvc: { state: "not-assessed" },
+    cvss: { state: "unscored" },
+  };
+  return snap;
+}
+
+const cveStory = (url: string) =>
+  article({ title: `Emergency patch for ${CVE_ID}`, url, source: "Source D", summary: "A fixture summary." });
+
+test("D-16: a CVE alone no longer makes a story High, whether the signals read absent or unavailable", () => {
+  for (const enrichment of [knownAbsent(), undefined]) {
+    const story = composeFrontPage([cveStory("https://f.test/cve-alone")], NOW, enrichment).articles[0];
+    assert.equal(story.importance, "normal");
+    assert.equal(story.why, null);
+    assert.equal(story.importanceReason, null);
+  }
+});
+
+test("a CVE listed in KEV 5 days before now is Critical and importanceReason is whyText(why)", () => {
+  const enrichment = knownAbsent();
+  const added = new Date(NOW - 5 * DAY).toISOString().slice(0, 10);
+  enrichment.byCve[CVE_ID].kev = { state: "listed", added, due: "", ransomware: false };
+  const story = composeFrontPage([cveStory("https://f.test/kev-recent")], NOW, enrichment).articles[0];
+  assert.equal(story.importance, "critical");
+  assert.ok(story.why !== null);
+  assert.equal(story.importanceReason, whyText(story.why));
+  assert.deepEqual(composeFrontPage([cveStory("https://f.test/kev-recent")], NOW, enrichment).enrichment, enrichment);
+});
+
+test("IMP-06: every feed item carries the importance and importance_reason of the edition's own story", () => {
+  const enrichment = knownAbsent();
+  enrichment.byCve[CVE_ID].kev = { state: "listed", added: new Date(NOW - 5 * DAY).toISOString().slice(0, 10), due: "", ransomware: false };
+  const edition = composeFrontPage(
+    [cveStory("https://f.test/imp06-a"), article({ title: "Quarterly earnings call", url: "https://f.test/imp06-b", source: "Source E" })],
+    NOW,
+    enrichment
   );
-  assert.match(
-    pageSource,
-    /No articles in the last 24 hours\./,
-    "the D-06 all-sources-failed presentation reuses this exact Phase 1 copy verbatim"
+  const feed = JSON.parse(
+    toJsonFeed({
+      variant: findFeedVariant("all")!,
+      articles: edition.articles,
+      generatedAt: edition.generatedAt,
+      siteUrl: "https://news.example",
+      siteName: "Havadis",
+      siteDescription: "Desc",
+    })
+  );
+  assert.equal(feed.items.length, edition.articles.length);
+  assert.ok(edition.articles.some((a) => a.importance === "critical") && edition.articles.some((a) => a.importance === "normal"));
+  for (const a of edition.articles) {
+    const item = feed.items.find((i: { id: string }) => i.id === a.id);
+    assert.equal(item._havadis.importance, a.importance);
+    assert.equal(item._havadis.importance_reason, a.importanceReason);
+  }
+});
+
+test("IMP-06 empty: no articles, or articles naming no subject CVE, give an ok edition with an empty byCve", async () => {
+  const none = composeFrontPage([], NOW);
+  assert.equal(none.status, "ok");
+  assert.deepEqual(none.enrichment.byCve, {});
+  const noCve = composeFrontPage([article({ title: "Quarterly earnings call", url: "https://f.test/no-cve" })], NOW);
+  assert.deepEqual(noCve.enrichment.byCve, {});
+  assert.equal(noCve.articles[0].importance, "normal");
+  const built = await buildEdition([article({ title: "Quarterly earnings call", url: "https://f.test/no-cve-2" })], NOW, NULL_STORE);
+  assert.equal(built.status, "ok");
+  assert.deepEqual(built.enrichment.byCve, {});
+});
+
+test("buildEdition awaits loadSignals: with KV down and the KEV fetch failing, every subject CVE reads unavailable", async () => {
+  const fetcher = (async () => new Response("nope", { status: 500 })) as never;
+  const built = await buildEdition([cveStory("https://f.test/outage")], NOW, NULL_STORE, { fetcher });
+  assert.deepEqual(Object.keys(built.enrichment.byCve), [CVE_ID]);
+  assert.equal(built.enrichment.byCve[CVE_ID].kev.state, "unavailable");
+  assert.equal(built.articles[0].importance, "normal");
+});
+
+/** A news outlet leads and a vendor member of the same cluster says "exploited in attacks" (D-12, D-13). */
+function claimCluster(): Article[] {
+  return [
+    article({
+      title: `Widget gateway flaw ${CVE_ID} hits customers`,
+      url: "https://f.test/claim-news",
+      source: "Bleeping Computer",
+      sourceType: "news",
+      publishedAt: new Date(NOW - HOUR).toISOString(),
+    }),
+    article({
+      title: `Security advisory for ${CVE_ID}: exploited in attacks`,
+      url: "https://f.test/claim-vendor",
+      source: "Microsoft Security Blog",
+      sourceType: "vendor",
+      publishedAt: new Date(NOW - 2 * HOUR).toISOString(),
+    }),
+  ];
+}
+
+test("an authority claim from a vendor member makes its cluster Critical with an attributed sentence (D-12)", () => {
+  const stories = composeFrontPage(claimCluster(), NOW, knownAbsent()).articles;
+  assert.equal(stories.length, 1);
+  assert.equal(stories[0].importance, "critical");
+  assert.ok(stories[0].importanceReason?.includes("Microsoft reports exploitation"), String(stories[0].importanceReason));
+});
+
+test("D-34: the same authority claim with KEV unavailable is High, never Critical", () => {
+  const enrichment = unavailableSnapshot([CVE_ID]);
+  enrichment.byCve[CVE_ID] = {
+    kev: { state: "unavailable" },
+    epss: { state: "no-row" },
+    ssvc: { state: "not-assessed" },
+    cvss: { state: "unscored" },
+  };
+  const story = composeFrontPage(claimCluster(), NOW, enrichment).articles[0];
+  assert.equal(story.importance, "high");
+  // Two outlets cover it, so the corroboration part sits before the unavailable sources (D-35).
+  assert.equal(
+    story.importanceReason,
+    "Microsoft reports exploitation · CVSS not yet scored · 2 independent publishers · KEV data unavailable"
   );
 });

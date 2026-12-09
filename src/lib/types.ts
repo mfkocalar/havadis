@@ -216,7 +216,11 @@ export type Importance = "critical" | "high" | "normal";
 
 export type ClassifiedArticle = Article & {
   section: Section;
-  /** Urgency level from `scoreImportance`, and the signal that set it (null for normal). */
+  /**
+   * Urgency band and its one-sentence reason (null for normal). Placeholders
+   * (normal, null) until `composeFrontPage` calls `assessStory` on the
+   * clustered story; the reason is then `whyText(why)`.
+   */
   importance: Importance;
   importanceReason: string | null;
   /** Stable, opaque story key for client-side read/flag state: the hash of the canonical URL of the story's earliest member (D-07). */
@@ -244,6 +248,8 @@ export type Story = ClassifiedArticle & {
   members: StoryMember[];
   independentPublishers: number;
   memberIds: string[];
+  /** The "why it matters" sentence as structured parts from `assessStory`; null for a normal story. */
+  why: WhyPart[] | null;
 };
 
 /** One non-empty section's ranked stories, in `SECTION_DISPLAY_ORDER` position. */
@@ -267,6 +273,8 @@ export type SectionedFrontPageResult =
       articles: Story[];
       sections: SectionGroup[];
       generatedAt: string;
+      /** The exploitation signals the bands were assessed from, for every subject CVE of the edition (D-03). */
+      enrichment: EnrichmentSnapshot;
       /**
        * One entry per enabled registry source: derived health only (never raw
        * upstream text), all `unknown` when no health store answered (SRC-14).
@@ -335,7 +343,7 @@ export type KevState =
 
 /** One CVE's EPSS standing: a score, no published row yet, or the lookup failed. */
 export type EpssState =
-  | { state: "scored"; score: number; date: string }
+  | { state: "scored"; score: number; percentile: number; date: string }
   | { state: "no-row" }
   | { state: "unavailable" };
 
@@ -364,8 +372,30 @@ export type SsvcState =
 /** The only SSVC states ever stored in the shared cache: positively parsed answers, never failures. */
 export type CacheableSsvcState = Extract<SsvcState, { state: "assessed" | "not-assessed" }>;
 
-/** The three providers' standing for one CVE. */
-export type CveEnrichment = { kev: KevState; epss: EpssState; ssvc: SsvcState };
+/**
+ * One CVE's CVSS base score from its CVE record (D-19): scored by the CNA or
+ * CISA-ADP, `unscored` when the record was read and carries no score, or
+ * `unavailable` when the record was not read.
+ */
+export type CvssState =
+  | { state: "scored"; score: number; source: "CNA" | "CISA-ADP"; version: "4.0" | "3.1" | "3.0" | "2.0" }
+  | { state: "unscored" }
+  | { state: "unavailable" };
+
+/** The providers' standing for one CVE. */
+export type CveEnrichment = { kev: KevState; epss: EpssState; ssvc: SsvcState; cvss: CvssState };
+
+/** One run of the "why it matters" sentence: plain words, or a mono value token (a CVE id also carries `cve`). */
+export type WhyRun = { text: string; mono?: true; cve?: string };
+
+/** One part of the sentence; parts are joined with " · ". */
+export type WhyPart = WhyRun[];
+
+/** An attributed exploitation claim: who said it and whether the speaker is an authority (D-12, D-13). */
+export type Claim = { speaker: string; authority: boolean };
+
+/** A CVE-less incident kind (D-14). */
+export type IncidentKind = "ransomware" | "breach" | "supply-chain";
 
 /** How healthy each provider's data is, for the page notice (Plan 07-04). */
 export type EnrichmentHealth = {

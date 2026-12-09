@@ -4,8 +4,10 @@ import { readFileSync } from "node:fs";
 import {
   FIXTURE_GUARD_MESSAGE,
   FIXTURE_KEY_SUFFIX,
+  FIXTURE_VARIANT_MESSAGE,
   fixtureCacheKey,
   fixtureEditionEnabled,
+  fixtureVariant,
 } from "./fixtureMode.ts";
 
 /**
@@ -22,6 +24,7 @@ const LOCAL = "HAVADIS_FIXTURE_LOCAL";
 const allowed: Array<[string, Env]> = [
   ["switch 1 with GITHUB_ACTIONS true", { [SWITCH]: "1", GITHUB_ACTIONS: "true" }],
   ["switch 1 with HAVADIS_FIXTURE_LOCAL 1", { [SWITCH]: "1", [LOCAL]: "1" }],
+  ["VERCEL_ENV preview with HAVADIS_FIXTURE_LOCAL 1 (only production is refused)", { [SWITCH]: "1", [LOCAL]: "1", VERCEL_ENV: "preview" }],
   [
     "an unrelated VERCEL_ variable beside the local opt-in (no prefix matching)",
     { [SWITCH]: "1", [LOCAL]: "1", VERCEL_PLUGIN_BOOTSTRAP_HINTS: "x" },
@@ -40,6 +43,8 @@ const throwing: Array<[string, Env]> = [
   ["VERCEL 1", { [SWITCH]: "1", VERCEL: "1" }],
   ["VERCEL_ENV production", { [SWITCH]: "1", VERCEL_ENV: "production" }],
   ["VERCEL_ENV production with CI 1", { [SWITCH]: "1", VERCEL_ENV: "production", CI: "1" }],
+  ["VERCEL_ENV production with GITHUB_ACTIONS true", { [SWITCH]: "1", VERCEL_ENV: "production", GITHUB_ACTIONS: "true" }],
+  ["VERCEL_ENV production with HAVADIS_FIXTURE_LOCAL 1", { [SWITCH]: "1", VERCEL_ENV: "production", [LOCAL]: "1" }],
   ["GITHUB_ACTIONS false", { [SWITCH]: "1", GITHUB_ACTIONS: "false" }],
   ["GITHUB_ACTIONS 1 (not exact)", { [SWITCH]: "1", GITHUB_ACTIONS: "1" }],
   ["HAVADIS_FIXTURE_LOCAL true (not exact)", { [SWITCH]: "1", [LOCAL]: "true" }],
@@ -85,6 +90,13 @@ test("fixtureCacheKey is unchanged when off, suffixed when allowed, and throws w
   });
 });
 
+test("fixtureCacheKey names the variant, so no variant shares a key with another", () => {
+  const on = { [SWITCH]: "1", [LOCAL]: "1" };
+  assert.equal(fixtureCacheKey("edition-v1", { ...on, HAVADIS_FIXTURE_VARIANT: "empty" }), "edition-v1-fixture-empty");
+  assert.equal(fixtureCacheKey("edition-v1", { ...on, HAVADIS_FIXTURE_VARIANT: "outage" }), "edition-v1-fixture-outage");
+  assert.equal(fixtureCacheKey("edition-v1", { ...on, HAVADIS_FIXTURE_VARIANT: "" }), "edition-v1-fixture");
+});
+
 test("HAVADIS_FIXTURE_EDITION is not set in the npm test process", () => {
   // Assumes node:test runs each test file in its own child process (the default
   // --test isolation), so noUpstream.test.ts, which sets the switch inside its
@@ -96,7 +108,51 @@ test("HAVADIS_FIXTURE_EDITION is not set in the npm test process", () => {
   );
 });
 
-test("snapshot.ts routes both cache seams through fixtureCacheKey exactly twice", () => {
+test("snapshot.ts routes its one cache seam through fixtureCacheKey exactly once", () => {
   const text = readFileSync(new URL("../snapshot.ts", import.meta.url), "utf8");
-  assert.equal(text.split("[fixtureCacheKey(key)]").length - 1, 2);
+  assert.equal(text.split("[fixtureCacheKey(key)]").length - 1, 1);
+});
+
+const VARIANT = "HAVADIS_FIXTURE_VARIANT";
+const FIXTURE_ON: Env = { [SWITCH]: "1", [LOCAL]: "1" };
+
+test("fixtureVariant is default when the variable is unset or empty, with the fixture on or off", () => {
+  for (const base of [{}, FIXTURE_ON]) {
+    assert.equal(fixtureVariant(base), "default");
+    assert.equal(fixtureVariant({ ...base, [VARIANT]: "" }), "default");
+  }
+});
+
+test("fixtureVariant returns empty and outage in an allowed fixture environment", () => {
+  for (const value of ["empty", "outage"]) {
+    assert.equal(fixtureVariant({ ...FIXTURE_ON, [VARIANT]: value }), value);
+    assert.equal(fixtureVariant({ [SWITCH]: "1", GITHUB_ACTIONS: "true", [VARIANT]: value }), value);
+  }
+});
+
+test("a variant without the fixture switch throws the variant message", () => {
+  assert.throws(() => fixtureVariant({ [VARIANT]: "empty" }), { message: FIXTURE_VARIANT_MESSAGE });
+  assert.throws(() => fixtureVariant({ [SWITCH]: "0", [LOCAL]: "1", [VARIANT]: "outage" }), {
+    message: FIXTURE_VARIANT_MESSAGE,
+  });
+});
+
+test("a variant with the switch in a disallowed environment throws the guard message", () => {
+  assert.throws(() => fixtureVariant({ [SWITCH]: "1", CI: "1", [VARIANT]: "empty" }), {
+    message: FIXTURE_GUARD_MESSAGE,
+  });
+});
+
+test("any other variant value throws the one fixed variant message (never the value)", () => {
+  for (const value of ["Empty", "1", "outage ", "default"]) {
+    assert.throws(() => fixtureVariant({ ...FIXTURE_ON, [VARIANT]: value }), { message: FIXTURE_VARIANT_MESSAGE });
+  }
+});
+
+test("HAVADIS_FIXTURE_VARIANT is not set in the npm test process", () => {
+  assert.equal(
+    process.env[VARIANT],
+    undefined,
+    "HAVADIS_FIXTURE_VARIANT must never be set for the whole npm test process: it belongs on a variant build step and its viewport step only",
+  );
 });

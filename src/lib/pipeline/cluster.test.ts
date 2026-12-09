@@ -273,7 +273,7 @@ test("stories are JSON-safe and the input is not mutated", () => {
   assert.deepStrictEqual(JSON.parse(JSON.stringify(stories)), stories);
 });
 
-test("D-24: the story takes the strongest importance and its reason, and the union of cves, lead first", () => {
+test("D-04: the story carries the lead's placeholder importance, a null why, and the union of cves, lead first", () => {
   const lead = article({
     title: "Quillon Verge router takeover",
     url: "https://a.test/q",
@@ -293,8 +293,9 @@ test("D-24: the story takes the strongest importance and its reason, and the uni
   const { stories } = clusterStories([member, lead], NOW);
   assert.equal(stories.length, 1);
   assert.equal(stories[0].url, lead.url);
-  assert.equal(stories[0].importance, "critical");
-  assert.equal(stories[0].importanceReason, "known exploited");
+  assert.equal(stories[0].importance, lead.importance);
+  assert.equal(stories[0].importanceReason, lead.importanceReason);
+  assert.equal(stories[0].why, null);
   assert.deepEqual(stories[0].cves, ["CVE-2026-20001", "CVE-2026-20002"]);
 });
 
@@ -318,10 +319,10 @@ test("D-23: a rewriter never leads while a non-rewriter copy exists", () => {
   assert.equal(stories[0].id, storyId(rewriter.url), "the id still follows the earliest member");
 });
 
-test("the lead's Article fields are unchanged; the story adds exactly members, independentPublishers, memberIds", () => {
+test("the lead's Article fields are unchanged; the story adds exactly members, independentPublishers, memberIds, why", () => {
   const a = article({ title: "Solo Story", url: "https://solo.test/story", source: "Bleeping Computer" });
   const s = clusterStories([a], NOW).stories[0];
-  assert.deepEqual(Object.keys(s).sort(), [...Object.keys(a), "independentPublishers", "memberIds", "members"].sort());
+  assert.deepEqual(Object.keys(s).sort(), [...Object.keys(a), "independentPublishers", "memberIds", "members", "why"].sort());
   for (const k of ["title", "url", "source", "sourceTier", "sourceType", "publishedAt", "summary", "mentionedCves", "section"] as const) {
     assert.deepStrictEqual(s[k], a[k], k);
   }

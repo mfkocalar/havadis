@@ -1,4 +1,5 @@
 import { withBudgetLine } from "./budgetLine.ts";
+import { fixtureVariant } from "./config/fixtureMode.ts";
 import { getFrontPage } from "./pipeline/getFrontPage.ts";
 import { createStore } from "./state/kv.ts";
 import type { Store } from "./state/store.ts";
@@ -13,9 +14,10 @@ import type { SectionedFrontPageResult } from "./types.ts";
  * projects sharing the Hobby Data Cache (Pitfall 9b). Lives here, not in
  * `snapshot.ts`, so hermetic tests can import it (`snapshot.ts` cannot load
  * under `node --test`). v4 (Phase 25) adds the story fields `members`,
- * `independentPublishers` and `memberIds` to every article.
+ * `independentPublishers` and `memberIds` to every article. v5 (Phase 26)
+ * adds `why` to every article and `enrichment` to the edition.
  */
-export const EDITION_SCHEMA_KEY = "havadis-snapshot-v4";
+export const EDITION_SCHEMA_KEY = "havadis-snapshot-v5";
 
 /**
  * The environment-scoped cache key (D-09). Deployments with the same key and
@@ -70,7 +72,8 @@ export async function produceEdition(
     if (loaded.status !== "ok") {
       throw new Error(`edition rejected: ${loaded.reason}`);
     }
-    if (loaded.articles.length === 0) {
+    // Production policy is unchanged; only the guarded empty fixture variant may publish zero articles (D-37).
+    if (loaded.articles.length === 0 && fixtureVariant() !== "empty") {
       throw new Error("edition rejected: zero articles");
     }
     return loaded;
@@ -79,5 +82,6 @@ export async function produceEdition(
     bytes: Buffer.byteLength(JSON.stringify(edition), "utf-8"),
     rcW: 1,
     kvCmd: store.commands(),
+    crit: edition.articles.filter((a) => a.importance === "critical").length,
   }), undefined, () => ({ kvCmd: store.commands() }));
 }

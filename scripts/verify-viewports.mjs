@@ -1,18 +1,40 @@
 /**
  * UI-05 tier 2: emulated real-width verification of the production build.
  *
- * Runs the Verification Contract from 04-UI-SPEC.md against `next start` in
+ * Runs the console contract (27-UI-SPEC.md R3-13) against `next start` in
  * Chromium at six widths (360, 390, 768, 1024, 1280, 1440) and prints one
- * PASS / FAIL / SKIP line per check. Checks: no sideways scroll, manifest row
- * columns, the self-contained pill scroller below 1024px and the side rail
- * from 1024px (D-11), tap-target sizes, sticky strip height and pinning,
- * focus never hidden under the strip or rail (WCAG 2.2 SC 2.4.11), relative "Updated" text after hydration (D-13), zero network
- * requests while filtering and expanding (FILTER-01), and a clean console.
- * Every interactive element is also held to 24 px (TAP_TARGET_SEL, D-07), and
- * /about, /feeds, /sources and an unknown URL (404) get a shorter pass at the same widths.
- * Every one of those shell pages also checks the header: header-links (exactly the
- * four nav links /feed.xml, /feed.json, /feeds, /sources) and header-rows (at most
- * two rows tall, the Phase 22 360 px backstop, D-03). /sources adds sources-row-layout
+ * PASS / FAIL / SKIP line per check. Checks: no sideways scroll, frame (the fixed
+ * viewport frame is aria-hidden, pointer-events none, an 8 px Ground gutter with an
+ * Identity hairline, four 14 px ticks from 640 px, the margin grid off below it, and never meets text
+ * or controls, in dark at six widths and in light at 390 and 1280), hue-allow-list (every colour is a
+ * token of the active scheme or transparent; coral and blue only on the importance tags, markers,
+ * count-strip values and the left edge of Critical and High rows; cyan only on the frame, ticks, mark,
+ * underlines and a pressed topic's left edge; box-shadow only on the frame line and the mark),
+ * no-placards (no uppercase, Condensed face, letter-spacing or 2 px Ink border; the mark is not
+ * rotated), first-headline (at scroll 0 the first headline's bottom edge is inside the first
+ * viewport, D-17a), the two-line title-clamp, tap-target sizes (every interactive element 24 px,
+ * TAP_TARGET_SEL, D-07), focus-not-obscured (a headline that j moves to below the fold lies fully
+ * inside the viewport, WCAG 2.2 SC 2.4.11), relative "Updated" text in the console header after
+ * hydration (D-13), zero network requests while filtering by topic (FILTER-01), the empty state,
+ * the outage tokens (KEV and EPSS cells, the detail row's CVE line and the count strip's "?"), and a
+ * clean console. The console's own checks (R3-13) run at the same six widths: table-semantics (one
+ * captioned table, eight th scope=col, one aria-sort, a main and a detail row per tbody), columns (the
+ * headers visible per width), count-strip (tile order, Critical and High equal the tbody counts, two
+ * tiles per row below 768 px), topic-rail (pinned 8 px from the top from 1024 px, one scrolling row
+ * below with its scrollbar not hidden on a fine pointer below 1024 px, a topic round trip), sort (EPSS highest first, unscored last, aria-sort, j lands on the first
+ * sorted row, Importance restores), row-expand (toggle and story-cell click open the detail row in
+ * place; the headline link and the detail row do not toggle) and search ("/" focuses, a CVE id leaves
+ * only the rows that contain it, clearing restores; a query with no match shows the search message and
+ * Reset filters clears the box); each asserts zero network requests. Three more
+ * passes hold UAT test 2 on the console, each once: forced-colors (390 and 1280 px, borders and
+ * outlines stay on tags, row edges, the EPSS bar, a pressed topic and a focused headline), reflow-320
+ * (320 x 640 CSS px at device scale 2: no sideways page scroll, nothing clipped, every story present)
+ * and no-js (every story and headline link in importance order, none hidden, detail rows collapsed).
+ * /about, /feeds, /sources and an unknown URL (404) get a shorter pass at the same
+ * widths. Every one of those shell pages also checks the header: header-links (exactly the
+ * three nav links /sources, /feeds, /about, in that order) and header-rows (the header
+ * is at most 48 px tall and the wordmark and every link share one row, D-28). Pages run
+ * in the dark scheme by default (D-05); screenshots() still captures both. /sources adds sources-row-layout
  * (five grid columns from 1024 px, stacked below) and sources-details-open-overflow
  * (both details open, no sideways scroll). reader-legacy-mark seeds localStorage with
  * only a cluster member's pre-Phase-25 article id and expects its story shown as read (D-21).
@@ -34,20 +56,13 @@
  * Environment: VIEWPORT_PORT overrides the port (default 3200). The server
  * binds 127.0.0.1 only.
  *
- * Flags: --allow-no-expander downgrades "no section had 9 or more articles, so
- * the expander was never exercised" from a failure to an explicit SKIP (use it
- * on a quiet day when the build genuinely has no expandable section).
- *
  * Exit codes: 0 everything passed AND the checks were actually performed
  * (prints VIEWPORTS_OK), 1 at least one check failed (prints VIEWPORTS_FAILED
  * <count>), 2 Playwright is missing from node_modules. A build that renders the empty
  * state is a failure, not a pass: no layout check can run against it, and a
- * green result would be a false green. The same holds for an expander that was
- * never exercised, unless --allow-no-expander is given.
+ * green result would be a false green.
  *
- * focus-not-obscured moves focus with the locator's focus() method (the
- * programmatic path was reliable in Chromium 153; no Shift+Tab fallback
- * was needed).
+ * focus-not-obscured moves focus with the j key, the shortcut a reader uses.
  *
  * A failing check is a defect in the page: fix the page, never the check.
  */
@@ -56,16 +71,24 @@ import { spawn } from "node:child_process";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { FIXTURE_CLUSTER_TITLES, FIXTURE_CLUSTER_URLS } from "../src/lib/fixture/edition.ts";
+import {
+  FIXTURE_CLUSTER_TITLES,
+  FIXTURE_CLUSTER_URLS,
+  FIXTURE_CVSS_UNAVAILABLE_TITLE,
+  FIXTURE_EVERY_PART_TITLE,
+  FIXTURE_WORST_CASE_TITLE,
+} from "../src/lib/fixture/edition.ts";
 import { articleId } from "../src/lib/pipeline/storyId.ts";
+import { IMPORTANCE_RANK } from "../src/lib/storyTable.ts";
+import { LOOKBACK_HOURS } from "../src/lib/config/sourceTypes.ts";
+import { FIXTURE_OUTAGE_EPSS_DOWN, FIXTURE_OUTAGE_RECORD_DOWN } from "../src/lib/fixture/enrichment.ts";
 
 const PORT = Number(process.env.VIEWPORT_PORT ?? 3200);
 const BASE_URL = `http://127.0.0.1:${PORT}/`;
 const READY_TIMEOUT_MS = 30_000;
-const SECTION_SEL = "section[data-section]";
-const BAR_SEL = "[data-filter-bar]";
-const PILL_SEL = "button[data-filter-pill]";
-const EXPANDER_SEL = "button[data-expander]";
+// One tbody per story; its main row holds the headline `h2 a` (R3-6).
+const STORY_SEL = "main tbody[data-story]";
+const HEADLINE_SEL = `${STORY_SEL} tr[data-story-row] h2 a`;
 // The 24 px rule (D-07, MOB-02) applies to exactly this list. No inline-link
 // or heading/paragraph exemption: a redesign must not exempt a row silently.
 const TAP_TARGET_SEL = "a, button, summary, input, select, [role=button]";
@@ -83,10 +106,11 @@ const CONFIGS = [
 ];
 const SCREENSHOT_CONFIGS = new Set(["mobile-360", "desktop-1024", "desktop-1280"]);
 
-const ALLOW_NO_EXPANDER = process.argv.includes("--allow-no-expander");
+// HAVADIS_FIXTURE_VARIANT selects the committed fixture the build was made from (D-37):
+// "empty" has no stories, so the empty-state check replaces the page checks.
+const VARIANT = process.env.HAVADIS_FIXTURE_VARIANT ?? "";
 
 let failures = 0;
-let expanderExercised = 0;
 const pass = (cfg, check) => console.log(`PASS ${cfg} ${check}`);
 const skip = (cfg, check, why) => console.log(`SKIP ${cfg} ${check}: ${why}`);
 const fail = (cfg, check, detail) => {
@@ -156,13 +180,6 @@ async function startServer() {
   );
 }
 
-/** Per-section wrapper hidden flags, in document order. */
-const wrapperHiddenFlags = (page) =>
-  page.$$eval(SECTION_SEL, (els) => els.map((el) => el.parentElement.hasAttribute("hidden")));
-
-const pillPressedFlags = (page) =>
-  page.$$eval(PILL_SEL, (els) => els.map((el) => el.getAttribute("aria-pressed")));
-
 /** The D-07 rule: every visible TAP_TARGET_SEL element is at least 24 x 24 in its own box. */
 async function smallTargets(page) {
   const bad = await page.$$eval(
@@ -181,6 +198,769 @@ async function smallTargets(page) {
   return bad.length ? `${bad.length} interactive element(s) under ${TAP_MIN}px: ${bad.slice(0, 5).join(" | ")}` : null;
 }
 
+/** The 16 colour roles in src/app/globals.css (UI-SPEC section 1). */
+const TOKEN_NAMES = [
+  "background", "grid", "surface", "raised", "rule", "foreground", "ink-muted", "ink-subtle", "edge",
+  "identity", "crit", "crit-text", "crit-fill", "high", "high-text", "high-fill",
+];
+
+/**
+ * UI-SPEC section 0 (D-07 amended): the viewport frame is decoration only. `name` labels the
+ * scheme pass. Text and controls are measured after clipping each rect to its nearest
+ * overflow-clipping ancestor; content scrolling under the top or bottom gutter is by design,
+ * so the top gutter is read at scroll 0 and the bottom gutter at the page bottom.
+ */
+async function frameChecks(page, name, width) {
+  await check(name, "frame", async () => {
+    const scrollTo = (where) =>
+      page.evaluate(
+        (w) =>
+          new Promise((resolve) => {
+            window.scrollTo(0, w === "top" ? 0 : document.documentElement.scrollHeight);
+            requestAnimationFrame(() => requestAnimationFrame(resolve));
+          }),
+        where,
+      );
+    const read = (where) =>
+      page.evaluate(
+        ({ where, width }) => {
+          const GUTTER = 8;
+          const vw = document.documentElement.clientWidth;
+          const vh = document.documentElement.clientHeight;
+          const rgb = (s) => (s.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
+          const near = (a, b) => a.length === 3 && a.every((v, i) => Math.abs(v - b[i]) <= 1);
+          const css = (el, p) => getComputedStyle(el)[p];
+          const problems = [];
+          const frame = document.querySelector("[data-frame]");
+          const line = document.querySelector("[data-frame-line]");
+          if (!frame || !line) return ["no [data-frame] / [data-frame-line] element"];
+          const fs = getComputedStyle(frame);
+          if (fs.position !== "fixed") problems.push(`frame position ${fs.position}`);
+          if (fs.pointerEvents !== "none") problems.push(`frame pointer-events ${fs.pointerEvents}`);
+          if (frame.getAttribute("aria-hidden") !== "true") problems.push("frame is not aria-hidden");
+          const ground = [rgb(getComputedStyle(document.documentElement).getPropertyValue("--background").trim().replace(/^#(..)(..)(..)$/, (_, r, g, b) => `${parseInt(r, 16)} ${parseInt(g, 16)} ${parseInt(b, 16)}`))][0];
+          for (const side of ["Top", "Right", "Bottom", "Left"]) {
+            if (css(frame, `border${side}Width`) !== "8px") problems.push(`frame border-${side} ${css(frame, `border${side}Width`)}`);
+            if (!near(rgb(css(frame, `border${side}Color`)), ground)) problems.push(`frame border-${side} colour ${css(frame, `border${side}Color`)} is not Ground`);
+          }
+          const identity = rgb(getComputedStyle(document.documentElement).getPropertyValue("--identity").trim().replace(/^#(..)(..)(..)$/, (_, r, g, b) => `${parseInt(r, 16)} ${parseInt(g, 16)} ${parseInt(b, 16)}`));
+          if (!near(rgb(css(line, "borderTopColor")), identity)) problems.push(`frame line colour ${css(line, "borderTopColor")} is not Identity`);
+          const lr = line.getBoundingClientRect();
+          if (lr.left > GUTTER || lr.top > GUTTER || lr.right < vw - GUTTER || lr.bottom < vh - GUTTER) {
+            problems.push(`frame line rect ${Math.round(lr.left)},${Math.round(lr.top)},${Math.round(lr.right)},${Math.round(lr.bottom)} is not within ${GUTTER}px of the viewport edges`);
+          }
+          const ticks = [...document.querySelectorAll("[data-tick]")];
+          const shown = ticks.filter((t) => t.getClientRects().length > 0);
+          if (width >= 640) {
+            if (shown.length !== 4) problems.push(`${shown.length} visible ticks, expected 4`);
+            for (const t of shown) {
+              const r = t.getBoundingClientRect();
+              if (Math.abs(r.width - 14) > 0.01 || Math.abs(r.height - 14) > 0.01) problems.push(`tick ${r.width}x${r.height}, expected 14x14`);
+            }
+            if (css(document.body, "backgroundImage") === "none") problems.push("margin grid is off from 640 px");
+          } else {
+            if (shown.length !== 0) problems.push(`${shown.length} ticks visible below 640 px`);
+            if (css(document.body, "backgroundImage") !== "none") problems.push("margin grid is on below 640 px");
+          }
+          // Clip a rect to the nearest overflow-clipping ancestors of `el`.
+          const clipped = (rect, el, own) => {
+            let r = { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+            for (let a = own ? el : el.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+              const s = getComputedStyle(a);
+              if (s.overflowX === "visible" && s.overflowY === "visible") continue;
+              const b = a.getBoundingClientRect();
+              r = { left: Math.max(r.left, b.left), top: Math.max(r.top, b.top), right: Math.min(r.right, b.right), bottom: Math.min(r.bottom, b.bottom) };
+            }
+            return r.right - r.left >= 2 && r.bottom - r.top >= 2 ? r : null;
+          };
+          const targets = [];
+          const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+            const el = n.parentElement;
+            if (!n.nodeValue.trim() || el.closest("script, style, [data-frame]")) continue;
+            const range = document.createRange();
+            range.selectNodeContents(n);
+            for (const r of range.getClientRects()) {
+              const c = clipped(r, el, true);
+              if (c) targets.push({ what: `text "${n.nodeValue.trim().slice(0, 20)}"`, r: c });
+            }
+          }
+          for (const el of document.querySelectorAll("a, button, summary, input, select, [role=button]")) {
+            if (el.getClientRects().length === 0 || getComputedStyle(el).visibility === "hidden") continue;
+            const c = clipped(el.getBoundingClientRect(), el);
+            if (c) targets.push({ what: `${el.tagName.toLowerCase()} "${(el.textContent ?? "").trim().slice(0, 20)}"`, r: c });
+          }
+          const hits = [];
+          for (const { what, r } of targets) {
+            const onScreen = r.bottom > 0 && r.top < vh;
+            if (!onScreen) continue;
+            if (r.left < GUTTER || r.right > vw - GUTTER) hits.push(`${what} reaches a side gutter`);
+            else if (where === "top" && r.top < GUTTER && r.bottom > 0) hits.push(`${what} reaches the top gutter`);
+            else if (where === "bottom" && r.bottom > vh - GUTTER && r.top < vh) hits.push(`${what} reaches the bottom gutter`);
+            for (const t of shown) {
+              const b = t.getBoundingClientRect();
+              if (r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top) hits.push(`${what} intersects a corner tick`);
+            }
+          }
+          if (hits.length) problems.push(`${hits.length} intersection(s): ${[...new Set(hits)].slice(0, 4).join(" | ")}`);
+          const frameHit = (el) => {
+            if (!el) return;
+            const r = el.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, Math.min(Math.max(r.top + r.height / 2, 1), vh - 1));
+            if (hit?.closest("[data-frame]")) problems.push(`elementFromPoint at the centre of ${el.tagName.toLowerCase()} returned a frame node`);
+          };
+          frameHit(document.querySelector("[data-console-header]"));
+          frameHit([...document.querySelectorAll("main tbody[data-story] h2 a")].find((h) => h.getClientRects().length > 0));
+          frameHit(document.querySelector("[data-console-header] input[data-search-input]"));
+          return problems;
+        },
+        { where, width },
+      );
+    try {
+      await scrollTo("top");
+      const top = await read("top");
+      await scrollTo("bottom");
+      const bottom = await read("bottom");
+      const all = [...top.map((p) => `scroll 0: ${p}`), ...bottom.map((p) => `page bottom: ${p}`)];
+      return all.length ? all.slice(0, 6).join(" | ") : null;
+    } finally {
+      await scrollTo("top");
+    }
+  });
+}
+
+/**
+ * UI-SPEC section 12 hue-allow-list (D-09 amended, D-05, D-10 kept) and no-placards (D-08).
+ * Colours are read as computed values: border, outline and text-decoration colours default to
+ * currentColor, which is itself a token; transparent is rgba(0, 0, 0, 0); box-shadow glows are
+ * not colours here but only the frame line and the mark may have one. The 2 px ink-border ban
+ * reads border-*-width only (the focus ring is an outline).
+ */
+async function hueChecks(page, name) {
+  // Reduced motion also ends any colour transition a hover from an earlier check left half-way.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await check(name, "hue-allow-list", () =>
+    page.evaluate((tokenNames) => {
+      const toRgb = (s) => {
+        s = s.trim();
+        const hex = s.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+        if (hex) return [hex[1], hex[2], hex[3]].map((h) => parseInt(h, 16));
+        const srgb = s.match(/^color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)/);
+        if (srgb) return [srgb[1], srgb[2], srgb[3]].map((v) => Math.round(Number(v) * 255));
+        const m = s.match(/^rgba?\(([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)/);
+        return m ? [m[1], m[2], m[3]].map(Number) : null;
+      };
+      const root = getComputedStyle(document.documentElement);
+      const tokens = tokenNames.map((n) => ({ n, v: toRgb(root.getPropertyValue(`--${n}`)) }));
+      if (tokens.some((t) => !t.v)) return `could not read every token from :root (${tokens.filter((t) => !t.v).map((t) => t.n)})`;
+      const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 1);
+      const crit = new Set(["crit", "crit-text", "crit-fill"]);
+      const high = new Set(["high", "high-text", "high-fill"]);
+      const path = (el) => {
+        const parts = [];
+        for (let e = el; e && e !== document.body; e = e.parentElement) {
+          parts.unshift(e.tagName.toLowerCase() + (e.id ? `#${e.id}` : "") + [...e.attributes].filter((a) => a.name.startsWith("data-")).slice(0, 1).map((a) => `[${a.name}]`).join(""));
+        }
+        return parts.slice(-3).join(" > ") || "body";
+      };
+      // R3-9: the importance tag, marker and count-strip value of that level, and, for the left border
+      // only, the two rows of a story in that band.
+      const ownsLevel = (el, prop, level) =>
+        el.closest(`[data-importance-tag="${level}"], [data-importance-marker="${level}"], [data-importance-stat="${level}"]`) !== null ||
+        (prop === "borderLeftColor" && el.matches(`tbody[data-importance="${level}"] tr`));
+      const PROPS = [
+        "color", "backgroundColor", "borderTopColor", "borderRightColor", "borderBottomColor", "borderLeftColor",
+        "outlineColor", "textDecorationColor",
+      ];
+      const bad = [];
+      for (const el of [document.body, ...document.body.querySelectorAll("*")]) {
+        if (el.getClientRects().length === 0) continue;
+        const cs = getComputedStyle(el);
+        if (cs.boxShadow !== "none" && !el.matches("[data-frame-line], [data-mark]")) bad.push(`${path(el)} has box-shadow`);
+        for (const p of PROPS) {
+          const value = cs[p];
+          const c = toRgb(value);
+          if (!c) { bad.push(`${path(el)} ${p} ${value} is unreadable`); continue; }
+          if (/^rgba\(.*,\s*0\)$/.test(value) || /\/ 0\)$/.test(value)) continue;
+          const hit = tokens.filter((t) => near(c, t.v)).map((t) => t.n);
+          if (hit.length === 0) { bad.push(`${path(el)} ${p} ${value} is not a token`); continue; }
+          if (hit.every((t) => crit.has(t)) && !ownsLevel(el, p, "critical")) {
+            bad.push(`${path(el)} ${p} uses ${hit[0]} outside a critical tag, marker, stat or row edge`);
+          } else if (hit.every((t) => high.has(t)) && !ownsLevel(el, p, "high")) {
+            bad.push(`${path(el)} ${p} uses ${hit[0]} outside a high tag, marker, stat or row edge`);
+          } else if (hit.every((t) => t === "identity")) {
+            const owner = el.matches("[data-frame-line], [data-tick], [data-mark]");
+            const underline =
+              p === "textDecorationColor" && (el.matches("a") || (el.matches("button") && cs.textDecorationLine.includes("underline")));
+            const topicEdge = p === "borderLeftColor" && el.matches('button[data-topic][aria-pressed="true"]');
+            if (!owner && !underline && !topicEdge) {
+              bad.push(`${path(el)} ${p} uses identity (cyan) off the frame, ticks, mark, underlines and a pressed topic's edge`);
+            }
+          }
+        }
+      }
+      return bad.length ? `${bad.length} colour violation(s): ${[...new Set(bad)].slice(0, 5).join(" | ")}` : null;
+    }, TOKEN_NAMES),
+  );
+  await page.emulateMedia({ reducedMotion: null });
+}
+
+async function placardChecks(page, name) {
+  await check(name, "no-placards", () =>
+    page.evaluate(() => {
+      const ink = getComputedStyle(document.body).color.match(/[\d.]+/g).slice(0, 3).map(Number);
+      const bad = [];
+      for (const el of [document.body, ...document.body.querySelectorAll("*")]) {
+        if (el.getClientRects().length === 0) continue;
+        const cs = getComputedStyle(el);
+        const who = `${el.tagName.toLowerCase()} "${(el.textContent ?? "").trim().slice(0, 20)}"`;
+        if (cs.textTransform === "uppercase") bad.push(`${who} is uppercase`);
+        if (/condensed/i.test(cs.fontFamily)) bad.push(`${who} uses a Condensed face`);
+        if (cs.letterSpacing !== "normal") bad.push(`${who} letter-spacing ${cs.letterSpacing}`);
+        for (const side of ["Top", "Right", "Bottom", "Left"]) {
+          const w = parseFloat(cs[`border${side}Width`]);
+          const c = cs[`border${side}Color`].match(/[\d.]+/g).slice(0, 3).map(Number);
+          if (cs[`border${side}Style`] !== "none" && w >= 2 && c.every((v, i) => Math.abs(v - ink[i]) <= 1)) {
+            bad.push(`${who} has a ${w}px Ink border-${side.toLowerCase()}`);
+          }
+        }
+      }
+      const mark = document.querySelector("[data-mark]");
+      if (!mark) bad.push("no [data-mark]");
+      else if (getComputedStyle(mark).transform !== "none") bad.push("the mark is transformed");
+      return bad.length ? `${bad.length} placard violation(s): ${[...new Set(bad)].slice(0, 5).join(" | ")}` : null;
+    }),
+  );
+}
+
+/** Light-scheme pass (D-09 amended): the frame and the hue allow-list against the light tokens. */
+async function runLightPass(browser, cfg) {
+  const name = `${cfg.name}-light`;
+  const context = await browser.newContext({
+    viewport: { width: cfg.width, height: cfg.height },
+    deviceScaleFactor: cfg.deviceScaleFactor ?? 1,
+    isMobile: cfg.isMobile ?? false,
+    hasTouch: cfg.hasTouch ?? false,
+    colorScheme: "light",
+  });
+  await context.route("**/_vercel/insights/**", (route) =>
+    route.fulfill({ status: 200, contentType: "application/javascript", body: "" }),
+  );
+  try {
+    const page = await context.newPage();
+    await page.goto(BASE_URL, { waitUntil: "networkidle" });
+    await frameChecks(page, name, cfg.width);
+    await hueChecks(page, name);
+    await placardChecks(page, name);
+  } finally {
+    await context.close();
+  }
+}
+
+/**
+ * D-29: the zero-article page is one container with the heading, a lookback sentence whose
+ * numbers are the min and max of LOOKBACK_HOURS, and a link to /sources; no rail, header, strip,
+ * table bar or table.
+ */
+/** The empty state renders none of the console parts. */
+async function noConsole(page) {
+  const found = await page.evaluate(() =>
+    ["data-topic-rail", "data-console-header", "data-count-strip", "data-table-bar", "data-story-table"].filter(
+      (a) => document.querySelector(`[${a}]`) !== null,
+    ),
+  );
+  return found.length ? `the empty state renders ${found.join(", ")}` : null;
+}
+
+async function emptyStateChecks(page, name, width, problems) {
+  await check(name, "empty-state", async () => {
+    const hours = Object.values(LOOKBACK_HOURS);
+    const min = Math.min(...hours);
+    const max = Math.max(...hours);
+    const r = await page.evaluate(() => {
+      const box = document.querySelector('section[aria-labelledby="empty-heading"]');
+      return {
+        boxes: document.querySelectorAll('section[aria-labelledby="empty-heading"]').length,
+        heading: box?.querySelector("h2#empty-heading")?.textContent?.trim() ?? null,
+        text: box?.textContent ?? "",
+        link: box?.querySelector('a[href="/sources"]')?.textContent?.trim() ?? null,
+      };
+    });
+    const bad = [];
+    if (r.boxes !== 1) bad.push(`${r.boxes} empty-state containers, expected 1`);
+    if (r.heading !== "No stories in the lookback window") bad.push(`heading ${JSON.stringify(r.heading)}`);
+    for (const h of new Set([min, max])) if (!r.text.includes(`${h} hours`)) bad.push(`no "${h} hours" in the container`);
+    if (r.link !== "See source status") bad.push(`/sources link text ${JSON.stringify(r.link)}`);
+    return bad.length ? bad.join("; ") : null;
+  });
+  await check(name, "empty-state-no-console", () => noConsole(page));
+  await check(name, "no-horizontal-overflow", async () => {
+    const r = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
+    if (r.iw !== width) return `layout viewport widened to ${r.iw} (device width ${width})`;
+    return r.sw <= width ? null : `scrollWidth ${r.sw} > device width ${width}`;
+  });
+  skip(name, "page-checks", "empty variant: no rows to measure");
+  await check(name, "console-clean", async () => (problems.length ? problems.join(" | ") : null));
+}
+
+/**
+ * D-20, D-21 over D-24, D-24 on the HAVADIS_FIXTURE_VARIANT=outage build: the Data status section
+ * lists KEV stale, EPSS, SSVC and CVSS partial in that order; a CVE whose EPSS and KEV are
+ * unavailable shows "KEV ?" and "EPSS ?" in its row's KEV and EPSS cells (the signal line below
+ * 768 px) and never "Exploited"; a CVE whose record is down shows no PoC or CVSS tag and no "none"
+ * or "low" in the detail row's CVE line; KEV-listed rows keep "Exploited · KEV"; the worst-case
+ * story carries its "KEV ?" token beside its CVE link; and the count strip's KEV tile reads "?"
+ * with its sr-only text, never 0 (R3-4). A detail row is opened for the read and closed afterwards.
+ */
+const OUTAGE_NOTICE_STARTS = [
+  "KEV data last refreshed",
+  "EPSS unavailable for some CVEs",
+  "CISA SSVC unavailable for some CVEs",
+  "CVSS unavailable for some CVEs",
+];
+
+function readOutageRow({ title, cveId }) {
+  const shown = (n) => n.getClientRects().length > 0 && getComputedStyle(n).visibility !== "hidden";
+  const visText = (root, skipHeading) => {
+    const parts = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const el = n.parentElement;
+      if (!n.nodeValue.trim() || el.closest(".sr-only") || (skipHeading && el.closest("h2")) || !shown(el)) continue;
+      parts.push(n.nodeValue.trim());
+    }
+    return parts.join(" ");
+  };
+  const tagInfo = (n) => ({
+    signal: n.getAttribute("data-signal-tag"),
+    kind: n.getAttribute("data-signal-kind"),
+    text: visText(n, false),
+    shown: shown(n),
+  });
+  const bodies = [...document.querySelectorAll("main tbody[data-story]")];
+  const body = title
+    ? bodies.find((b) => b.querySelector("h2")?.textContent?.trim().startsWith(title))
+    : bodies.find((b) => [...b.querySelectorAll("p[data-cve-line] a")].some((l) => l.textContent.trim() === cveId));
+  if (!body) return { error: "story not found: run the outage fixture build first" };
+  const main = body.querySelector("tr[data-story-row]");
+  const line = body.querySelector("p[data-cve-line]");
+  const link = line ? [...line.querySelectorAll("a")].find((l) => l.textContent.trim() === cveId) : undefined;
+  const lineTags = [];
+  for (let n = link?.nextElementSibling; n && n.tagName !== "A"; n = n.nextElementSibling) {
+    if (n.hasAttribute("data-signal-tag")) lineTags.push(tagInfo(n));
+  }
+  return {
+    id: body.getAttribute("data-story"),
+    rowTags: [...main.querySelectorAll("[data-signal-tag]")].map(tagInfo),
+    lineTags,
+    lineLink: !!link,
+    subLineLink: [...main.querySelectorAll("a")].some((l) => l.textContent.trim() === cveId && shown(l)),
+    rowText: visText(main, true),
+    lineText: line ? visText(line, false) : "",
+  };
+}
+
+async function outageChecks(page, name, press) {
+  await check(name, "outage-tokens", async () => {
+    const bad = [];
+    const lines = await page.$$eval('section[aria-label="Data status"] li', (els) => els.map((e) => e.textContent.trim()));
+    OUTAGE_NOTICE_STARTS.forEach((start, i) => {
+      if (!lines[i]?.startsWith(start)) bad.push(`Data status line ${i + 1} is ${JSON.stringify(lines[i] ?? null)}, expected it to start "${start}"`);
+    });
+    const tagOf = (tags, signal, kind) => tags.find((t) => t.signal === signal && t.kind === kind && t.shown);
+    // Reads a story with its detail row opened, then closes it again.
+    const withDetail = async (query) => {
+      const first = await page.evaluate(readOutageRow, query);
+      if (first.error) return first;
+      const toggle = page.locator(`main tbody[data-story="${first.id}"] button[data-row-toggle]`);
+      await press(toggle);
+      try {
+        return await page.evaluate(readOutageRow, query);
+      } finally {
+        if ((await toggle.getAttribute("aria-expanded")) === "true") await press(toggle);
+      }
+    };
+    const epssDown = FIXTURE_OUTAGE_EPSS_DOWN[0];
+    const recordDown = FIXTURE_OUTAGE_RECORD_DOWN[0];
+
+    const down = await withDetail({ title: FIXTURE_CVSS_UNAVAILABLE_TITLE, cveId: epssDown });
+    if (down.error) bad.push(`${epssDown}: ${down.error}`);
+    else {
+      if (!tagOf(down.rowTags, "kev", "unknown")?.text.includes("KEV ?")) bad.push(`${epssDown} shows no visible "KEV ?" in its row`);
+      if (!tagOf(down.rowTags, "epss", "unknown")?.text.includes("EPSS ?")) bad.push(`${epssDown} shows no visible "EPSS ?" in its row`);
+      if (/Exploited/.test(`${down.rowText} ${down.lineText}`)) bad.push(`${epssDown} story shows "Exploited" while KEV is unavailable`);
+    }
+
+    const rec = await withDetail({ title: null, cveId: recordDown });
+    if (rec.error) bad.push(`${recordDown}: ${rec.error}`);
+    else {
+      for (const kind of ["poc", "severity"]) {
+        if (rec.lineTags.some((t) => t.kind === kind)) bad.push(`${recordDown} shows a ${kind} tag while its record is unavailable`);
+      }
+      const word = `${rec.rowText} ${rec.lineText}`.match(/\bnone\b|\blow\b/i);
+      if (word) bad.push(`${recordDown} story shows the visible word "${word[0]}"`);
+    }
+
+    const exploited = await page.$$eval('[data-signal-kind="exploited"]', (els) =>
+      els.filter((e) => e.textContent.trim().startsWith("Exploited · KEV")).length,
+    );
+    if (exploited === 0) bad.push('no row shows "Exploited · KEV"');
+
+    const worst = await page.evaluate(readOutageRow, { title: FIXTURE_WORST_CASE_TITLE, cveId: "CVE-2099-10401" });
+    if (worst.error) bad.push(`worst-case story: ${worst.error}`);
+    else if (!worst.subLineLink) bad.push("worst-case story has no visible CVE-2099-10401 link in its story cell");
+    else if (!tagOf(worst.rowTags, "kev", "unknown")?.text.includes("KEV ?")) bad.push('worst-case story shows no visible "KEV ?" in its row');
+
+    // R3-4: a KEV count that rests on unavailable data is "?", with its sr-only text, never a number.
+    const tile = await page.$eval('[data-count-strip] [data-count="kev"] dd', (dd) => ({
+      hidden: dd.querySelector('[aria-hidden="true"]')?.textContent ?? null,
+      sr: dd.querySelector(".sr-only")?.textContent ?? null,
+    }));
+    if (tile.hidden !== "?") bad.push(`count strip KEV tile shows ${JSON.stringify(tile.hidden)}, expected "?"`);
+    if (tile.sr !== "KEV data unavailable, count unknown") bad.push(`count strip KEV tile sr-only text is ${JSON.stringify(tile.sr)}`);
+    return bad.length ? bad.join("; ") : null;
+  });
+}
+
+/**
+ * R3-13 table-semantics, columns and count-strip: the console's structure at every width.
+ * `columns` reads header texts that have client rects (display none has none; the sr-only
+ * Actions header keeps its 1 px box). `count-strip` reads the tiles' tops for the grid.
+ */
+async function consoleStructureChecks(page, name, width) {
+  await check(name, "table-semantics", () =>
+    page.evaluate(() => {
+      const tables = document.querySelectorAll("main table");
+      if (tables.length !== 1) return `${tables.length} tables in main, expected 1`;
+      const table = tables[0];
+      const bad = [];
+      if (!table.closest("[data-story-table]")) bad.push("the table is outside [data-story-table]");
+      if (!table.caption?.textContent?.trim()) bad.push("no table caption");
+      const ths = [...table.querySelectorAll("thead th")];
+      const cols = ths.filter((th) => th.getAttribute("scope") === "col");
+      if (ths.length !== 8 || cols.length !== 8) bad.push(`${ths.length} header cells, ${cols.length} with scope=col, expected 8 and 8`);
+      const sorted = table.querySelectorAll("th[aria-sort]");
+      if (sorted.length !== 1) bad.push(`${sorted.length} th with aria-sort, expected 1`);
+      const bodies = [...table.querySelectorAll("tbody")];
+      if (bodies.length === 0) bad.push("no tbody");
+      if (bodies.length !== document.querySelectorAll("main tbody[data-story]").length) bad.push("a tbody has no data-story");
+      for (const b of bodies) {
+        const main = b.querySelectorAll(":scope > tr[data-story-row]").length;
+        const detail = b.querySelectorAll(":scope > tr[data-story-detail]").length;
+        if (main !== 1 || detail !== 1 || b.rows.length !== 2) {
+          bad.push(`tbody ${b.getAttribute("data-story")} has ${main} main and ${detail} detail rows of ${b.rows.length}`);
+          break;
+        }
+      }
+      return bad.length ? bad.join("; ") : null;
+    }),
+  );
+
+  await check(name, "columns", async () => {
+    const shown = await page.$$eval("main table thead th", (ths) =>
+      ths.filter((th) => th.getClientRects().length > 0).map((th) => th.textContent.trim()),
+    );
+    const all = ["Importance", "Story", "Topic", "KEV", "EPSS", "CVSS", "Age", "Actions"];
+    const want = width < 768 ? ["Story", "Actions"] : width < 1280 ? ["Importance", "Story", "KEV", "EPSS", "Actions"] : all;
+    return JSON.stringify(shown) === JSON.stringify(want) ? null : `visible headers ${JSON.stringify(shown)}, expected ${JSON.stringify(want)}`;
+  });
+
+  await check(name, "count-strip", async () => {
+    const r = await page.evaluate(() => {
+      const tiles = [...document.querySelectorAll("[data-count-strip] [data-count]")];
+      const body = (level) => document.querySelectorAll(`main tbody[data-story][data-importance="${level}"]`).length;
+      return {
+        keys: tiles.map((t) => t.getAttribute("data-count")),
+        tops: tiles.map((t) => Math.round(t.getBoundingClientRect().top)),
+        critical: tiles[0]?.querySelector("dd")?.textContent?.trim(),
+        high: tiles[1]?.querySelector("dd")?.textContent?.trim(),
+        bodies: { critical: body("critical"), high: body("high") },
+      };
+    });
+    const bad = [];
+    if (r.keys.join() !== "critical,high,kev,recent") bad.push(`tiles are ${r.keys.join(",")}`);
+    if (r.critical !== String(r.bodies.critical)) bad.push(`Critical tile ${r.critical}, ${r.bodies.critical} Critical tbodies`);
+    if (r.high !== String(r.bodies.high)) bad.push(`High tile ${r.high}, ${r.bodies.high} High tbodies`);
+    const [a, b, c, d] = r.tops;
+    if (width < 768 ? !(a === b && c === d && c > a) : !(a === b && b === c && c === d)) {
+      bad.push(`expected ${width < 768 ? "two tiles per row" : "four tiles in one row"}, tops ${r.tops.join(",")}`);
+    }
+    return bad.length ? bad.join("; ") : null;
+  });
+}
+
+/**
+ * Presses one rail topic that has stories, expects only that topic's story bodies to stay visible,
+ * then expects All stories to restore them, with zero network requests (FILTER-01). `which` picks the
+ * first or the last topic with stories, so filter-zero-network and topic-rail cover different buttons.
+ */
+async function topicRoundTrip(page, press, net, which) {
+  net.reset();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const topics = page.locator("button[data-topic]:not([data-topic=all]):not([disabled])");
+  if ((await topics.count()) === 0) return "no topic with stories in the rail";
+  const topic = which === "last" ? topics.last() : topics.first();
+  const section = await topic.getAttribute("data-topic");
+  const stories = () =>
+    page.$$eval(STORY_SEL, (els) => els.map((el) => ({ section: el.getAttribute("data-section"), hidden: el.hasAttribute("hidden") })));
+
+  await press(topic);
+  if ((await topic.getAttribute("aria-pressed")) !== "true") return `topic ${section} did not become aria-pressed=true`;
+  let rows = await stories();
+  if (!rows.some((r) => r.section === section && !r.hidden)) return `no ${section} story is visible after pressing its topic`;
+  const wrong = rows.filter((r) => (r.section === section) === r.hidden);
+  if (wrong.length) return `after pressing ${section}, ${wrong.length} stor(ies) had the wrong visibility`;
+
+  const all = page.locator('button[data-topic="all"]');
+  await press(all);
+  if ((await all.getAttribute("aria-pressed")) !== "true") return "All stories did not become aria-pressed=true";
+  rows = await stories();
+  if (rows.some((r) => r.hidden)) return `${rows.filter((r) => r.hidden).length} stor(ies) still hidden after All stories`;
+  if ((await topic.getAttribute("aria-pressed")) !== "false") return `topic ${section} still pressed after All stories`;
+  return net.count() === 0 ? null : `${net.count()} network request(s) while filtering`;
+}
+
+/** The story bodies that are rendered (no `hidden`), in document order, with the importance band and the visible EPSS percent. */
+const readRows = (page) =>
+  page.evaluate(() => {
+    const shown = (el) => el.getClientRects().length > 0;
+    return [...document.querySelectorAll("main tbody[data-story]")].filter(shown).map((b) => {
+      const tag = [...b.querySelectorAll('tr[data-story-row] [data-signal-tag="epss"]')].find(shown);
+      const m = tag?.getAttribute("data-signal-kind") === "probability" ? tag.textContent.match(/(\d+(?:\.\d+)?)\s*%/) : null;
+      return { id: b.getAttribute("data-story"), importance: b.getAttribute("data-importance"), epss: m ? Number(m[1]) : null };
+    });
+  });
+
+/** The id of the fixture's every-part story and its strongest CVE (the CVE link in its story cell). */
+/** A search query that no story contains. */
+const NO_MATCH = "zz-no-story-matches-zz";
+
+const everyPartStory = (page) =>
+  page.evaluate((title) => {
+    const b = [...document.querySelectorAll("main tbody[data-story]")].find((el) => el.querySelector("h2")?.textContent?.includes(title));
+    const cve = [...(b?.querySelectorAll("tr[data-story-row] a") ?? [])].map((a) => a.textContent.trim()).find((t) => /^CVE-\d{4}-\d+$/.test(t));
+    return { id: b?.getAttribute("data-story") ?? null, cve: cve ?? null };
+  }, FIXTURE_EVERY_PART_TITLE);
+
+/**
+ * R3-13 topic-rail, sort, row-expand and search at one width. Each leaves the page as it found it
+ * (All stories, importance order, detail rows closed, empty search box) and asserts zero network
+ * requests while state changes.
+ */
+async function consoleInteractionChecks(page, cfg, press, net) {
+  const { name, width } = cfg;
+  const settle = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const reset = () =>
+    page.evaluate(() => {
+      window.scrollTo(0, 0);
+      document.activeElement?.blur();
+    });
+
+  await check(name, "topic-rail", async () => {
+    await reset();
+    const r = await page.evaluate(async () => {
+      const rail = document.querySelector("[data-topic-rail]");
+      const main = document.querySelector("main");
+      if (!rail || !main) return { error: "no [data-topic-rail] or main" };
+      const cs = getComputedStyle(rail);
+      const rr = rail.getBoundingClientRect();
+      const centres = [...rail.querySelectorAll("button")]
+        .filter((b) => b.getClientRects().length > 0)
+        .map((b) => b.getBoundingClientRect().top + b.getBoundingClientRect().height / 2);
+      const out = {
+        beforeMain: rr.right <= main.getBoundingClientRect().left + 1,
+        flexDirection: cs.flexDirection,
+        flexWrap: cs.flexWrap,
+        overflowX: cs.overflowX,
+        scrollbarWidth: cs.scrollbarWidth,
+        finePointer: matchMedia("(pointer: fine)").matches,
+        spread: Math.max(...centres) - Math.min(...centres),
+        pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+      window.scrollTo(0, 1500);
+      await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+      out.scrollY = window.scrollY;
+      out.top = rail.getBoundingClientRect().top;
+      window.scrollTo(0, 0);
+      return out;
+    });
+    if (r.error) return r.error;
+    const bad = [];
+    if (width >= 1024) {
+      if (!r.beforeMain) bad.push("the rail is not left of main");
+      if (r.scrollY < 400) bad.push(`the page scrolled only ${Math.round(r.scrollY)}px, too short to test the pinned rail`);
+      else if (Math.abs(r.top - 8) > 1) bad.push(`after scrolling ${Math.round(r.scrollY)}px the rail top is ${Math.round(r.top * 10) / 10}px, expected 8`);
+      if (r.scrollbarWidth !== "none") bad.push(`the desktop rail scrollbar-width is ${r.scrollbarWidth}, expected none`);
+    } else {
+      if (r.flexDirection !== "row" || r.flexWrap !== "nowrap") bad.push(`the rail is ${r.flexDirection} ${r.flexWrap}, expected one non-wrapping row`);
+      if (r.spread > 2) bad.push(`the rail's buttons span ${Math.round(r.spread)}px vertically, expected one row`);
+      if (r.overflowX !== "auto" && r.overflowX !== "scroll") bad.push(`the rail overflow-x is ${r.overflowX}, expected its own scroller`);
+      if (r.pageOverflow > 0) bad.push(`the document overflows by ${r.pageOverflow}px`);
+      // Touch swipes; a mouse needs the scrollbar to see that more topics follow (WR-01).
+      if (!cfg.hasTouch) {
+        if (!r.finePointer) bad.push(`${name} does not report a fine pointer, so the scrollbar rule was not exercised`);
+        else if (r.scrollbarWidth === "none") bad.push("below 1024 px on a fine pointer the rail hides its scrollbar, so mouse users cannot see or reach the trailing topics (WR-01)");
+      }
+    }
+    const trip = await topicRoundTrip(page, press, net, "last");
+    if (trip) bad.push(trip);
+    await reset();
+    return bad.length ? bad.join("; ") : null;
+  });
+
+  await check(name, "sort", async () => {
+    await reset();
+    net.reset();
+    const sortPress = (key, label) =>
+      width >= 1280
+        ? press(page.locator(`th button[data-sort="${key}"]`))
+        : press(page.locator("[data-sort-group] button", { hasText: new RegExp(`^${label}$`) }));
+    const sortedBy = () =>
+      page.evaluate(() => ({
+        n: document.querySelectorAll("th[aria-sort]").length,
+        key: document.querySelector("th[aria-sort]")?.querySelector("button")?.getAttribute("data-sort") ?? null,
+      }));
+    const base = await readRows(page);
+    const bad = [];
+
+    await sortPress("epss", "EPSS");
+    const rows = await readRows(page);
+    const scored = rows.filter((r) => r.epss !== null);
+    const firstUnscored = rows.findIndex((r) => r.epss === null);
+    if (scored.length < 2 || firstUnscored < 0) bad.push(`the fixture has ${scored.length} scored and ${rows.length - scored.length} unscored EPSS rows, too few to prove the order`);
+    if (rows.some((r, i) => i > firstUnscored && firstUnscored >= 0 && r.epss !== null)) bad.push("a scored row sits after an unscored one");
+    if (scored.some((r, i) => i > 0 && r.epss > scored[i - 1].epss)) bad.push(`scored rows are not highest first (${scored.map((r) => r.epss).join(",")})`);
+    if (rows.map((r) => r.id).join() === base.map((r) => r.id).join()) bad.push("the EPSS order equals the importance order, so the sort proved nothing");
+    const a = await sortedBy();
+    if (a.n !== 1 || a.key !== "epss") bad.push(`aria-sort is on ${a.n} header(s), the first is ${a.key}, expected only epss`);
+
+    await reset();
+    await page.keyboard.press("j");
+    const focused = await page.evaluate(() => {
+      const first = [...document.querySelectorAll("main tbody[data-story]")].find((b) => b.getClientRects().length > 0);
+      const el = document.activeElement;
+      return el?.matches("h2 a") && el.closest("tbody[data-story]") === first;
+    });
+    if (!focused) bad.push("j did not focus the first headline in the sorted order");
+
+    await sortPress("importance", "Importance");
+    const back = await readRows(page);
+    if (back.map((r) => r.id).join() !== base.map((r) => r.id).join()) bad.push("Importance did not restore the band order");
+    const b = await sortedBy();
+    if (b.n !== 1 || b.key !== "importance") bad.push(`after Importance aria-sort is on ${b.n} header(s), the first is ${b.key}`);
+    if (net.count() !== 0) bad.push(`${net.count()} network request(s) while sorting`);
+    await reset();
+    return bad.length ? bad.join("; ") : null;
+  });
+
+  await check(name, "row-expand", async () => {
+    await reset();
+    const { id } = await everyPartStory(page);
+    if (id === null) return "the every-part fixture story was not found: run the default fixture build";
+    const body = page.locator(`main tbody[data-story="${id}"]`);
+    const toggle = body.locator("button[data-row-toggle]");
+    const state = () =>
+      body.evaluate((b) => ({
+        expanded: b.querySelector("button[data-row-toggle]").getAttribute("aria-expanded"),
+        shown: b.querySelector("tr[data-story-detail]").getClientRects().length > 0,
+        top: b.querySelector("tr[data-story-row]").getBoundingClientRect().top + window.scrollY,
+      }));
+    // The cell's bottom-right corner: a touch tap near a link is adjusted onto the link, so the corner is the safest non-link spot.
+    const corner = async (loc) => {
+      const box = await loc.boundingBox();
+      return { position: { x: box.width - 3, y: box.height - 3 } };
+    };
+    const bad = [];
+    await toggle.scrollIntoViewIfNeeded();
+    const first = await state();
+    if (first.expanded !== "false" || first.shown) return "the detail row starts open";
+    net.reset();
+    const expectOpen = async (how, open) => {
+      const s = await state();
+      if (s.expanded !== String(open) || s.shown !== open) bad.push(`${how}: aria-expanded ${s.expanded}, detail row ${s.shown ? "visible" : "hidden"}, expected ${open ? "open" : "closed"}`);
+      if (Math.abs(s.top - first.top) > 1) bad.push(`${how}: the main row moved ${Math.round(s.top - first.top)}px`);
+    };
+
+    await press(toggle);
+    await expectOpen("toggle opens", true);
+    await press(toggle);
+    await expectOpen("toggle closes", false);
+    const cell = body.locator("tr[data-story-row] > td:nth-child(2)");
+    await (cfg.hasTouch ? cell.tap(await corner(cell)) : cell.click(await corner(cell)));
+    await expectOpen("a click on the story cell opens", true);
+    const detail = body.locator("tr[data-story-detail] > td");
+    await detail.click(await corner(detail));
+    await expectOpen("a click in the detail row leaves it open", true);
+    await press(toggle);
+    await expectOpen("toggle closes again", false);
+    // The headline opens in a new tab; stop that navigation so the click can only toggle or not.
+    const link = body.locator("tr[data-story-row] h2 a");
+    await link.evaluate((a) => a.addEventListener("click", (e) => e.preventDefault(), { once: true }));
+    await press(link);
+    await expectOpen("a click on the headline link leaves it closed", false);
+    if (net.count() !== 0) bad.push(`${net.count()} network request(s) while expanding`);
+    await reset();
+    return bad.length ? bad.join("; ") : null;
+  });
+
+  await check(name, "search", async () => {
+    await reset();
+    const { cve } = await everyPartStory(page);
+    if (cve === null) return "the every-part story shows no CVE link in its story cell";
+    const read = () =>
+      page.evaluate((q) => {
+        const text = (b) => `${b.querySelector("tr[data-story-row]")?.textContent} ${b.querySelector("p[data-cve-line]")?.textContent}`.toLowerCase();
+        return [...document.querySelectorAll("main tbody[data-story]")].map((b) => ({ hidden: b.hasAttribute("hidden"), has: text(b).includes(q.toLowerCase()) }));
+      }, cve);
+    const input = page.locator("input[data-search-input]");
+    const bad = [];
+    net.reset();
+    await page.keyboard.press("/");
+    if (!(await input.evaluate((el) => el === document.activeElement))) return 'the "/" key did not focus the search box';
+    await page.keyboard.type(cve);
+    await settle();
+    const hits = await read();
+    if (hits.every((r) => r.hidden)) bad.push(`no row is visible for ${cve}`);
+    const wrong = hits.filter((r) => r.hidden === r.has).length;
+    if (wrong) bad.push(`${wrong} row(s) are shown or hidden against their text for ${cve}`);
+    if (hits.every((r) => !r.hidden)) bad.push(`typing ${cve} hid nothing`);
+    await input.fill("");
+    await settle();
+    const cleared = (await read()).filter((r) => r.hidden).length;
+    if (cleared) bad.push(`${cleared} row(s) still hidden after clearing the box`);
+    // A query with no match: its own message, and Reset filters clears the box and restores every row (WR-02).
+    await input.fill(NO_MATCH);
+    await settle();
+    const none = await page.evaluate(() => ({
+      hidden: [...document.querySelectorAll("main tbody[data-story]")].filter((b) => b.hasAttribute("hidden")).length,
+      total: document.querySelectorAll("main tbody[data-story]").length,
+      message: document.querySelector("main [data-filtered-empty]")?.textContent?.trim() ?? null,
+    }));
+    if (none.hidden !== none.total) bad.push(`${none.total - none.hidden} row(s) still shown for a query with no match`);
+    if (none.message !== "No stories match this search.") bad.push(`a query with no match shows ${JSON.stringify(none.message)}, expected "No stories match this search."`);
+    const resetBtn = page.locator("[data-table-bar] button", { hasText: /^Reset filters$/ });
+    if ((await resetBtn.count()) !== 1) bad.push("a search alone does not offer exactly one Reset filters button");
+    else {
+      await press(resetBtn);
+      await settle();
+      const after = await page.evaluate(() => ({
+        value: document.querySelector("input[data-search-input]")?.value,
+        hidden: [...document.querySelectorAll("main tbody[data-story]")].filter((b) => b.hasAttribute("hidden")).length,
+        empty: document.querySelector("main [data-filtered-empty]") !== null,
+        reset: [...document.querySelectorAll("[data-table-bar] button")].some((b) => b.textContent.trim() === "Reset filters"),
+      }));
+      if (after.value !== "") bad.push(`Reset filters left ${JSON.stringify(after.value)} in the search box`);
+      if (after.hidden) bad.push(`${after.hidden} row(s) still hidden after Reset filters`);
+      if (after.empty) bad.push("the filtered-empty message is still shown after Reset filters");
+      if (after.reset) bad.push("Reset filters is still offered after it cleared the search");
+    }
+    if (net.count() !== 0) bad.push(`${net.count()} network request(s) while searching`);
+    await reset();
+    return bad.length ? bad.join("; ") : null;
+  });
+}
+
 async function runConfig(browser, cfg, ctxExtra = {}) {
   const { name, width, height } = cfg;
   const context = await browser.newContext({
@@ -188,7 +968,7 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
     deviceScaleFactor: cfg.deviceScaleFactor ?? 1,
     isMobile: cfg.isMobile ?? false,
     hasTouch: cfg.hasTouch ?? false,
-    colorScheme: "light",
+    colorScheme: "dark",
     ...ctxExtra,
   });
   await context.route("**/_vercel/insights/**", (route) =>
@@ -204,23 +984,22 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
   await page.goto(BASE_URL, { waitUntil: "networkidle" });
   const press = (locator) => (cfg.hasTouch ? locator.tap() : locator.click());
 
-  const sectionCount = await page.locator(SECTION_SEL).count();
-  if (sectionCount === 0) {
-    console.log(`NOTE ${name}: EMPTY STATE on this build (no section[data-section])`);
+  const storyCount = await page.locator(STORY_SEL).count();
+  if (VARIANT === "empty") {
+    await emptyStateChecks(page, name, width, problems);
+    await context.close();
+    return;
+  }
+  if (storyCount === 0) {
+    console.log(`NOTE ${name}: EMPTY STATE on this build (no ${STORY_SEL})`);
     // The layout checks below cannot run against the empty state. Verifying
     // nothing is a failure, never a pass (review WR-02).
-    fail(
-      name,
-      "page-has-sections",
-      "empty state rendered: filter bar, grid, sticky and expander checks could not run",
-    );
-    await check(name, "empty-state-no-bar", async () =>
-      (await page.locator(BAR_SEL).count()) === 0 ? null : "filter bar rendered in the empty state",
-    );
+    fail(name, "page-has-stories", "empty state rendered: table, rail and filter checks could not run");
+    await check(name, "empty-state-no-console", () => noConsole(page));
     for (const c of [
-      "no-horizontal-overflow", "row-columns", "pill-row", "tap-targets", "title-clamp", "bar-height",
-      "sticky", "focus-not-obscured", "hydrated-updated", "filter-zero-network",
-      "expander-zero-network",
+      "no-horizontal-overflow", "frame", "hue-allow-list", "no-placards", "first-headline", "tap-targets", "title-clamp",
+      "hydrated-updated", "focus-not-obscured", "filter-zero-network", "table-semantics", "columns", "count-strip",
+      "topic-rail", "sort", "row-expand", "search",
     ]) {
       skip(name, c, "empty state on this build");
     }
@@ -242,254 +1021,133 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
     return r.sw <= width ? null : `scrollWidth ${r.sw} > device width ${width}`;
   });
 
-  // a2. card text stays inside its card (an unbreakable token, such as a URL
-  // in a title, must wrap instead of being clipped by line-clamp's overflow).
-  await check(name, "card-text-contained", async () => {
-    const bad = await page.$$eval("article h3, article p", (els) =>
-      els
-        .filter((el) => el.scrollWidth > el.clientWidth + 1)
-        .map((el) => `${el.tagName} ${el.scrollWidth}>${el.clientWidth}: ${el.textContent.slice(0, 50)}`),
-    );
-    return bad.length ? `${bad.length} clipped: ${bad.slice(0, 3).join(" | ")}` : null;
+  await frameChecks(page, name, width);
+  await consoleStructureChecks(page, name, width);
+
+  // b. first headline (D-17a): at scroll 0 the first visible headline ends inside the first viewport.
+  await check(name, "first-headline", async () => {
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const r = await page.evaluate((sel) => {
+      const a = [...document.querySelectorAll(sel)].find((el) => el.getClientRects().length > 0);
+      return a ? { bottom: a.getBoundingClientRect().bottom, ih: window.innerHeight } : null;
+    }, HEADLINE_SEL);
+    if (!r) return "no visible headline";
+    return r.bottom <= r.ih ? null : `first headline ends at ${Math.round(r.bottom)}px, below the ${r.ih}px viewport`;
   });
 
-  // b. manifest row columns: every story is one row whose grid folds to 2
-  // columns below 768px, 3 below 1280px and 5 (placard, story, signals, age,
-  // actions) from 1280px (ArticleCard ROW_GRID).
-  await check(name, "row-columns", async () => {
-    const want = width < 768 ? 2 : width < 1280 ? 3 : 5;
-    const cols = await page.$$eval(`${SECTION_SEL} article`, (els) =>
-      els
-        .filter((el) => el.getClientRects().length > 0)
-        .map((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length),
-    );
-    const bad = cols.filter((c) => c !== want);
-    if (cols.length === 0) return "no visible article rows";
-    return bad.length ? `expected ${want} columns, got [${[...new Set(cols)].join(",")}]` : null;
-  });
+  // c. tap targets (D-07): every interactive element is at least 24 x 24.
+  await check(name, "tap-targets", () => smallTargets(page));
 
-  // c. pill row
-  await check(name, "pill-row", async () => {
-    const s = await page.$eval('[role="group"][aria-label="Filter by section"]', (el) => {
-      const cs = getComputedStyle(el);
-      return { wrap: cs.flexWrap, ox: cs.overflowX, dir: cs.flexDirection };
-    });
-    // One scrolling row below 1024; a stacked column in the side rail from 1024.
-    if (width < 1024) {
-      return s.wrap === "nowrap" && s.ox === "auto"
-        ? null
-        : `expected nowrap/auto, got ${s.wrap}/${s.ox}`;
-    }
-    return s.dir === "column" ? null : `expected a column in the rail, got ${s.dir}`;
-  });
-
-  // d. tap targets
-  await check(name, "tap-targets", async () => {
-    const pillMin = width < 768 ? 44 : 32;
-    const pills = await page.$$eval(PILL_SEL, (els) =>
-      els.map((el) => el.getBoundingClientRect().height),
-    );
-    const exps = await page.$$eval(EXPANDER_SEL, (els) =>
-      els.map((el) => el.getBoundingClientRect().height),
-    );
-    const badPills = pills.filter((h) => h < pillMin - 0.01);
-    const badExps = exps.filter((h) => h < 44 - 0.01);
-    if (badPills.length) return `pill heights [${pills.join(",")}] below ${pillMin}`;
-    if (badExps.length) return `expander heights [${exps.join(",")}] below 44`;
-    return smallTargets(page);
-  });
-
-  // d2. title clamp: the element carrying the three-line clamp must not be
-  // taller than three of its own line heights.
+  // d. title clamp: the element carrying the two-line clamp must not be
+  // taller than two of its own line heights (the headline is locked at two, D-42).
   await check(name, "title-clamp", async () => {
-    const r = await page.evaluate(() => {
-      const titles = [...document.querySelectorAll("article h3")].filter(
-        (h) => h.getClientRects().length > 0,
-      );
+    const r = await page.evaluate((sel) => {
+      const titles = [...document.querySelectorAll(sel)].filter((h) => h.getClientRects().length > 0);
       const bad = [];
-      let checked = 0;
       for (const h of titles) {
-        const clamp = [h, ...h.querySelectorAll("a")].find(
-          (el) => getComputedStyle(el).webkitLineClamp === "3",
-        );
+        const clamp = [h, ...h.querySelectorAll("a")].find((el) => getComputedStyle(el).webkitLineClamp === "2");
         if (!clamp) {
-          bad.push(`no element with line-clamp 3: ${h.textContent.slice(0, 30)}`);
+          bad.push(`no element with line-clamp 2: ${h.textContent.slice(0, 30)}`);
           continue;
         }
-        checked += 1;
-        const cs = getComputedStyle(clamp);
-        const lh = parseFloat(cs.lineHeight);
-        if (clamp.clientHeight > 3 * lh + 1) {
-          bad.push(`${clamp.clientHeight}px > 3 x ${lh}px: ${h.textContent.slice(0, 30)}`);
-        }
+        const lh = parseFloat(getComputedStyle(clamp).lineHeight);
+        if (clamp.clientHeight > 2 * lh + 1) bad.push(`${clamp.clientHeight}px > 2 x ${lh}px: ${h.textContent.slice(0, 30)}`);
       }
-      return { bad, checked, n: titles.length };
-    });
-    if (r.n === 0) return "no visible article titles";
+      return { bad, n: titles.length };
+    }, `${STORY_SEL} tr[data-story-row] h2`);
+    if (r.n === 0) return "no visible story titles";
     return r.bad.length ? `${r.bad.length} unclamped: ${r.bad.slice(0, 3).join(" | ")}` : null;
   });
 
-  // e. bar height below 1024 (it must fit the 6rem scroll-padding-top); from
-  // 1024 the bar is a side rail, which must sit fully left of <main>.
-  await check(name, "bar-height", async () => {
-    if (width >= 1024) {
-      const r = await page.evaluate((barSel) => ({
-        barRight: document.querySelector(barSel).getBoundingClientRect().right,
-        mainLeft: document.querySelector("main").getBoundingClientRect().left,
-      }), BAR_SEL);
-      return r.barRight <= r.mainLeft + 1 ? null : `rail right ${r.barRight} overlaps main at ${r.mainLeft}`;
-    }
-    const h = await page.$eval(BAR_SEL, (el) => el.getBoundingClientRect().height);
-    return h <= 96 ? null : `bar height ${h} > 96`;
-  });
-
-  const long = await page.evaluate(
-    () => document.documentElement.scrollHeight - window.innerHeight > 400,
-  );
-
-  // f. sticky
-  if (long) {
-    await check(name, "sticky", async () => {
-      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight / 2));
-      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r())));
-      const top = await page.$eval(BAR_SEL, (el) => el.getBoundingClientRect().top);
-      return Math.abs(top) <= 1 ? null : `bar top ${top} after scrolling to mid-page`;
-    });
-  } else {
-    skip(name, "sticky", "page not taller than viewport + 400px");
-  }
-
-  // g. focus not obscured
-  if (long && sectionCount >= 2) {
-    await check(name, "focus-not-obscured", async () => {
-      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r())));
-      const link = page.locator(SECTION_SEL).nth(1).locator("article a").first();
-      await link.focus();
-      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r())));
-      const r = await page.evaluate(
-        ([barSel]) => ({
-          linkTop: document.activeElement?.getBoundingClientRect().top ?? NaN,
-          linkLeft: document.activeElement?.getBoundingClientRect().left ?? NaN,
-          barBottom: document.querySelector(barSel).getBoundingClientRect().bottom,
-          barRight: document.querySelector(barSel).getBoundingClientRect().right,
-        }),
-        [BAR_SEL],
-      );
-      // From 1024 the rail is beside the content, so only overlap from the side counts.
-      if (width >= 1024) {
-        return r.linkLeft >= r.barRight - 1
-          ? null
-          : `focused link left ${r.linkLeft} is under the rail (right ${r.barRight})`;
-      }
-      return r.linkTop >= r.barBottom - 1
-        ? null
-        : `focused link top ${r.linkTop} is under the bar (bottom ${r.barBottom})`;
-    });
-  } else {
-    skip(name, "focus-not-obscured", "page too short or fewer than two sections");
-  }
-
-  // h. hydrated Updated text
+  // e. hydrated Updated text, read in the console header
   await check(name, "hydrated-updated", async () => {
+    const sel = "[data-console-header] time[data-last-updated]";
     try {
       await page.waitForFunction(
-        (re) => {
-          const t = document.querySelector("time[data-last-updated]")?.textContent?.trim() ?? "";
-          return new RegExp(re).test(t);
-        },
-        UPDATED_RE.source,
+        ([re, s]) => new RegExp(re).test(document.querySelector(s)?.textContent?.trim() ?? ""),
+        [UPDATED_RE.source, sel],
         { timeout: 5_000 },
       );
       return null;
     } catch {
-      const t = await page.$eval("time[data-last-updated]", (el) => el.textContent);
-      return `text after 5s was "${t}"`;
+      const t = await page.$eval(sel, (el) => el.textContent).catch(() => null);
+      return `text after 5s was ${JSON.stringify(t)}`;
     }
   });
 
-  // i. filter, zero network
+  // f. focus not obscured (WCAG 2.2 SC 2.4.11): nothing is pinned over the page, so a headline that
+  // j moves to below the fold must end up fully inside the viewport.
+  const long = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight > 400);
+  if (long) {
+    await check(name, "focus-not-obscured", async () => {
+      await page.evaluate(() => {
+        window.scrollTo(0, 0);
+        document.activeElement?.blur();
+      });
+      const below = await page.evaluate((sel) => {
+        const links = [...document.querySelectorAll(sel)].filter((el) => el.getClientRects().length > 0);
+        return links.findIndex((a) => a.getBoundingClientRect().top > window.innerHeight);
+      }, HEADLINE_SEL);
+      if (below < 0) return "no headline below the fold to move to";
+      for (let i = 0; i <= below; i += 1) await page.keyboard.press("j");
+      // scrollIntoView may animate: wait until the scroll position holds still.
+      let last = -1;
+      for (let i = 0; i < 40; i += 1) {
+        const y = await page.evaluate(() => window.scrollY);
+        if (y === last) break;
+        last = y;
+        await page.waitForTimeout(50);
+      }
+      const r = await page.evaluate(() => {
+        const el = document.activeElement;
+        const b = el?.getBoundingClientRect();
+        return { headline: !!el?.matches("main tbody[data-story] h2 a"), top: b?.top ?? NaN, bottom: b?.bottom ?? NaN, ih: window.innerHeight };
+      });
+      if (!r.headline) return "j did not focus a headline link";
+      return r.top >= 0 && r.bottom <= r.ih
+        ? null
+        : `focused headline spans ${Math.round(r.top)}..${Math.round(r.bottom)}px, outside the ${r.ih}px viewport`;
+    });
+    await page.evaluate(() => {
+      window.scrollTo(0, 0);
+      document.activeElement?.blur();
+    });
+  } else {
+    skip(name, "focus-not-obscured", "page not taller than viewport + 400px");
+  }
+
+  // g. filter by topic, zero network: pressing a rail topic leaves only that topic's stories, All stories restores them.
   let requests = 0;
   page.on("request", () => {
     requests += 1;
   });
-  await check(name, "filter-zero-network", async () => {
-    requests = 0;
-    const pills = page.locator(PILL_SEL);
-    const n = await pills.count();
-    await page.evaluate(() => window.scrollTo(0, 0));
+  const net = { reset: () => { requests = 0; }, count: () => requests };
+  await check(name, "filter-zero-network", () => topicRoundTrip(page, press, net, "first"));
+  await consoleInteractionChecks(page, cfg, press, net);
 
-    await press(pills.nth(0));
-    if ((await pills.nth(0).getAttribute("aria-pressed")) !== "true") {
-      return "first pill did not become aria-pressed=true";
-    }
-    let hidden = await wrapperHiddenFlags(page);
-    if (hidden[0] !== false || hidden.slice(1).some((h) => h !== true)) {
-      return `after first pill, hidden flags were [${hidden.join(",")}]`;
-    }
-    if (n >= 2) {
-      await press(pills.nth(1));
-      hidden = await wrapperHiddenFlags(page);
-      if (hidden[0] !== false || hidden[1] !== false || hidden.slice(2).some((h) => h !== true)) {
-        return `after second pill, hidden flags were [${hidden.join(",")}]`;
-      }
-      await press(pills.nth(1));
-    }
-    await press(pills.nth(0));
-    hidden = await wrapperHiddenFlags(page);
-    if (hidden.some((h) => h)) return `after deselecting all, hidden flags were [${hidden.join(",")}]`;
-    const pressed = await pillPressedFlags(page);
-    if (pressed.some((p) => p !== "false")) return `pills still pressed [${pressed.join(",")}]`;
-    return requests === 0 ? null : `${requests} network request(s) while filtering`;
-  });
-
-  // j. expander, zero network
-  const expanders = page.locator(EXPANDER_SEL);
-  if ((await expanders.count()) > 0) {
-    await check(name, "expander-zero-network", async () => {
-      const before = requests;
-      const btn = expanders.first();
-      const total = await page.$eval(EXPANDER_SEL, (el) => el.textContent);
-      await press(btn);
-      if ((await btn.getAttribute("aria-expanded")) !== "true") return "aria-expanded did not become true";
-      const regionId = await btn.getAttribute("aria-controls");
-      const regionHidden = () =>
-        page.evaluate((id) => document.getElementById(id).hasAttribute("hidden"), regionId);
-      if (await regionHidden()) return "region still hidden after expanding";
-      if ((await btn.textContent())?.trim() !== "Show fewer") {
-        return `label after expand was "${await btn.textContent()}"`;
-      }
-      await press(btn);
-      if (!(await regionHidden())) return "region not hidden after collapsing";
-      const label = (await btn.textContent())?.trim() ?? "";
-      if (!label.startsWith("Show all")) return `label after collapse was "${label}" (was "${total}")`;
-      return requests === before ? null : `${requests - before} network request(s) while expanding`;
-    });
-    expanderExercised += 1;
-    console.log("EXPANDER_EXERCISED yes");
-  } else {
-    skip(name, "expander-zero-network", "no section had 9 or more articles on this build");
-    console.log("EXPANDER_EXERCISED no (no section had 9 or more articles on this build)");
+  if (VARIANT === "outage" && (name === "mobile-360" || name === "desktop-1280")) {
+    await outageChecks(page, name, press);
   }
 
-  // Title clamp evidence (reported, never asserted). Overflow regions are
-  // unhidden so every card is measured.
+  // h. hue discipline and no placards, in the dark scheme (the light pass runs at 390 and 1280).
+  await hueChecks(page, name);
+  await placardChecks(page, name);
+
+  // Title clamp evidence (reported, never asserted).
   if (name === "desktop-1024" || name === "desktop-1280") {
-    const r = await page.evaluate(() => {
-      document.querySelectorAll("[data-overflow]").forEach((el) => el.removeAttribute("hidden"));
-      const titles = [...document.querySelectorAll("article h3")];
-      const clampEl = (h) =>
-        [h, ...h.querySelectorAll("a")].find((el) => getComputedStyle(el).webkitLineClamp === "3") ?? h;
+    const r = await page.evaluate((sel) => {
+      const titles = [...document.querySelectorAll(sel)];
+      const clampEl = (h) => [h, ...h.querySelectorAll("a")].find((el) => getComputedStyle(el).webkitLineClamp === "2") ?? h;
       const clamped = titles.filter((h) => {
         const el = clampEl(h);
         return el.scrollHeight - el.clientHeight > 1;
       }).length;
       return { clamped, n: titles.length };
-    });
+    }, `${STORY_SEL} tr[data-story-row] h2`);
     console.log(`TITLE_CLAMP_RATE ${name} ${r.clamped}/${r.n}`);
   }
 
-  // k. console clean
+  // i. console clean
   await check(name, "console-clean", async () => (problems.length ? problems.join(" | ") : null));
 
   await context.close();
@@ -515,7 +1173,7 @@ async function runShellPage(browser, cfg, shell) {
     deviceScaleFactor: cfg.deviceScaleFactor ?? 1,
     isMobile: cfg.isMobile ?? false,
     hasTouch: cfg.hasTouch ?? false,
-    colorScheme: "light",
+    colorScheme: "dark",
   });
   await context.route("**/_vercel/insights/**", (route) =>
     route.fulfill({ status: 200, contentType: "application/javascript", body: "" }),
@@ -544,18 +1202,22 @@ async function runShellPage(browser, cfg, shell) {
   await check(label, "shell-tap-targets", () => smallTargets(page));
   await check(label, "header-links", async () => {
     const hrefs = await page.$$eval("header nav a", (els) => els.map((el) => el.getAttribute("href")));
-    const want = ["/feed.xml", "/feed.json", "/feeds", "/sources"];
+    const want = ["/sources", "/feeds", "/about"];
     return JSON.stringify(hrefs) === JSON.stringify(want) ? null : `header nav links ${JSON.stringify(hrefs)}`;
   });
   await check(label, "header-rows", async () => {
-    const tops = await page.$$eval("header p:first-of-type, header nav a", (els) =>
-      els.map((el) => Math.round(el.getBoundingClientRect().top)),
-    );
-    const rows = [];
-    for (const top of [...tops].sort((a, b) => a - b)) {
-      if (rows.length === 0 || top - rows[rows.length - 1] > 4) rows.push(top);
-    }
-    return rows.length <= 2 ? null : `header is ${rows.length} rows tall (tops ${tops.join(",")})`;
+    const r = await page.evaluate(() => {
+      const mid = (el) => el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2;
+      const header = document.querySelector("header");
+      const items = [...document.querySelectorAll("header p:first-of-type, header nav a")];
+      const centres = items.map(mid);
+      return {
+        height: header ? header.getBoundingClientRect().height : -1,
+        spread: Math.max(...centres) - Math.min(...centres),
+      };
+    });
+    if (r.height > 48) return `header is ${r.height}px tall, the cap is 48`;
+    return r.spread <= 4 ? null : `wordmark and nav links are not on one row (centres differ by ${r.spread}px)`;
   });
   if (shell.path === "/sources") {
     await check(label, "sources-row-layout", async () => {
@@ -624,6 +1286,178 @@ async function screenshots(browser, dir) {
   }
 }
 
+/** A context for one of the UAT test 2 passes below: the viewport plus its own options, Vercel Insights stubbed. */
+async function newPassContext(browser, options) {
+  const context = await browser.newContext({ colorScheme: "dark", ...options });
+  await context.route("**/_vercel/insights/**", (route) =>
+    route.fulfill({ status: 200, contentType: "application/javascript", body: "" }),
+  );
+  return context;
+}
+
+/** The empty variant has no rows for the UAT passes: EmptyState renders and nothing overflows. */
+async function emptyStateOk(page, width) {
+  const r = await page.evaluate(() => ({
+    boxes: document.querySelectorAll('section[aria-labelledby="empty-heading"]').length,
+    sw: document.documentElement.scrollWidth,
+  }));
+  if (r.boxes !== 1) return `${r.boxes} empty-state containers, expected 1`;
+  return r.sw <= width ? null : `scrollWidth ${r.sw} > ${width}`;
+}
+
+/** The story ids in the served HTML, in order: what a reader without scripts, or a 200 % zoom, must still get. */
+async function storyIdsInHtml() {
+  const html = await (await fetch(BASE_URL)).text();
+  return [...html.matchAll(/<tbody\b[^>]*?\sdata-story="([^"]+)"/g)].map((m) => m[1]);
+}
+
+/**
+ * UAT test 2, forced colours (R3-12): with `forcedColors: "active"`, a border or an outline of
+ * non-zero width and a style other than none stays on every importance tag, one tag of each
+ * chip-shaped signal kind (EPSS is plain text by design, its bar carries the border), the left edge
+ * of a Critical and a High row, an EPSS bar, a pressed topic and a headline focused with the keyboard.
+ */
+async function runForcedColorsPass(browser, cfg) {
+  const label = `${cfg.name}-forced`;
+  const context = await newPassContext(browser, {
+    viewport: { width: cfg.width, height: cfg.height },
+    deviceScaleFactor: cfg.deviceScaleFactor ?? 1,
+    isMobile: cfg.isMobile ?? false,
+    hasTouch: cfg.hasTouch ?? false,
+    forcedColors: "active",
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto(BASE_URL, { waitUntil: "networkidle" });
+    await check(label, "forced-colors", async () => {
+      if (VARIANT === "empty") return emptyStateOk(page, cfg.width);
+      if (!(await page.evaluate(() => matchMedia("(forced-colors: active)").matches))) return "forced colours are not active";
+      const press = (locator) => (cfg.hasTouch ? locator.tap() : locator.click());
+      const topic = page.locator("button[data-topic]:not([data-topic=all]):not([disabled])").first();
+      await press(topic);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.keyboard.press("j");
+      return page.evaluate(() => {
+        const shown = (el) => el.getClientRects().length > 0;
+        const line = (cs, side) => parseFloat(cs[`border${side}Width`]) > 0 && cs[`border${side}Style`] !== "none";
+        const edge = (el, sides = ["Top", "Right", "Bottom", "Left"]) => {
+          const cs = getComputedStyle(el);
+          return sides.some((side) => line(cs, side)) || (parseFloat(cs.outlineWidth) > 0 && cs.outlineStyle !== "none");
+        };
+        const bad = [];
+        const need = (what, el, sides) => {
+          if (!el) bad.push(`no ${what} to check`);
+          else if (!edge(el, sides)) bad.push(`${what} has no border or outline`);
+        };
+        const tags = [...document.querySelectorAll("[data-importance-tag]")].filter(shown);
+        if (tags.length === 0) bad.push("no importance tag to check");
+        for (const t of tags) need(`importance tag ${t.getAttribute("data-importance-tag")}`, t);
+        const kinds = new Map();
+        for (const t of document.querySelectorAll("main tr[data-story-row] [data-signal-tag]")) {
+          const signal = t.getAttribute("data-signal-tag");
+          const kind = t.getAttribute("data-signal-kind");
+          if (shown(t) && !(signal === "epss" && kind !== "unknown") && !kinds.has(`${signal}/${kind}`)) kinds.set(`${signal}/${kind}`, t);
+        }
+        if (kinds.size === 0) bad.push("no chip-shaped signal tag to check");
+        for (const [k, t] of kinds) need(`signal tag ${k}`, t);
+        for (const level of ["critical", "high"]) {
+          need(`${level} row left edge`, document.querySelector(`tbody[data-importance="${level}"] tr[data-story-row]`), ["Left"]);
+        }
+        need("EPSS bar", [...document.querySelectorAll("[data-epss-bar]")].find(shown));
+        need("pressed topic", document.querySelector('button[data-topic][aria-pressed="true"]'));
+        const focused = document.activeElement;
+        if (!focused?.matches("main tbody[data-story] h2 a")) bad.push("j did not focus a headline link");
+        else if (!focused.matches(":focus-visible")) bad.push("the focused headline is not :focus-visible");
+        else if (!edge(focused) && !edge(focused.closest("tr"))) bad.push("the focused headline and its row have no outline");
+        return bad.length ? bad.join("; ") : null;
+      });
+    });
+  } finally {
+    await context.close();
+  }
+}
+
+/**
+ * UAT test 2, 200 % zoom: 320 x 640 CSS px at device scale 2. No sideways page scroll (the rail
+ * scrolls inside its own box), no headline, row cell or count tile wider than its box, and every
+ * story of the served HTML present and shown.
+ */
+async function runReflowPass(browser) {
+  const label = "reflow-320";
+  const context = await newPassContext(browser, { viewport: { width: 320, height: 640 }, deviceScaleFactor: 2 });
+  try {
+    const page = await context.newPage();
+    await page.goto(BASE_URL, { waitUntil: "networkidle" });
+    await check(label, "reflow-320", async () => {
+      if (VARIANT === "empty") return emptyStateOk(page, 320);
+      const wanted = (await storyIdsInHtml()).length;
+      const r = await page.evaluate((sel) => {
+        const shown = (el) => el.getClientRects().length > 0;
+        const wide = [...document.querySelectorAll(`${sel} tr[data-story-row] h2 a, ${sel} tr[data-story-row] td, [data-count-strip] [data-count]`)]
+          .filter(shown)
+          .filter((el) => el.scrollWidth > el.clientWidth + 1)
+          .map((el) => `${el.tagName.toLowerCase()} "${(el.textContent ?? "").trim().slice(0, 24)}" ${el.scrollWidth} > ${el.clientWidth}`);
+        const bodies = [...document.querySelectorAll(sel)];
+        return {
+          iw: window.innerWidth,
+          sw: document.documentElement.scrollWidth,
+          wide,
+          present: bodies.length,
+          shown: bodies.filter(shown).length,
+        };
+      }, STORY_SEL);
+      const bad = [];
+      if (r.iw !== 320) bad.push(`layout viewport is ${r.iw}px wide`);
+      if (r.sw > 320) bad.push(`scrollWidth ${r.sw} > 320`);
+      if (r.wide.length) bad.push(`${r.wide.length} clipped box(es): ${r.wide.slice(0, 4).join(" | ")}`);
+      if (wanted === 0 || r.present !== wanted || r.shown !== wanted) bad.push(`${r.present} story rows present and ${r.shown} shown, the HTML has ${wanted}`);
+      return bad.length ? bad.join("; ") : null;
+    });
+  } finally {
+    await context.close();
+  }
+}
+
+/**
+ * UAT test 2, no JavaScript: every story tbody of the served HTML is in the page in importance
+ * order with one headline link each, none hidden, and every detail row stays collapsed.
+ */
+async function runNoJsPass(browser) {
+  const label = "no-js";
+  const context = await newPassContext(browser, { viewport: { width: 390, height: 844 }, javaScriptEnabled: false, ...MOBILE });
+  try {
+    const page = await context.newPage();
+    await page.goto(BASE_URL, { waitUntil: "load" });
+    await check(label, "no-js", async () => {
+      if (VARIANT === "empty") return emptyStateOk(page, 390);
+      const wanted = await storyIdsInHtml();
+      const r = await page.evaluate((sel) => {
+        const shown = (el) => el.getClientRects().length > 0;
+        const bodies = [...document.querySelectorAll(sel)];
+        const details = [...document.querySelectorAll("main tr[data-story-detail]")];
+        return {
+          ids: bodies.map((b) => b.getAttribute("data-story")),
+          hidden: bodies.filter((b) => b.hasAttribute("hidden") || !shown(b)).length,
+          links: bodies.map((b) => b.querySelectorAll("tr[data-story-row] h2 a[href]").length),
+          bands: bodies.map((b) => b.getAttribute("data-importance")),
+          openDetails: details.filter((d) => !d.hasAttribute("hidden") || shown(d)).length,
+          details: details.length,
+        };
+      }, STORY_SEL);
+      const bad = [];
+      if (wanted.length === 0 || r.ids.join() !== wanted.join()) bad.push(`${r.ids.length} story rows in the page, ${wanted.length} in the HTML, or a different order`);
+      if (r.hidden) bad.push(`${r.hidden} story row(s) hidden`);
+      if (r.links.some((n) => n !== 1)) bad.push("a story row does not hold exactly one headline link");
+      const ranks = r.bands.map((b) => IMPORTANCE_RANK[b]);
+      if (ranks.some((rank, i) => rank === undefined || (i > 0 && rank < ranks[i - 1]))) bad.push(`importance bands are not in order: ${r.bands.join(",")}`);
+      if (r.details !== r.ids.length || r.openDetails) bad.push(`${r.openDetails} of ${r.details} detail rows are not collapsed`);
+      return bad.length ? bad.join("; ") : null;
+    });
+  } finally {
+    await context.close();
+  }
+}
+
 /** D-21: a read mark saved under a member's legacy article id marks its whole story read. */
 async function runLegacyMarkCheck(browser) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -639,11 +1473,11 @@ async function runLegacyMarkCheck(browser) {
       // data-read appears only after hydration; networkidle does not guarantee it has run.
       await page.waitForSelector("[data-read]", { timeout: 5_000 }).catch(() => {});
       return page.evaluate((title) => {
-        const card = [...document.querySelectorAll("article")].find((a) =>
-          a.querySelector("h3")?.textContent?.includes(title),
+        const story = [...document.querySelectorAll("main tbody[data-story]")].find((t) =>
+          t.querySelector("h2")?.textContent?.includes(title),
         );
-        if (!card) return "fixture cluster card not found: run npm run build:fixture first";
-        if (!card.parentElement?.hasAttribute("data-read"))
+        if (!story) return "fixture cluster story not found: run npm run build:fixture first";
+        if (!story.hasAttribute("data-read"))
           return "a legacy member mark did not mark its story read (D-21)";
         const n = document.querySelectorAll("[data-read]").length;
         return n === 1 ? null : `${n} elements carry data-read, expected exactly 1`;
@@ -663,7 +1497,19 @@ try {
       console.log(`--- ${cfg.name} (${cfg.width}x${cfg.height}) ---`);
       await runConfig(browser, cfg);
     }
-    await runLegacyMarkCheck(browser);
+    if (VARIANT === "empty") {
+      skip("all", "light-pass, reader-legacy-mark", "empty variant: no rows to mark or style");
+    } else {
+      for (const cfg of CONFIGS.filter((c) => c.name === "mobile-390" || c.name === "desktop-1280")) {
+        await runLightPass(browser, cfg);
+      }
+      await runLegacyMarkCheck(browser);
+    }
+    for (const cfg of CONFIGS.filter((c) => c.name === "mobile-390" || c.name === "desktop-1280")) {
+      await runForcedColorsPass(browser, cfg);
+    }
+    await runReflowPass(browser);
+    await runNoJsPass(browser);
     for (const cfg of CONFIGS) {
       for (const shell of SHELL_PAGES) await runShellPage(browser, cfg, shell);
     }
@@ -672,17 +1518,6 @@ try {
     console.log(`SCREENSHOTS ${dir}`);
   } finally {
     await browser.close();
-  }
-  if (expanderExercised === 0) {
-    if (ALLOW_NO_EXPANDER) {
-      console.log("EXPANDER_NEVER_EXERCISED allowed by --allow-no-expander");
-    } else {
-      fail(
-        "all",
-        "expander-exercised",
-        "no config exercised the expander (no section had 9 or more articles); pass --allow-no-expander to accept this",
-      );
-    }
   }
   if (failures === 0) {
     console.log("VIEWPORTS_OK");

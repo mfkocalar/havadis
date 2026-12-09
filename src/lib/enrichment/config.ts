@@ -9,9 +9,6 @@
 export const KEV_URL =
   "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json";
 
-/** KEV map cache window in seconds (D-12): 6 hours, the catalog changes a few times a week. */
-export const KEV_REVALIDATE_SECONDS = 21_600;
-
 /** A KEV map older than this many hours is `stale` (still used, never dropped; D-10). */
 export const KEV_MAX_AGE_HOURS = 72;
 
@@ -30,26 +27,41 @@ export const KEV_MAX_SKIPPED_RATIO = 0.01;
 /** The oldest KEV `dateAdded` in the live data; anything earlier is rejected. */
 export const KEV_EARLIEST_DATE_ADDED = "2021-11-03";
 
+/** KEV is checked by conditional GET when the stored check record is older than this (D-06): 1 hour. */
+export const KEV_CHECK_INTERVAL_MS = 60 * 60 * 1000;
+
+/** A failed signal check retries no sooner than this (A11): about the regeneration cadence. */
+export const SIGNAL_RETRY_MS = 15 * 60 * 1000;
+
 /** KEV fetch budget in milliseconds, spanning connect, redirects and the body read. */
 export const KEV_TIMEOUT_MS = 10_000;
 
-/** FIRST's EPSS API (BETA, no key). */
-export const EPSS_URL = "https://api.first.org/data/v1/epss";
+/** FIRST's daily EPSS bulk file (gzipped CSV); the host answers with a same-host redirect to the dated file (D-05, ENR-11). */
+export const EPSS_FILE_URL = "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz";
 
-/** At most this many CVE IDs per EPSS request: 50 IDs are at most 849 characters of `cve` value, under FIRST's 2000 (ENR-02). */
-export const EPSS_BATCH_SIZE = 50;
+/** Fewer rows than this means a truncated or drifted file: 71% of today's 419,895 (A1). */
+export const EPSS_MIN_ROWS = 300_000;
 
-/** Per-edition ceiling on EPSS lookups: 10 requests of 50; IDs past it are unavailable (D-13). */
-export const EPSS_MAX_IDS = 500;
+/** More rows than this means drift or a bomb (A1). */
+export const EPSS_MAX_ROWS = 1_500_000;
 
-/** Fetch Data Cache window per EPSS batch URL, in seconds: 1 hour, so a cached "no row" cannot outlive the next hourly refresh. */
-export const EPSS_REVALIDATE_SECONDS = 3600;
+/** Compressed byte cap: 8 MiB, about 2.8x today's 2.9 MB. */
+export const EPSS_MAX_COMPRESSED_BYTES = 8 * 1024 * 1024;
 
-/** Per-batch EPSS budget in milliseconds, spanning connect, redirects and the body read. */
-export const EPSS_TIMEOUT_MS = 5_000;
+/** Decompressed character cap: 32 MiB, about 2.5x today's roughly 13 MB. */
+export const EPSS_MAX_DECOMPRESSED_BYTES = 32 * 1024 * 1024;
 
-/** Per-batch EPSS body cap: 256 KiB (a 50-row answer is about 5 KB). */
-export const EPSS_MAX_BYTES = 256 * 1024;
+/** A stored score date older than this triggers a download (A2): 26 hours. */
+export const EPSS_REFRESH_AGE_MS = 26 * 3600 * 1000;
+
+/** A score date older than this reads EPSS unavailable (ENR-11): 36 hours. */
+export const EPSS_MAX_AGE_MS = 36 * 3600 * 1000;
+
+/** At most one EPSS download attempt per this interval (A2): 1 hour. */
+export const EPSS_CHECK_INTERVAL_MS = 3600 * 1000;
+
+/** One abort budget over the EPSS request and the whole scan, in milliseconds. */
+export const EPSS_FILE_TIMEOUT_MS = 15_000;
 
 /** An EPSS score at or above this gets the strong chip tone (D-06, consumed by Plan 07-03). */
 export const EPSS_EMPHASIS_THRESHOLD = 0.1;
@@ -57,31 +69,29 @@ export const EPSS_EMPHASIS_THRESHOLD = 0.1;
 /** CVE Program API base for one CVE record; Phase 10 CVE-03 builds the same URL (ENR-06). */
 export const SSVC_RECORD_URL_BASE = "https://cveawg.mitre.org/api/cve";
 
-/** Per-edition ceiling on SSVC lookups, counted whether the answer is cached or fetched (D-06, D-08); confirmed by the 07.2-01 spike. */
+/** Per-edition ceiling on CVE record lookups, counted whether the answer is stored or fetched (D-06, D-08); confirmed by the 07.2-01 spike. */
 export const SSVC_MAX_LOOKUPS = 100;
 
-/** Parallel SSVC lookups in flight at once (RESEARCH A7). */
+/** Parallel CVE record lookups in flight at once (RESEARCH A7). */
 export const SSVC_CONCURRENCY = 12;
 
-/** Per-lookup SSVC budget in milliseconds, spanning connect, redirects and the body read; applied inside the producer. */
+/** Per-lookup CVE record budget in milliseconds, spanning connect, redirects and the body read. */
 export const SSVC_TIMEOUT_MS = 5_000;
 
-/** Whole-SSVC-phase budget in milliseconds per regeneration, enforced by `fetchSsvc` (D-13, T-07.2-16). */
+/** Whole CVE record phase budget in milliseconds per regeneration, enforced by `loadCveRecords` (D-13, T-07.2-16). */
 export const SSVC_TOTAL_BUDGET_MS = 6_000;
 
-/** Per-record SSVC body cap: 512 KiB (observed p95 12 KB, max 44 KB). */
+/** Per-record CVE body cap: 512 KiB (observed p95 12 KB, max 44 KB). */
 export const SSVC_MAX_BYTES = 512 * 1024;
 
-/**
- * Window of one cached SSVC result, in seconds: 6 hours (D-13). Must stay at or
- * above 900: `unstable_cache` lowers the route's ISR window to its smallest
- * entry window. Sized against the Runtime Cache write budget on Vercel Hobby
- * (D-14), confirmed by the 07.2-01 spike.
- */
-export const SSVC_REVALIDATE_SECONDS = 21_600;
+/** A stored CVE record younger than this is used without a request (A3): 6 hours. */
+export const CVE_RECORD_TTL_MS = 6 * 3600 * 1000;
 
-/** Cache key prefix of the per-CVE SSVC lookup; the CVE ID is the cached call's argument and completes the key. */
-export const SSVC_CACHE_KEY = "havadis-ssvc-v1";
+/** A stored CVE record is still used after a failed refresh until it is this old (A3): 72 hours. */
+export const CVE_RECORD_MAX_AGE_MS = 72 * 3600 * 1000;
+
+/** A 429 or 5xx from the CVE Program API pauses new record lookups for this long (A11): 1 hour. */
+export const CVE_BREAKER_PAUSE_MS = 3600 * 1000;
 
 /** The CVE Program organisation id of the CISA-ADP container; the id is compared, never the display name. */
 export const CISA_ADP_ORG_ID = "134c704f-9b21-4f2e-91b3-4a467353bcc0";

@@ -1,37 +1,74 @@
 @import "tailwindcss";
 
 /*
- * Warm vinyl ground and asphalt dark ground with ink from Tailwind's warm
- * `stone` scale. The ground and ink stay; the other roles (surface, muted and
- * subtle ink, edge, rule, accent) come from the Phase 22 UI-SPEC, and accent
- * is reserved for importance. Legacy front-page hues remain until Phase 27.
- * `--background` is read by the contrast tests, so keep each value a
- * six-digit hex.
+ * Obsidian-bulletin roles (Phase 27 UI-SPEC). Dark is the default theme and
+ * the system light setting overrides it in the single media block below. The
+ * hue roles are reserved: crit and high mark importance, identity marks the
+ * Havadis mark and link underlines, never text, focus or selection.
+ * `--background` and the other roles are read by the contrast tests, so keep
+ * each value a six-digit hex.
  */
 :root {
-  --background: #f2f0e9;
-  --foreground: #1c1917;
-  --surface: #e7e5e4;
-  --ink-muted: #44403c;
-  --ink-subtle: #57534e;
-  --edge: #78716c;
-  --rule: #d6d3d1;
-  --accent: #b42318;
-  --accent-on: #ffffff;
+  color-scheme: dark;
+  --background: #090D16;
+  --grid: #0f1a2a;
+  --surface: #111827;
+  --raised: #1F2937;
+  --rule: #1F2937;
+  --foreground: #e5e7eb;
+  --ink-muted: #9ca3af;
+  --ink-subtle: #8b95a5;
+  --edge: #737d8f;
+  --identity: #06B6D4;
+  --crit: #F43F5E;
+  --crit-text: #fb7185;
+  --crit-fill: #331e2f;
+  --high: #3B82F6;
+  --high-text: #60a5fa;
+  --high-fill: #172846;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --background: #e8edf3;
+    --grid: #d9e1ea;
+    --surface: #f8fafc;
+    --raised: #e2e8f0;
+    --rule: #cbd5e1;
+    --foreground: #0f172a;
+    --ink-muted: #334155;
+    --ink-subtle: #475569;
+    --edge: #64748b;
+    --identity: #0e7490;
+    --crit: #be123c;
+    --crit-text: #be123c;
+    --crit-fill: #f2e3e9;
+    --high: #1d4ed8;
+    --high-text: #1d4ed8;
+    --high-fill: #e2e9f8;
+  }
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-ground: var(--background);
+  --color-grid: var(--grid);
   --color-ink: var(--foreground);
   --color-surface: var(--surface);
+  --color-raised: var(--raised);
   --color-ink-muted: var(--ink-muted);
   --color-ink-subtle: var(--ink-subtle);
   --color-edge: var(--edge);
   --color-rule: var(--rule);
-  --color-accent: var(--accent);
-  --color-accent-on: var(--accent-on);
+  --color-identity: var(--identity);
+  --color-crit: var(--crit);
+  --color-crit-text: var(--crit-text);
+  --color-crit-fill: var(--crit-fill);
+  --color-high: var(--high);
+  --color-high-text: var(--high-text);
+  --color-high-fill: var(--high-fill);
 
   --text-meta: 0.875rem;
   --text-meta--line-height: 1.25rem;
@@ -46,22 +83,7 @@
   --radius-panel: 0.5rem;
 
   --font-sans: var(--font-barlow);
-  --font-display: var(--font-barlow-condensed);
   --font-mono: var(--font-jetbrains-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #151311;
-    --foreground: #f5f5f4;
-    --surface: #292524;
-    --ink-muted: #d6d3d1;
-    --ink-subtle: #a8a29e;
-    --edge: #78716c;
-    --rule: #44403c;
-    --accent: #f87171;
-    --accent-on: #151311;
-  }
 }
 
 /*
@@ -75,13 +97,22 @@
  */
 @layer base {
   body {
-    background: var(--background);
+    background-color: var(--background);
+    /* The 24 px grid shows in the margins only: header, main and footer are opaque. */
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 24px 24px;
     color: var(--foreground);
     font-family: var(--font-sans), Arial, Helvetica, sans-serif;
     font-variant-numeric: tabular-nums;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
-    scrollbar-color: var(--color-stone-400) transparent;
+    scrollbar-color: var(--edge) transparent;
+  }
+
+  main {
+    background-color: var(--background);
   }
 
   h1,
@@ -95,30 +126,71 @@
   }
 
   ::selection {
-    background: var(--color-orange-400);
-    color: var(--color-stone-950);
+    background: var(--ink-muted);
+    color: var(--background);
   }
+}
 
-  @media (prefers-color-scheme: dark) {
-    body {
-      scrollbar-color: var(--color-stone-600) transparent;
-    }
+/* The wordmark mark glow in the masthead (layout.tsx). */
+[data-mark] {
+  box-shadow: 0 0 8px var(--identity);
+}
+
+/* The viewport frame (layout.tsx): static, outward glow only. */
+[data-frame-line] {
+  box-shadow: 0 0 8px color-mix(in srgb, var(--identity) 35%, transparent);
+}
+
+@media (width < 40rem) {
+  body {
+    background-image: none;
+  }
+}
+
+@media (forced-colors: active) {
+  body {
+    background-image: none;
+  }
+  [data-frame] {
+    border-color: Canvas;
+  }
+  [data-frame-line] {
+    border-color: CanvasText;
+    box-shadow: none;
+  }
+  [data-tick] {
+    border-color: CanvasText;
+  }
+  [data-mark] {
+    background-color: CanvasText;
+    box-shadow: none;
+  }
+}
+
+@media print {
+  [data-frame] {
+    display: none;
+  }
+  body {
+    background-image: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition: none !important;
   }
 }
 
 /*
- * Keep keyboard focus clear of the sticky filter bar (WCAG 2.2 SC 2.4.11,
- * focus not obscured). Below 1024px the bar is a strip across the top, at most
- * ~96px tall, so 6rem offsets scrolled-into-view targets. From 1024px it is a
- * side rail and only a small breathing gap is needed. The filter bar's
- * scrollIntoView({ block: "start" }) after a toggle relies on this.
+ * Keep scrolled-into-view targets clear of the 8 px frame gutter (WCAG 2.2 SC 2.4.11,
+ * focus not obscured). Nothing is pinned over main any more: the topic rail sits in
+ * its own column from 1024 px and scrolls away below it, so 1rem is enough. The
+ * rail's scroll back to the table after a topic press relies on this.
  */
 html {
-  scroll-padding-top: 6rem;
-}
-
-@media (width >= 64rem) {
-  html {
-    scroll-padding-top: 1.5rem;
-  }
+  scroll-padding-top: 1rem;
+  scroll-padding-bottom: 1rem;
 }

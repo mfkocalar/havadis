@@ -1,13 +1,14 @@
 /**
  * Keyboard shortcuts for the triage pass: j / k move between visible stories,
- * f flags and r marks the focused story read. Pure key mapping only; the DOM
+ * f flags and r marks the focused story read, / focuses the search box. Pure key mapping only; the DOM
  * side lives in `src/components/TriageKeys.tsx`.
  */
 
-export type TriageKeyAction = "next" | "prev" | "flag" | "read";
+export type TriageKeyAction = "next" | "prev" | "flag" | "read" | "search";
 
 /** The shortcut list shown to readers, in display order. */
 export const TRIAGE_KEYS: readonly { key: string; label: string }[] = [
+  { key: "/", label: "search" },
   { key: "j", label: "next" },
   { key: "k", label: "previous" },
   { key: "f", label: "flag" },
@@ -15,6 +16,7 @@ export const TRIAGE_KEYS: readonly { key: string; label: string }[] = [
 ];
 
 const ACTIONS: Readonly<Record<string, TriageKeyAction>> = {
+  "/": "search",
   j: "next",
   k: "prev",
   f: "flag",
@@ -44,14 +46,16 @@ export function isTypingTarget(target: TargetLike): boolean {
 
 /**
  * The triage action for a key press, or null when the press is not a
- * shortcut. Any modifier (including Shift) leaves the browser's own shortcuts
- * alone, and f / r ignore auto-repeat so a held key cannot toggle a mark back
- * and forth. j / k may repeat to scroll through stories.
+ * shortcut. Meta, Ctrl and Alt leave the browser's own shortcuts alone, and so
+ * does Shift except for "/", which some layouts type with Shift. f / r ignore
+ * auto-repeat so a held key cannot toggle a mark back and forth. j / k may
+ * repeat to scroll through stories.
  */
 export function triageActionForKey(event: KeyLike, target: TargetLike): TriageKeyAction | null {
-  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return null;
+  if (event.metaKey || event.ctrlKey || event.altKey) return null;
   if (isTypingTarget(target)) return null;
   const action = ACTIONS[event.key] ?? null;
+  if (event.shiftKey && action !== "search") return null;
   if (event.repeat && (action === "flag" || action === "read")) return null;
   return action;
 }

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { makeArticle } from "../../test/fixtures/makeArticle.ts";
 import { EDITION_SCHEMA_KEY, editionCacheKey, produceEdition } from "./edition.ts";
+import { NULL_STORE } from "./state/store.ts";
 import { unknownSourceView } from "./ingest/health.ts";
 import { parseBudgetLine } from "./budgetLine.ts";
 import { SECTION_DISPLAY_ORDER } from "./config/sections.ts";
@@ -29,6 +30,20 @@ test("an errored load is rejected with its reason", async () => {
 test("a load with zero articles is rejected", async () => {
   const load = async (now: number): Promise<SectionedFrontPageResult> => compose([], now);
   await assert.rejects(produceEdition(NOW, load), /edition rejected: zero articles/);
+});
+
+test("the empty fixture variant is the one case where a zero-article load is accepted", async () => {
+  const keys = ["HAVADIS_FIXTURE_EDITION", "HAVADIS_FIXTURE_LOCAL", "HAVADIS_FIXTURE_VARIANT"] as const;
+  const prev = keys.map((k) => process.env[k]);
+  process.env.HAVADIS_FIXTURE_EDITION = "1";
+  process.env.HAVADIS_FIXTURE_LOCAL = "1";
+  process.env.HAVADIS_FIXTURE_VARIANT = "empty";
+  try {
+    const edition = await produceEdition(NOW, async (now) => compose([], now));
+    assert.equal(edition.articles.length, 0);
+  } finally {
+    keys.forEach((k, i) => (prev[i] === undefined ? delete process.env[k] : (process.env[k] = prev[i])));
+  }
 });
 
 test("a partial edition with at least one article is published unchanged", async () => {
@@ -74,7 +89,7 @@ function goldenFixture(): Article[] {
       publishedAt: at(2),
     }),
     makeArticle({
-      title: "Researchers describe a new zero-day in a popular browser",
+      title: "Researchers describe a new zero-day exploited in a popular browser",
       url: "https://fixture.test/vuln-general",
       source: "General Source",
       sourceTier: "Tech & General",
@@ -193,13 +208,21 @@ test("the edition survives a JSON round trip unchanged (D-02)", async () => {
 /**
  * Key sets of the cached edition, per snapshot cache-key version. NEVER edit
  * an existing entry: a shape change adds a new entry under the next version
- * (havadis-snapshot-v4) and bumps EDITION_SCHEMA_KEY in src/lib/edition.ts in
+ * (havadis-snapshot-v5) and bumps EDITION_SCHEMA_KEY in src/lib/edition.ts in
  * the same commit, because Vercel's Data Cache persists across deployments
  * and an unchanged key would serve old-shape JSON to new code.
  */
 const PINNED_SHAPES: Record<
   string,
-  { edition: string[]; group: string[]; article: string[]; source?: string[] }
+  {
+    edition: string[];
+    group: string[];
+    article: string[];
+    source?: string[];
+    enrichment?: string[];
+    byCve?: string[];
+    health?: string[];
+  }
 > = {
   "havadis-snapshot-v1": {
     edition: ["articles", "generatedAt", "sections", "status"],
@@ -222,6 +245,15 @@ const PINNED_SHAPES: Record<
     group: ["articles", "section"],
     article: ["cves", "id", "importance", "importanceReason", "independentPublishers", "memberIds", "members", "mentionedCves", "publishedAt", "section", "source", "sourceTier", "sourceType", "summary", "title", "url"],
     source: ["id", "lastNewItemAt", "lastSuccessAt", "nextTryAt", "reason", "status"],
+  },
+  "havadis-snapshot-v5": {
+    edition: ["articles", "enrichment", "generatedAt", "sections", "sources", "status"],
+    group: ["articles", "section"],
+    article: ["cves", "id", "importance", "importanceReason", "independentPublishers", "memberIds", "members", "mentionedCves", "publishedAt", "section", "source", "sourceTier", "sourceType", "summary", "title", "url", "why"],
+    source: ["id", "lastNewItemAt", "lastSuccessAt", "nextTryAt", "reason", "status"],
+    enrichment: ["byCve", "health"],
+    byCve: ["cvss", "epss", "kev", "ssvc"],
+    health: ["epss", "kev", "ssvc"],
   },
 };
 
@@ -303,9 +335,40 @@ test("a zero-article load logs one budget line with ok 0 and rcW 0 and still rej
   assert.equal(lines[0]?.rcW, 0);
 });
 
+test("produceEdition logs the Critical story count as crit, and none for a rejected edition (D-26)", async (t) => {
+  const info = t.mock.method(console, "info", () => {});
+  const titles = [
+    "Botnet takes down regional ISP",
+    "Phishing kit targets Okta customers",
+    "Kernel bug lets local users escalate",
+    "Router firmware ships with default password",
+    "Ransomware crew leaks hospital records",
+  ];
+  const articles = titles.map((title, i) =>
+    makeArticle({ title, url: `https://example.com/story-${i}`, publishedAt: new Date(NOW - (i + 1) * HOUR).toISOString() })
+  );
+  const composed = compose(articles, NOW);
+  assert.equal(composed.articles.length, 5);
+  composed.articles.slice(0, 2).forEach((a) => {
+    a.importance = "critical";
+  });
+  await produceEdition(NOW, async () => composed);
+  const none = compose(articles, NOW);
+  await produceEdition(NOW, async () => none);
+  await assert.rejects(produceEdition(NOW, async () => ({ status: "error", reason: "boom" })));
+
+  const lines = budgetLinesOf(info);
+  assert.equal(lines[0]?.n, 5);
+  assert.equal(lines[0]?.crit, 2);
+  assert.equal(lines[1]?.crit, 0);
+  assert.equal(lines[2]?.ok, 0);
+  assert.equal(lines[2]?.crit, undefined);
+  assert.equal(String(info.mock.calls[2]?.arguments[0]).includes("crit"), false);
+});
+
 test("produceEdition passes its own store to the loader and logs the store's command count as kvCmd", async (t) => {
   const info = t.mock.method(console, "info", () => {});
-  const store = { load: async () => null, save: async () => {}, commands: () => 3, writable: false };
+  const store = { ...NULL_STORE, load: async () => null, save: async () => {}, commands: () => 3, writable: false };
   let seen: unknown;
   await produceEdition(
     NOW,
@@ -324,7 +387,7 @@ test("produceEdition passes its own store to the loader and logs the store's com
 test("a loader that throws after the store counted 2 commands logs ok 0 and kvCmd 2", async (t) => {
   const info = t.mock.method(console, "info", () => {});
   let commands = 0;
-  const store = { load: async () => null, save: async () => {}, commands: () => commands, writable: false };
+  const store = { ...NULL_STORE, load: async () => null, save: async () => {}, commands: () => commands, writable: false };
   const load = async (): Promise<SectionedFrontPageResult> => {
     commands = 2;
     throw new Error("kv exploded");

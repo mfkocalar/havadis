@@ -5,9 +5,16 @@ import { composeFrontPage } from "../pipeline/getFrontPage.ts";
 import { planCveChips } from "../cveChips.ts";
 import { SOURCES } from "../config/sources.ts";
 import { fixtureSourceViews } from "./health.ts";
-import { fixtureEpssStates, fixtureKevMap, fixtureSsvcState } from "./enrichment.ts";
+import { fixtureEpssStates, fixtureKevMap, fixtureSignals, fixtureSsvcState } from "./enrichment.ts";
+import { uniqueCves } from "../enrichment/enrich.ts";
+import { extractCves } from "../pipeline/extractCves.ts";
+import { kevRecentDate, whyText } from "../importance/why.ts";
 import {
   FIXTURE_CLUSTER_TITLES,
+  FIXTURE_CVSS_CRITIQUE_TITLE,
+  FIXTURE_CVSS_UNAVAILABLE_TITLE,
+  FIXTURE_EVERY_PART_TITLE,
+  FIXTURE_KEV_CRITIQUE_TITLE,
   FIXTURE_CLUSTER_URLS,
   FIXTURE_EMPTY_SUMMARY_TITLE,
   FIXTURE_LONG_TITLE,
@@ -16,6 +23,7 @@ import {
   FIXTURE_TOKEN_TITLE,
   FIXTURE_TWELVE_CVE_TITLE,
   FIXTURE_UNBROKEN_TITLE,
+  FIXTURE_WORST_CASE_TITLE,
   fixtureArticles,
 } from "./edition.ts";
 
@@ -27,7 +35,8 @@ import {
 
 const NOW = Date.parse("2099-06-01T12:00:00.000Z");
 
-const page = composeFrontPage(fixtureArticles(NOW), NOW);
+const signals = fixtureSignals(uniqueCves(fixtureArticles(NOW).map((a) => ({ cves: extractCves(a) }))), NOW);
+const page = composeFrontPage(fixtureArticles(NOW), NOW, signals);
 const rows = page.articles;
 const countBySection = new Map(page.sections.map((g) => [g.section, g.articles.length]));
 
@@ -36,6 +45,12 @@ test("all 7 sections are non-empty, in display order", () => {
     page.sections.map((g) => g.section),
     [...SECTION_DISPLAY_ORDER],
   );
+});
+
+test("the section counts match the fixture's stories: Vulnerabilities 15, Advisories 9, Ransomware 8", () => {
+  assert.equal(countBySection.get("Vulnerabilities"), 15);
+  assert.equal(countBySection.get("Advisories"), 9);
+  assert.equal(countBySection.get("Ransomware"), 8);
 });
 
 test("two sections hold 9 or more rows and one holds exactly 8", () => {
@@ -144,8 +159,78 @@ test("stories name no real outlet or vendor: fixture.test URLs, CVE IDs in 2099"
   }
 });
 
+const storyOf = (title: string) => {
+  const row = rows.find((a) => a.title === title);
+  assert.ok(row, `missing ${title.slice(0, 40)}`);
+  return row;
+};
+const sentenceOf = (title: string) => {
+  const row = storyOf(title);
+  assert.ok(row.why !== null, `no sentence for ${title.slice(0, 40)}`);
+  return whyText(row.why);
+};
+
+test("critique case 1: the KEV-listed story is Critical and its sentence starts In CISA KEV since", () => {
+  assert.equal(storyOf(FIXTURE_KEV_CRITIQUE_TITLE).importance, "critical");
+  assert.equal(sentenceOf(FIXTURE_KEV_CRITIQUE_TITLE), `In CISA KEV since ${kevRecentDate("2099-05-30")} \u00b7 CVSS not yet scored`);
+});
+
+test("critique case 2: CVSS 10.0 alone is High with the Severity sentence, never Critical severity", () => {
+  assert.equal(storyOf(FIXTURE_CVSS_CRITIQUE_TITLE).importance, "high");
+  assert.equal(sentenceOf(FIXTURE_CVSS_CRITIQUE_TITLE), "Severity: CVSS 10.0 (CNA, v3.1)");
+});
+
+test("a listed CVSS source that reads unavailable ends the sentence with CVSS data unavailable", () => {
+  assert.equal(storyOf(FIXTURE_CVSS_UNAVAILABLE_TITLE).importance, "high");
+  const text = sentenceOf(FIXTURE_CVSS_UNAVAILABLE_TITLE);
+  assert.ok(text.startsWith("EPSS 0.18 (88th percentile)"), text);
+  assert.ok(text.endsWith("CVSS data unavailable"), text);
+});
+
+test("the every-part story has 2 subject CVEs, 2 independent publishers and every signal part in order", () => {
+  const row = storyOf(FIXTURE_EVERY_PART_TITLE);
+  assert.equal(row.cves.length, 2);
+  assert.equal(row.independentPublishers, 2);
+  assert.equal(row.importance, "critical");
+  assert.equal(
+    sentenceOf(FIXTURE_EVERY_PART_TITLE),
+    [
+      "CVE-2099-10201 (+1 more CVE)",
+      `In CISA KEV since ${kevRecentDate("2099-05-23")}`,
+      "CISA SSVC: exploitation active",
+      "Fixture Ministry Bulletin reports exploitation",
+      "EPSS 0.42 (97th percentile)",
+      "CVSS 9.8 (CNA, v3.1)",
+      "2 independent publishers",
+    ].join(" \u00b7 "),
+  );
+  const lead = row.why?.[0][0];
+  assert.deepEqual(lead, { text: "CVE-2099-10201", mono: true, cve: "CVE-2099-10201" });
+});
+
+test("the worst-case Normal row has the longest outlet name, a scored CVE under the High cut, one other outlet and a mentioned CVE", () => {
+  const row = storyOf(FIXTURE_WORST_CASE_TITLE);
+  assert.equal(row.importance, "normal");
+  assert.equal(row.source, "Fixture Vulnerability and Threat Research Desk");
+  assert.equal(row.sourceTier, "Enterprise Security");
+  assert.deepEqual(row.members.map((m) => m.source), ["Fixture Wire"]);
+  assert.deepEqual(row.mentionedCves, ["CVE-2099-40012"]);
+  assert.deepEqual(row.cves, ["CVE-2099-10401"]);
+  assert.equal(rows.filter((a) => a.cves.includes("CVE-2099-10401")).length, 1);
+  for (const s of SOURCES) assert.ok(row.source.length > s.name.length, `${s.name} is as long as the worst-case outlet`);
+  const outage = fixtureSignals(["CVE-2099-10401"], NOW, "outage");
+  assert.equal(outage.byCve["CVE-2099-10401"].kev.state, "unavailable");
+});
+
+test("no fixture sentence contains Critical severity, and a normal story has no sentence", () => {
+  for (const a of rows) {
+    if (a.importance === "normal") assert.equal(a.why, null, a.title);
+    else assert.ok(!whyText(a.why ?? []).includes("Critical severity"), a.title);
+  }
+});
+
 test("the same clock gives a deep-equal edition", () => {
-  assert.deepEqual(composeFrontPage(fixtureArticles(NOW), NOW), composeFrontPage(fixtureArticles(NOW), NOW));
+  assert.deepEqual(composeFrontPage(fixtureArticles(NOW), NOW, signals), composeFrontPage(fixtureArticles(NOW), NOW, signals));
 });
 
 const ENABLED = SOURCES.filter((s) => s.enabled);
@@ -204,4 +289,59 @@ test("the same now gives deep-equal views and every time derives from now", () =
       else assert.equal(Date.parse(b as string) - Date.parse(a), DAY, `${v.id}.${key}`);
     }
   }
+});
+
+test("fixtureSignals: KEV dates derive from now, one 5 days old and one 3 years old, and health is ok", () => {
+  const snap = fixtureSignals(["CVE-2099-10001", "CVE-2099-10003", "CVE-2099-10099"], NOW);
+  const recent = snap.byCve["CVE-2099-10001"].kev;
+  const older = snap.byCve["CVE-2099-10003"].kev;
+  assert.ok(recent.state === "listed" && older.state === "listed");
+  assert.equal(recent.state === "listed" && recent.added, "2099-05-27");
+  assert.equal(older.state === "listed" && older.added, "2096-06-01");
+  assert.deepEqual(snap.byCve["CVE-2099-10099"], {
+    kev: { state: "not-listed" },
+    epss: { state: "no-row" },
+    ssvc: { state: "not-assessed" },
+    cvss: { state: "unscored" },
+  });
+  assert.equal(snap.health.kev.status, "ok");
+  assert.equal(snap.health.epss.status, "ok");
+  assert.equal(snap.health.ssvc.status, "ok");
+});
+
+const OUTAGE_IDS = ["CVE-2099-10001", "CVE-2099-10004", "CVE-2099-10102", "CVE-2099-10301"];
+
+test("fixtureSignals outage: KEV stale 5 days old, EPSS and SSVC partial with one CVE each", () => {
+  const { health } = fixtureSignals(OUTAGE_IDS, NOW, "outage");
+  assert.deepEqual(health.kev, { status: "stale", fetchedAt: new Date(NOW - 5 * 86_400_000).toISOString() });
+  assert.deepEqual(health.epss, { status: "partial", requested: 4, unavailable: 1 });
+  assert.deepEqual(health.ssvc, { status: "partial", requested: 4, unavailable: 1 });
+});
+
+test("fixtureSignals outage: listed CVEs stay listed, others read kev unavailable, and the down CVEs read unavailable", () => {
+  const { byCve } = fixtureSignals(OUTAGE_IDS, NOW, "outage");
+  assert.equal(byCve["CVE-2099-10001"].kev.state, "listed");
+  assert.deepEqual(byCve["CVE-2099-10102"].kev, { state: "unavailable" });
+  assert.deepEqual(byCve["CVE-2099-10301"].epss, { state: "unavailable" });
+  assert.deepEqual(byCve["CVE-2099-10004"].ssvc, { state: "unavailable" });
+  assert.deepEqual(byCve["CVE-2099-10004"].cvss, { state: "unavailable" });
+});
+
+test("fixtureSignals outage: with neither down CVE present, EPSS and SSVC stay ok", () => {
+  const { health } = fixtureSignals(["CVE-2099-10001", "CVE-2099-10102"], NOW, "outage");
+  assert.equal(health.epss.status, "ok");
+  assert.equal(health.ssvc.status, "ok");
+  assert.equal(health.kev.status, "stale");
+});
+
+test("fixtureSignals: the default variant equals the call without a variant argument", () => {
+  assert.deepEqual(fixtureSignals(OUTAGE_IDS, NOW, "default"), fixtureSignals(OUTAGE_IDS, NOW));
+});
+
+test("band-first order: the Vulnerabilities section lists Critical, then High, then normal stories", () => {
+  const rank = { critical: 0, high: 1, normal: 2 } as const;
+  const vulns = page.sections.find((g) => g.section === "Vulnerabilities")!.articles;
+  const bands = vulns.map((a) => a.importance);
+  assert.deepEqual(bands, [...bands].sort((a, b) => rank[a] - rank[b]));
+  assert.deepEqual([...new Set(bands)], ["critical", "high", "normal"]);
 });

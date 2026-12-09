@@ -7,7 +7,7 @@ import { makeArticle, makeSource } from "../../../test/fixtures/makeArticle.ts";
 import type { SourceConfig } from "../types.ts";
 import { composeFrontPage } from "../pipeline/getFrontPage.ts";
 import type { HealthRecord } from "./health.ts";
-import type { ItemsRecord, Store } from "../state/store.ts";
+import { NULL_STORE, type ItemsRecord, type Store } from "../state/store.ts";
 
 /**
  * runIngest records one structured outcome per enabled source and composes
@@ -88,6 +88,7 @@ function fakeStore(opts: { failLoad?: boolean } = {}) {
   let loads = 0;
   const saved: Array<{ health: string[]; items: string[] }> = [];
   const store: Store = {
+    ...NULL_STORE,
     async load() {
       loads++;
       if (opts.failLoad) throw new Error("kv down https://secret.test/x");

@@ -1,337 +1,244 @@
 ---
 name: Havadis
-description: The day's security news as a hazard manifest.
+description: The day's security news in a framed obsidian bulletin, triaged by importance.
 colors:
-  vinyl-ground: "#f2f0e9"
-  asphalt-ground: "#151311"
-  ink: "#1c1917"
-  ink-on-dark: "#f5f5f4"
-  rule-ink: "oklch(14.7% 0.004 49.25)"
-  rule-ink-dark: "oklch(37.4% 0.01 67.558)"
-  inverted-ink-dark: "oklch(97% 0.001 106.424)"
-  muted-ink: "oklch(44.4% 0.011 73.639)"
-  muted-ink-dark: "oklch(70.9% 0.01 56.259)"
-  control-outline: "oklch(55.3% 0.013 58.071)"
-  hairline: "oklch(86.9% 0.005 56.366)"
-  hairline-dark: "oklch(26.8% 0.007 34.298)"
-  hover-wash: "oklch(92.3% 0.003 48.717)"
-  masthead-black: "#000000"
-  placard-red: "oklch(57.7% 0.245 27.325)"
-  critical-reason: "oklch(50.5% 0.213 27.518)"
-  critical-reason-dark: "oklch(70.4% 0.191 22.216)"
-  identification-orange: "oklch(70.5% 0.213 47.604)"
-  hazard-yellow: "oklch(85.2% 0.199 91.936)"
-  signal-yellow: "oklch(90.5% 0.182 98.111)"
-  class-blue: "oklch(48.8% 0.243 264.376)"
-  class-green: "oklch(52.7% 0.154 150.069)"
-  placard-white: "#ffffff"
+  ground: "#090D16"
+  grid: "#0f1a2a"
+  surface: "#111827"
+  raised: "#1F2937"
+  rule: "#1F2937"
+  ink: "#e5e7eb"
+  ink-muted: "#9ca3af"
+  ink-subtle: "#8b95a5"
+  edge: "#737d8f"
+  identity: "#06B6D4"
+  crit: "#F43F5E"
+  crit-text: "#fb7185"
+  crit-fill: "#331e2f"
+  high: "#3B82F6"
+  high-text: "#60a5fa"
+  high-fill: "#172846"
+colors-light:
+  ground: "#e8edf3"
+  grid: "#d9e1ea"
+  surface: "#f8fafc"
+  raised: "#e2e8f0"
+  rule: "#cbd5e1"
+  ink: "#0f172a"
+  ink-muted: "#334155"
+  ink-subtle: "#475569"
+  edge: "#64748b"
+  identity: "#0e7490"
+  crit: "#be123c"
+  crit-text: "#be123c"
+  crit-fill: "#f2e3e9"
+  high: "#1d4ed8"
+  high-text: "#1d4ed8"
+  high-fill: "#e2e9f8"
 typography:
-  display:
-    fontFamily: "Barlow Condensed, Arial, Helvetica, sans-serif"
-    fontSize: "1.75rem"
-    fontWeight: 800
-    lineHeight: 1
-    letterSpacing: "0.025em"
-  label:
-    fontFamily: "Barlow Condensed, Arial, Helvetica, sans-serif"
-    fontSize: "0.9375rem"
-    fontWeight: 700
-    letterSpacing: "0.05em"
-  placard:
-    fontFamily: "Barlow Condensed, Arial, Helvetica, sans-serif"
-    fontSize: "0.8125rem"
-    fontWeight: 700
-    letterSpacing: "0.1em"
-  tag:
-    fontFamily: "Barlow Condensed, Arial, Helvetica, sans-serif"
-    fontSize: "0.75rem"
-    fontWeight: 700
-    lineHeight: "1.25rem"
-    letterSpacing: "0.05em"
-  title:
-    fontFamily: "Barlow, Arial, Helvetica, sans-serif"
-    fontSize: "1.0625rem"
-    fontWeight: 600
-    lineHeight: 1.375
-  body:
+  meta:
     fontFamily: "Barlow, Arial, Helvetica, sans-serif"
     fontSize: "0.875rem"
     fontWeight: 400
-    lineHeight: 1.625
-  body-strong:
-    fontFamily: "Barlow, Arial, Helvetica, sans-serif"
-    fontSize: "0.875rem"
-    fontWeight: 600
-  mono-id:
-    fontFamily: "JetBrains Mono, ui-monospace, monospace"
-    fontSize: "0.75rem"
-    fontWeight: 700
     lineHeight: "1.25rem"
-  mono-meta:
+  body:
+    fontFamily: "Barlow, Arial, Helvetica, sans-serif"
+    fontSize: "1rem"
+    fontWeight: 600
+    lineHeight: "1.5rem"
+  heading:
+    fontFamily: "Barlow, Arial, Helvetica, sans-serif"
+    fontSize: "1.25rem"
+    fontWeight: 600
+    lineHeight: "1.5rem"
+  display:
+    fontFamily: "Barlow, Arial, Helvetica, sans-serif"
+    fontSize: "2rem"
+    fontWeight: 600
+    lineHeight: "2.5rem"
+  mono:
     fontFamily: "JetBrains Mono, ui-monospace, monospace"
-    fontSize: "0.75rem"
-    fontWeight: 500
+    fontSize: "0.875rem"
+    fontWeight: 400
+    lineHeight: "1.25rem"
 rounded:
-  xs: "2px"
+  control: "4px"
 spacing:
-  xs: "6px"
+  xs: "4px"
   sm: "8px"
   md: "16px"
   lg: "24px"
-  xl: "48px"
-  rail: "240px"
-  container: "1536px"
-components:
-  importance-placard-critical:
-    backgroundColor: "{colors.placard-red}"
-    textColor: "{colors.placard-white}"
-    typography: "{typography.placard}"
-    rounded: "{rounded.xs}"
-    height: "24px"
-    width: "88px"
-  importance-placard-high:
-    textColor: "{colors.rule-ink}"
-    typography: "{typography.placard}"
-    rounded: "{rounded.xs}"
-    height: "24px"
-    width: "88px"
-  cve-panel:
-    backgroundColor: "{colors.identification-orange}"
-    textColor: "{colors.rule-ink}"
-    typography: "{typography.mono-id}"
-    rounded: "{rounded.xs}"
-    padding: "0 6px"
-  kev-chip:
-    backgroundColor: "{colors.rule-ink}"
-    textColor: "{colors.placard-white}"
-    typography: "{typography.mono-id}"
-    rounded: "{rounded.xs}"
-    padding: "2px 6px"
-  kev-chip-dark:
-    backgroundColor: "{colors.inverted-ink-dark}"
-    textColor: "{colors.rule-ink}"
-  epss-chip:
-    backgroundColor: "{colors.placard-white}"
-    textColor: "{colors.ink}"
-    typography: "{typography.mono-id}"
-    rounded: "{rounded.xs}"
-    padding: "2px 6px"
-  epss-chip-strong:
-    backgroundColor: "{colors.signal-yellow}"
-    textColor: "{colors.rule-ink}"
-    typography: "{typography.mono-id}"
-    rounded: "{rounded.xs}"
-    padding: "2px 6px"
-  tier-tag:
-    textColor: "{colors.muted-ink}"
-    typography: "{typography.tag}"
-    rounded: "{rounded.xs}"
-    padding: "0 6px"
-  control-pill:
-    backgroundColor: "{colors.vinyl-ground}"
-    textColor: "{colors.ink}"
-    typography: "{typography.body-strong}"
-    rounded: "{rounded.xs}"
-    padding: "0 12px"
-    height: "44px"
-  control-pill-pressed:
-    backgroundColor: "{colors.rule-ink}"
-    textColor: "{colors.ink-on-dark}"
-  control-pill-pressed-dark:
-    backgroundColor: "{colors.inverted-ink-dark}"
-    textColor: "{colors.rule-ink}"
-  segmented-option:
-    textColor: "{colors.ink}"
-    typography: "{typography.label}"
-    padding: "0 14px"
-    height: "44px"
-  segmented-option-pressed:
-    backgroundColor: "{colors.rule-ink}"
-    textColor: "{colors.placard-white}"
-  row-action:
-    textColor: "{colors.muted-ink}"
-    rounded: "{rounded.xs}"
-    size: "44px"
-  row-action-flagged:
-    backgroundColor: "{colors.hazard-yellow}"
-    textColor: "{colors.rule-ink}"
-  row-action-read:
-    backgroundColor: "{colors.rule-ink}"
-    textColor: "{colors.placard-white}"
-  expander-button:
-    textColor: "{colors.ink}"
-    typography: "{typography.label}"
-    rounded: "{rounded.xs}"
-    padding: "0 20px"
-    height: "44px"
-  masthead:
-    backgroundColor: "{colors.rule-ink}"
-    textColor: "{colors.ink-on-dark}"
-    typography: "{typography.display}"
-    padding: "14px 16px"
+  xl: "32px"
+  2xl: "48px"
+  3xl: "64px"
 ---
 
 # Design System: Havadis
 
 ## Overview
 
-**Creative North Star: "The Hazard Manifest"**
+**Creative north star: the obsidian bulletin as an analyst console.** The front page is a news bulletin read on a dark instrument panel. A near-black blue ground, one thin cyan frame around the viewport, a topic rail on the left, a count strip of four numbers and one sortable story table. Each story is one row that a practitioner can scan in a morning pass: importance, the headline, topic, KEV, EPSS, CVSS and age, with the reason and the other CVEs in a detail row that opens in place.
 
-Havadis presents the day's security news the way a dangerous-goods shipment is declared: seven numbered hazard classes in fixed urgency order, each item a row on the manifest, every signal printed in a fixed place. The material is placard vinyl (a warm off-white ground by day, deep asphalt by night), ink-black hard rules, square-shouldered panels and DIN-style condensed capitals. Nothing floats, nothing glows; depth comes from ink weight, not light.
+Dark is the default theme. The light theme is a faithful counterpart for readers whose system asks for it (`prefers-color-scheme: light`); a browser reporting no preference gets dark. Both themes are first-class and every token pair is contrast-gated by `npm test`.
 
-The page is dense on purpose. A practitioner reads straight down aligned columns (importance, story, signals, age, actions) and compares rows top to bottom rather than hunting across a card grid. Colour is a language, not decoration: placard hues mark section class, importance and exploitation, and every coloured mark also carries a printed word or number, so colour is never the only carrier of meaning.
+**History.** The look rejected on 2026-11-10 (uppercase labels, a black masthead slab, boxed controls, a hue per section) is gone and its traits stay banned in CI. On 2026-12-08 one rule from that review was amended: the single-hue rule. Importance may now use two hues, coral for Critical and blue for High, and cyan marks identity. Everything else about that review stands. On 2026-12-09 the stacked section layout (a pinned filter row, one box per section, two-line rows) was replaced by the analyst console.
 
-Both themes are first-class and follow the OS setting. Dark mode is the same placard at night: the ground turns to asphalt, ink inverts to near-white, hard rules soften to a dark stone, and the placard hues stay put.
-
-**Key Characteristics:**
-- Numbered class diamonds (1-7) as section identity in the rail, the section headings and the filter strip.
-- Fixed-column manifest rows sharing one baseline from 1280px up.
-- A strict three-step importance ramp: filled red placard, outlined ink placard, nothing.
-- Three type voices: condensed caps for labels and headings, Barlow for reading, JetBrains Mono for IDs, figures and times.
-- 2px corners, 2px ink rules for structure, 1px hairlines between rows, no shadows.
+**Key characteristics:**
+- Decoration is allowed but never covers content: a viewport frame, four corner ticks and a margin grid that shows only beside the console.
+- Colour means one thing each: coral is Critical, blue is High, cyan is identity. Nothing else is tinted.
+- Sentence case, two font weights, one radius.
+- Unavailable data never reads as safe (the honesty rule below).
 
 ## Colors
 
-A warm neutral ink system on vinyl or asphalt, with placard hues reserved for what they mean.
+The palette is 16 roles, defined once in `src/app/globals.css` as custom properties (dark on `:root`, light in the single `prefers-color-scheme: light` block) and exposed to Tailwind as `bg-ground`, `bg-surface`, `text-ink`, `border-rule`, `border-edge`, `decoration-identity`, `border-crit`, `text-crit-text`, `bg-crit-fill` and so on. Components use the roles, never raw hex.
 
-### Primary
-- **Placard Red** (placard-red): the Critical placard, the class 1 (Vulnerabilities) diamond, and the Critical marker in the importance control. The loudest mark on the page; it appears only where something is critical or most urgent.
-- **Critical Reason Red** (critical-reason, critical-reason-dark in dark): the printed reason under a Critical headline, so the judgement is explained in the same voice as the placard.
+### Roles
 
-### Secondary
-- **Identification Orange** (identification-orange): the CVE identification panel (like the UN number panel on a tanker), the class 2 (Advisories) diamond, the wordmark diamond, and the hover underline on headlines and masthead links. It is the house identity colour and the colour of an identifier; it never fills a control.
+- **Ground** (`#090D16` dark, `#e8edf3` light): the page, masthead, console and footer. About 60% of the screen.
+- **Surface** (`#111827`, `#f8fafc`): the topic rail, count tiles, the story table, the search box and the data-status notice. About 30%.
+- **Raised** (`#1F2937`, `#e2e8f0`): the keyboard-focused row, the pressed topic and hover on a topic.
+- **Rule** (`#1F2937`, `#cbd5e1`): 1 px structural dividers, table and tile borders. Decorative, so it is exempt from the 3:1 pair test and is never the only boundary of a control.
+- **Grid** (`#0f1a2a`, `#d9e1ea`): the 1 px margin grid. Decorative.
+- **Ink** (`#e5e7eb`, `#0f172a`): headlines, wordmark, count values, the pressed control fill, the Exploited tag, the focus ring.
+- **Ink-muted** (`#9ca3af`, `#334155`): the sub line under a headline, table headers, nav links, read-row headlines, `::selection`.
+- **Ink-subtle** (`#8b95a5`, `#475569`): separators, topic counts, resting icon buttons, "Updated" text.
+- **Edge** (`#737d8f`, `#64748b`): the 1 px border of every control, the CVSS tag, the unknown-signal dashes, kbd keys.
+- **Identity** (`#06B6D4`, `#0e7490`): cyan, identity only: the frame hairline and its glow, the corner ticks, the wordmark mark, text-link underlines at rest and the left edge of a pressed topic.
+- **Crit, Crit-text, Crit-fill** (`#F43F5E` / `#fb7185` / `#331e2f` dark): coral. The Critical tag keyline, its word and its fill, the Critical marker in the importance selector, the Critical count value and the left edge of a Critical row.
+- **High, High-text, High-fill** (`#3B82F6` / `#60a5fa` / `#172846` dark): blue. The High tag keyline, its word and its fill, the High+ marker in the importance selector, the High count value and the left edge of a High row.
 
-### Tertiary
-- **Hazard Yellow** (hazard-yellow): the class 4 (Breaches) diamond and the pressed Flag button.
-- **Signal Yellow** (signal-yellow): an EPSS score at or above the emphasis threshold and the enrichment-unavailable notice in the rail. A flagged row takes a faint wash of the yellow family as its background.
-- **Class Blue** (class-blue) and **Class Green** (class-green): the class 5 (Threat Intelligence) and class 7 (Industry/Policy) diamonds only.
-- **Placard White** (placard-white): the class 6 diamond, the white half of the split class 3 diamond, and ink on red or black fills.
+### Named rules
 
-### Neutral
-- **Vinyl Ground** (vinyl-ground): the light page ground. **Asphalt Ground** (asphalt-ground): the dark page ground. Both are six-digit hex because the contrast tests read them from globals.css.
-- **Ink** (ink) and **Ink On Dark** (ink-on-dark): body text per theme.
-- **Rule Ink** (rule-ink): headlines, 2px structural rules, the masthead, pressed controls and the KEV chip. In dark mode, structural rules use **Rule Ink Dark** (rule-ink-dark), and inverted fills use **Inverted Ink Dark** (inverted-ink-dark).
-- **Muted Ink** (muted-ink, muted-ink-dark in dark): summaries, ages, counts, the source-type word, the edition line. Always at least 4.5:1 on its ground.
-- **Control Outline** (control-outline): the 1px inset outline of an unpressed control, its only visible edge, at least 3:1 in both themes.
-- **Hairline** (hairline, hairline-dark in dark): the 1px divider between manifest rows. **Hover Wash** (hover-wash): the hover fill of neutral controls (stone-800 in dark).
-- **Masthead Black** (masthead-black): the dark-mode masthead, one step below asphalt, with a hairline under it.
-
-### Named Rules
-**The Meaning-Only Hue Rule.** A hue appears only for section class, importance, exploitation signal, reader flag, or the orange identity. Controls, tags, tiers and source types stay in stone ink; a control's state is shown by ink inversion, never by a hue.
-
-**The Printed Word Rule.** Every coloured mark carries its meaning in text too: the placard prints CRITICAL or HIGH, the diamond prints its class number beside the section name, the KEV chip prints its date.
-
-**The Fixed Placard Rule.** Placard hues do not change between themes. Only the ground, the ink and the rules invert.
+- **The reserved-hue rule.** Coral, blue and cyan never appear on link text, hover, focus, selection, buttons, headings, topic names, source types, CVE ids, exploitation or severity tags, the flagged icon, table borders or the grid. The owners are listed in the cyan rule under Do's and Don'ts. Focus is never cyan.
+- **The word-and-hue rule.** Importance never relies on hue alone: Critical and High always print their word, and the importance selector markers differ by shape (filled versus outlined), and a row edge always sits beside the word.
+- **The text-shade rule.** The base coral and blue fail 4.5:1 as text on their own tint in the dark theme, so the words use the `crit-text` and `high-text` shades. The base values stay as keylines and markers.
+- **The ink-inversion rule.** Control state is ink inversion (`bg-ink text-ground`), never a hue.
+- **The contrast gate.** `test/designTokens.test.ts` measures every text pair at 4.5:1 and every non-text pair at 3:1 on the real values in both themes.
 
 ## Typography
 
-**Display Font:** Barlow Condensed (with Arial, Helvetica, sans-serif), weights 600-800
-**Body Font:** Barlow (with Arial, Helvetica, sans-serif), weights 400-700
-**Label/Mono Font:** JetBrains Mono
+Two families loaded through `next/font`: **Barlow** (weights 400 and 600) for headlines, meta, controls and copy, and **JetBrains Mono** (400 and 600) for CVE ids, scores, percentages, counts and kbd keys. Numerals are tabular.
 
-**Character:** A DIN-descended signage pairing: condensed capitals that read like stencilled placard lettering, over a humanist grotesque from the same family for anything meant to be read. Mono is the voice of identifiers and measurements. Body numerals are tabular everywhere.
+| Role | Size and line | Weight | Used for |
+|------|---------------|--------|----------|
+| Meta | 14 / 20 | 400 (600 for tags, table headers and the pressed state) | Sub line, tags, table headers, rail and table bar controls, keys line, footer, nav links |
+| Body | 16 / 24 | 600 for row headlines, 400 elsewhere | Row headline, search text, empty-state body |
+| Heading | 20 / 24 | 600 | Wordmark, `/about` and `/feeds` `h2` |
+| Display | 32 / 40 | 600 | `h1` on `/about`, `/feeds` and `/sources`, and the four count values (mono) |
 
-### Hierarchy
-- **Display** (800, 1.75rem, line-height 1, uppercase, 0.025em): the wordmark and section headings (1.5rem below 640px). Always uppercase.
-- **Label** (700, 0.9375rem, uppercase, 0.05em): the importance segmented control and the Show all / Show fewer expander.
-- **Placard** (700, 0.8125rem, uppercase, 0.1em): the text on importance placards.
-- **Tag** (700, 0.75rem, uppercase, 0.05em): the source-tier tag.
-- **Title** (600, 1.0625rem, line-height 1.375): row headlines, clamped to three lines.
-- **Body** (400, 0.875rem, line-height 1.625): summaries, clamped to two lines, max 75ch. Body-strong (600, 0.875rem) carries the importance reason, the source name and control labels.
-- **Mono ID** (700, 0.75rem, line-height 1.25rem): CVE IDs, KEV and EPSS chips. **Mono Meta** (400-500, 0.75rem): ages, counts, the edition line.
+### Named rules
 
-### Named Rules
-**The Three Voices Rule.** Condensed caps label and announce; Barlow is read; mono identifies and measures. A CVE ID, a count, a time or a score is always mono; a row headline is never caps.
-
-**The Caps Belong To Signage Rule.** Uppercase is reserved for condensed-face labels (headings, placards, tags, controls). Barlow body text is never set in caps.
+- **Sentence case everywhere.** No uppercase, no letter-spacing, no italics, no `font-display`; CI asserts it.
+- **Two weights.** 400 and 600. No bold, extra-bold or medium.
+- **Mixed fonts in a tag.** Words in Barlow, the number (`9.8`, `12%`) in JetBrains Mono at the same size and weight.
+- **Headlines** are `h2` links clamped to two lines with `[overflow-wrap:anywhere]`; the front page's `h1` is screen-reader only ("Latest").
 
 ## Layout
 
-A single manifest column inside a 1536px container (max-w 96rem), with 16 / 24 / 32px side padding at base / 640px / 1024px.
+One console at every width; the masthead and footer share its width.
 
-From 1024px the page is a two-column grid: a 240px sticky full-height left rail (edition line, then the seven class filters stacked) divided from main by a 2px ink rule, and main (24px vertical gap, 32px top padding). Below 1024px the rail becomes a sticky strip under the masthead: the class filters scroll horizontally in one row (well under the 96px scroll padding) and the edition line sits beneath them.
+- **Frame.** A fixed, 8 px opaque gutter in the ground colour with a 1 px cyan hairline and a soft outer glow. Scrolled content slides under it. It is `pointer-events: none` and takes no layout space.
+- **Corner ticks.** Four 14 px cyan ticks at the corners of the hairline, shown from 640 px up.
+- **Margin grid.** A 24 px grid on `body`, visible only beside the console and below the footer, never behind text. Below 640 px the ticks and grid are dropped and the thin frame stays.
+- **Masthead.** 48 px, one line, scrolls away: the "Havadis" wordmark with the cyan mark, and the nav (Sources, Feeds, About). Masthead and footer use `max-w-7xl`, the same width as the console.
+- **Console.** `max-w-7xl`, opaque ground. From 1024 px it is two columns, a 13 rem rail and the main column; below that the rail sits above the main column.
+- **Topic rail.** From 1024 px a vertical list pinned at 8 px under the frame gutter. Below 1024 px it is one row that scrolls sideways on its own. It is the only pinned element on the page.
+- **Console header.** The search box (with the `/` hint) and, at the trailing edge, "Updated" and the source count.
+- **Count strip.** Four tiles: Critical, High, New KEV entries (last 7 days) and Stories (last 24 hours). Two columns below 768 px, four from 768 px.
+- **Story table.** One table in a bordered Surface box. Columns by width: below 768 px Story and Actions; from 768 px Importance, KEV and EPSS join; from 1280 px Topic, CVSS and Age join. Columns hide by width, content never does.
+- **Spacing scale.** 4, 8, 16, 24, 32, 48, 64 px (Tailwind 1, 2, 4, 6, 8, 12, 16). Targets are at least 24 px at every width.
 
-Main stacks the triage toolbar (closed by a 2px rule), then sections 48px apart. Each section opens with a heading on a 2px rule: large class diamond, name in display caps, shown/total in mono at the far end.
+### Named rules
 
-Manifest rows are a grid with 16px column gap and 16px vertical padding, divided by 1px hairlines:
-- Below 768px: placard and age on one line, the story full width, then signals beside the actions.
-- From 768px: an 88px placard column opens on the left; story and age on the first line, signals and actions on the second.
-- From 1280px: five fixed columns on one baseline: placard 88px | story (fluid) | signals (up to 240px) | age 56px | actions.
-
-Touch targets are 44px below 768px and 32-36px from 768px up. Scroll padding is 6rem below 1024px and 1.5rem above, so focus and filter jumps clear the sticky strip.
-
-### Named Rules
-**The Fixed Column Rule.** A field that appears in a row always occupies the same column, empty or not. An empty placard column stays empty; Normal items do not shift their story left.
-
-**The Visible Capacity Rule.** Wherever a set is narrowed, show shown and total together (section heading counts, "Showing N of M", Show all N).
+- **One row per story.** The headline is clamped to two lines with the full text in the DOM, every story is listed (no cap, no "show all"), and the viewport script checks the clamp at 360, 390, 768, 1024, 1280 and 1440 px.
+- **The nothing-pinned rule.** Nothing but the rail is pinned, so a focused headline is never covered.
+- **The nothing-under-the-frame rule.** Content stays at least 16 px from the left and right edges, so the gutter and ticks never touch text or controls.
 
 ## Elevation & Depth
 
-Flat. There are no shadows anywhere in the system. Depth and grouping come from ink weight: 2px ink rules separate structural regions (masthead edge, rail, toolbar, section heading), 1px hairlines separate rows, and inversion (ink fill, light text) marks what is selected. The one translucency is functional: the sticky strip below 1024px uses the ground at 95% with a light backdrop blur so rows passing beneath do not collide with its labels; the rail from 1024px is fully opaque.
-
-### Named Rules
-**The Printed Surface Rule.** Everything sits on the same vinyl. Nothing lifts on hover; a hover is a stone wash or an underline.
+Flat. There are no shadows, gradients or hover lifts. The only exceptions are decoration: the frame hairline glow and the wordmark-mark glow (cyan at 35%, outer only) and the margin grid. Depth comes from the three tonal steps ground, surface and raised, plus 1 px borders. Nothing animates or pulses; transitions are 150 ms colour only, and none under `prefers-reduced-motion`.
 
 ## Shapes
 
-Square-shouldered. Every panel, chip, tag, control and button uses a 2px corner, the smallest radius that keeps a printed edge from looking cut. Pills, rounded cards and circular buttons do not exist. Borders are inset rings: 2px for the strongest marks (High placard, CVE panel border, importance control frame), 1px for neutral outlines and tags, dashed 1px for "not available yet" states (no EPSS yet, the empty filter result).
-
-The diamond is the one non-rectangular form: a square turned 45 degrees, with a 2px ink border (stone-400 in dark), used at 24px in filters, 32-36px in section headings, and as small 10-14px markers in the importance control and the wordmark.
-
-### Named Rules
-**The Two-Pixel Rule.** Corners are 2px. Structural rules are 2px ink. Nothing rounder, nothing softer.
+One radius: **4 px** (`rounded-control`) for controls, tags, tiles and the table box. Importance markers are axis-aligned 8 px squares and the wordmark mark is an axis-aligned square; nothing is rotated.
 
 ## Components
 
-### Buttons
-Ink-on-vinyl controls that invert when chosen.
-- **Shape:** square-shouldered (2px), 44px tall below 768px, 32-36px from 768px.
-- **Neutral:** ground fill, ink text, 1px inset control-outline ring; hover adds the stone wash.
-- **Pressed:** full ink inversion (rule-ink fill, near-white text; inverted again in dark). Never a hue.
-- **Focus:** a 2px ink outline offset 2px (near-white in dark) on every interactive element.
-- **Text buttons** ("Mark N shown as read", "Reset filters"): semibold ink with a stone underline that darkens to ink on hover; disabled drops to stone-500 without the underline.
-- **Expander:** the neutral control set in label caps, full width on mobile, auto width from 768px.
+### The story row
 
-### Importance Segmented Control
-A 2px ink frame holding All / High+ / Critical in label caps, each with its mono count. Each option repeats its row placard as a small diamond marker (none, outlined, filled red). The chosen option inverts to ink.
+One `tbody` per story, holding a main row and a detail row. The main row has an importance edge (4 px, coral for Critical, blue for High, none for Normal) and these cells: Importance tag, Story, Topic, KEV, EPSS, CVSS, Age and Actions. The Story cell is the headline link (Body 16/24, 600, Ink, two-line clamp), then a sub line in Ink-muted Meta: source, the tier as a word, the strongest CVE id (a link to NVD) and "+N sources" when other outlets reported it. Below 768 px the sub line also carries the importance tag and a second line shows the KEV and EPSS signals. The tier stays a word, never a dot or a colour. An item that does not apply is omitted, never shown empty. A read row dims its headline to Ink-muted. Flag and Read sit in the Actions cell.
 
-### Chips (signal row)
-- **CVE identification panel:** mono ID on Identification Orange with a 2px ink border (orange-300 on the dark ground, where ink would vanish), linked to NVD; hover underlines. The "+N" overflow reuses the same panel.
-- **KEV chip:** solid ink with the catalogue date, inverted per theme. The strongest signal.
-- **EPSS chip:** white with a 1px stone outline; at or above the threshold it turns Signal Yellow with an ink ring; "no EPSS yet" is muted on a dashed outline.
-- **SSVC chip:** CISA's exploitation decision for a CVE that is not in KEV. `SSVC active` is a 2px red inset ring with red text and no fill (red-700 and red-800 on the light ground, red-400 and red-200 on the dark one; Placard Red stays reserved for Critical); `SSVC poc` is a neutral 1px stone ring on a stone fill. It sits between the KEV and EPSS chips, never appears beside a KEV chip, and nothing is shown for none or not assessed.
-- **Tier tag:** neutral 1px outlined tag in condensed caps. Context, not signal: never coloured.
+### The row detail
 
-### Manifest Row
-- **Placard:** 24px tall, full column width from 768px. Critical is filled Placard Red; High is a 2px ink outline; Normal shows nothing.
-- **Story:** headline (title, orange underline on hover), the importance reason (red for Critical, ink for High), the summary in muted ink, then source name, tier tag and source-type word.
-- **Age:** mono meta, right aligned.
-- **Actions:** two square 44/36px buttons (Flag, Read) with inline line icons. Flag fills Hazard Yellow when pressed; Read inverts to ink.
-- **Reader states:** a read row drains to greyscale with muted ink; a flagged row takes a faint yellow wash. Both transition over 150ms ease-out.
+The detail row opens in place from the toggle button or a click on the row (not on a link or button), makes no request and keeps its content in the server HTML behind `hidden`. In order, each only when present: the reason (Critical and High), the summary, "CVEs in this story:" with every subject CVE as an NVD link and its tags (SSVC included) and "and N more", "Also mentions", "Also reported by" with the independent publisher count, and the source line with "Open article".
+
+### The four signal shapes
+
+Four signals, four shapes, one meaning each. Only importance carries a hue. The strongest subject CVE fills the KEV, EPSS and CVSS columns.
+
+- **Importance:** a tinted fill with a 1 px keyline and the word, "Critical" in coral or "High" in blue. Normal shows nothing.
+- **Exploitation:** a filled Ink tag, the brightest tag on the row, reading "Exploited · KEV Dec 1", "Exploited · CISA SSVC" or "PoC public · CISA SSVC".
+- **Probability:** a small Ink bar (Ink at 10% and above, Ink-muted below, width the floored percent) and the text "EPSS 12%" ("<1%" below one percent).
+- **Severity:** an outlined tag with an Edge border, "CVSS 9.8".
+
+### Flag and Read
+
+Two unboxed 32 px icon buttons. Flag is an outline flag that fills Ink when flagged; Read is a bare check that becomes a check in a filled Ink circle when read, so the state differs in shape and not only tone. Both are always visible at rest in Ink-subtle. Flags and read marks live only in the reader's browser storage.
+
+### The topic rail
+
+A `nav` of `aria-pressed` buttons: "All stories" and the seven topics, each with an icon, its count and a screen-reader count label, then a "Reading list" group with Flagged and Unread. A pressed topic is Raised with a cyan left edge and 600 weight. Choosing a topic shows only its stories, makes no request, and a topic with no story today is disabled. Counts follow the importance, Unread and Flagged filters.
+
+### The table bar and keys line
+
+Above the table: the importance selector (All, High+, Critical, with a filled coral and an outlined blue marker), a "Sort by" group (Importance, EPSS, CVSS) below 1280 px, the "Showing n of m stories" summary, "Mark shown as read" and "Reset filters". Below the table, the keys line lists `/ search`, `j`, `k`, `f`, `r` and the "Turn shortcuts off" toggle.
+
+### The count strip
+
+Four tiles, counts only, covering the whole edition whatever the reader filters. When KEV data is not healthy the KEV tile shows a visible "?" with a screen-reader explanation instead of a number. There is no trend line: the site stores no daily history.
+
+### Search and sort
+
+Search matches a trimmed, case-insensitive substring of a story's row text and its CVE ids; `/` focuses it and Esc clears it. Sorting by importance (default), EPSS or CVSS is client-only and not persisted, with unscored stories last. Without JavaScript every story stays listed in importance order.
 
 ### Navigation
-- **Masthead:** a black bar with the orange diamond and HAVADIS in display caps, the tagline (hidden below 640px), and RSS / JSON Feed / All feeds as stone-200 links with an underline that turns orange on hover.
-- **Class rail / strip:** one pill per section, led by its 24px class diamond, name, and mono count. In the rail the pills stack, lose their outline and fill the width; a section with zero matches drains its diamond to grey and mutes its ink instead of dimming.
-- **Footer:** opens on a 2px ink rule; semibold ink links with stone underlines.
 
-### Class Diamond (signature)
-The section's hazard class: its number in the fixed urgency order (1 Vulnerabilities, 2 Advisories, 3 Ransomware, 4 Breaches, 5 Threat Intelligence, 6 Tools/Techniques, 7 Industry/Policy) on a placard-hued diamond (red, orange, split white over black, yellow, blue, white, green). The number is stable across editions. Class 3 is split like a corrosives placard, so its number sits on a small white plate to keep 4.5:1. The diamond is decorative to assistive technology; the section name always sits beside it.
+"Sources", "Feeds" and "About" in Ink-muted Meta with a cyan underline at rest and an Ink underline on hover and focus-visible. The footer repeats the feed links.
+
+### The honesty rule
+
+**Unavailable never reads as safe.** When KEV or EPSS data is unavailable, stale-and-not-listed or partial, the KEV or EPSS column shows a dashed `KEV ?` or `EPSS ?` token where the tag would have been, the KEV count tile shows "?", and the page puts a Data status notice at the top of the main column naming each affected source. A CVE not in KEV shows nothing, which is a genuine "not listed"; an unknown shows a token, so the two never look alike. No signal wording may say "not exploited", "safe", "clean" or "no known" for data that is missing; CI asserts it for every signal and state. CVSS and SSVC show nothing on the row when unavailable and rely on the notice.
 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** lead every section surface with its numbered class diamond, numbered from the fixed display order, not from which sections are present today.
-- **Do** keep the importance ramp at exactly three steps: filled red placard (Critical), 2px ink outline (High), nothing (Normal), with the word always printed.
-- **Do** show a control's state by ink inversion (rule-ink fill, near-white text) and give unpressed controls a 1px control-outline ring of at least 3:1.
-- **Do** set CVE IDs, KEV dates, EPSS scores, counts and ages in JetBrains Mono.
-- **Do** separate regions with 2px ink rules and rows with 1px hairlines.
-- **Do** show unavailable enrichment as a muted dashed state or a yellow notice, never as an absence that could read as "safe".
-- **Do** keep every text pair at 4.5:1 or better on both grounds; the contrast tests read the palette and grounds directly.
+- **Do** read colour from the 16 roles and keep text on a pair the contrast gate measures.
+- **Do** print the importance word with its hue, every time.
+- **Do** keep Ink-inverted controls (`bg-ink text-ground`) for the pressed state.
+- **Do** keep every outline that carries meaning a real border or outline, so it survives forced colours.
+- **Do** keep the frame, ticks and grid out of the way of content, and static.
+- **Do** show unavailable data as unavailable.
+- **Do** list the deliberate deviations from the original console sketch (below) before changing the console toward it.
 
 ### Don't:
-- **Don't** use a hue for a control's own state, a tier, a source type or decoration; the Meaning-Only Hue Rule holds.
-- **Don't** round anything past 2px or build pill-shaped filters or soft-cornered cards.
-- **Don't** add shadows, glows or hover lifts.
-- **Don't** lay the news out as a multi-column card grid; rows stay in one manifest column with fixed fields.
-- **Don't** dim a control with opacity to show it is empty; drain its colour and mute its ink so the label keeps 4.5:1.
-- **Don't** set Barlow body text in caps or row headlines in the condensed face.
+- **Don't** put coral, blue or cyan on link text, buttons, headings, topic names, CVE ids or exploitation tags. Coral and blue belong to importance only (its tag, its marker, its count value and its row edge). Cyan is identity only: the frame, ticks, mark, link underlines and a pressed topic's edge. Focus is Ink.
+- **Don't** use uppercase, letter-spacing, italics, weights other than 400 and 600, or a second display face.
+- **Don't** add a hue per section, a black masthead slab, boxed button grids or rotated shapes: the look rejected on 2026-11-10 stays rejected.
+- **Don't** add shadows, gradients, hover lifts or animation beyond the two glows and the grid.
+- **Don't** draw a trend line or sparkline without stored history.
+- **Don't** tint a row, and don't dim a whole row for read; dim the headline only.
+- **Don't** hide a count or a signal behind a clamp.
+
+### Deliberate deviations from the original console sketch
+
+- The tier is a word in the sub line, not a coloured dot (colour must not be the only cue).
+- No green "live" dot (an off-token hue).
+- Sentence case, not uppercase, for "Topics" and the reading-list label.
+- No sparklines in the count strip (no stored history).
+- No gradient logo or gradient EPSS bar (flat tokens only).
+- Link text stays Ink or Ink-muted, never cyan, and fills are solid.
+- No hover lifts or shadows.
+- The headline stays the link, so `j`, `k` and no-JavaScript reading work.
+- "Flagged" replaces the sketch's "Saved", so one name runs through the rail, the button and the docs.
+- A Read button stays beside Flag for `r` triage.
