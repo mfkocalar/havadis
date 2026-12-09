@@ -4,7 +4,7 @@ import { useId, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import clsx from "clsx";
 import { useSectionFilter } from "@/components/FrontPageFilter";
-import type { TriageArticle } from "@/components/ControlBar";
+import type { TriageArticle } from "@/components/TableToolbar";
 import { readerActions, useReaderState } from "@/components/useReaderState";
 import { countVisible, hasArticleFilters, isMarked } from "@/lib/readerState";
 import { articleCountLabel, filterStatusMessage, type FilterPill } from "@/lib/sectionFilter";

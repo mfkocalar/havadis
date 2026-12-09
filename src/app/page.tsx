@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { getFrontPageData } from "@/lib/snapshot";
 import { ArticleCard } from "@/components/ArticleCard";
 import { EmptyState } from "@/components/EmptyState";
-import { ControlBar, FilteredEmpty, type TriageArticle } from "@/components/ControlBar";
+import { ConsoleHeader, FilteredEmpty, KeysLine, TableBar, type TriageArticle } from "@/components/TableToolbar";
 import { FrontPageFilter } from "@/components/FrontPageFilter";
 import { TopicRail } from "@/components/TopicRail";
 import { StoryTable } from "@/components/StoryTable";
@@ -25,7 +25,7 @@ export const metadata: Metadata = {
  * serving the last good HTML and a cold build during a total feed outage fails
  * (failure policy, `snapshot.ts` header item 7; Phase 6 WR-03). The empty-state
  * branch below stays as a typed guard for an edition with no sections: it
- * mounts no filter provider and no bar, and none of any failure's internal
+ * mounts no filter provider, rail or bar, and none of any failure's internal
  * diagnostic detail is ever surfaced in the rendered output (threat T-01-10 /
  * T-03-04). The Data status section at the top of main and the CVE chips
  * come from the cached edition's enrichment; each notice line is a
@@ -33,10 +33,11 @@ export const metadata: Metadata = {
  *
  * Sections and within-section order arrive fully resolved from that
  * edition (classification, ranking, dedupe stay upstream pipeline
- * concerns, not this file's). Otherwise this page lays the front page out:
- * the existing control bar, then one story table with one tbody per story in
- * importance order (Critical, High, Normal; ties keep the edition's order,
- * `tableRows`). Filtering (D-09) is purely client-side: every story stays in
+ * concerns, not this file's). Otherwise this page lays the front page out as
+ * one console: the topic rail beside main, and in main the console header, the
+ * table bar, then one story table with one tbody per story in importance order
+ * (Critical, High, Normal; ties keep the edition's order, `tableRows`) and the
+ * keys line below it. Nothing is sticky except the rail from 1024 px. Filtering (D-09) is purely client-side: every story stays in
  * the server-rendered HTML and `CardShell` only toggles the `hidden` attribute
  * on a story's tbody. Only story ids, sections, importance enums and numeric
  * scores cross into client components (T-01-07); the rows are server-rendered
@@ -60,8 +61,7 @@ export default async function Home() {
     );
   }
 
-  // One count per section, reused for the pill, the heading and the markup
-  // hooks (Pitfall 9).
+  // One count per section, reused for the rail and the markup hooks (Pitfall 9).
   // Client components get only these opaque ids and closed enums, never feed
   // text (T-01-07).
   const metasBySection = new Map(
@@ -70,11 +70,6 @@ export default async function Home() {
       group.articles.map((a) => ({ id: a.id, ids: a.memberIds, importance: a.importance })),
     ]),
   );
-  const pills: FilterPill[] = result.sections.map((group) => ({
-    section: group.section,
-    count: group.articles.length,
-    articles: metasBySection.get(group.section)!,
-  }));
   // The rail lists all seven sections; one absent today is a disabled topic with count 0.
   const railPills: FilterPill[] = SECTION_DISPLAY_ORDER.map((section) => {
     const group = metasBySection.get(section) ?? [];
@@ -98,15 +93,6 @@ export default async function Home() {
 
   return (
     <FrontPageFilter sections={result.sections.map((group) => group.section)}>
-      <ControlBar
-        pills={pills}
-        articles={triageArticles}
-        generatedAt={result.generatedAt}
-        storyCount={triageArticles.length}
-        sourceCount={
-          new Set(result.sections.flatMap((group) => group.articles.flatMap((a) => [a.source, ...a.members.map((m) => m.source)]))).size
-        }
-      />
       <div
         data-console=""
         className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 bg-ground px-4 pt-4 pb-16 sm:px-6 lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:items-start lg:gap-6"
@@ -129,8 +115,14 @@ export default async function Home() {
             </section>
           )}
 
+          <ConsoleHeader
+            generatedAt={result.generatedAt}
+            sourceCount={
+              new Set(result.sections.flatMap((group) => group.articles.flatMap((a) => [a.source, ...a.members.map((m) => m.source)]))).size
+            }
+          />
+          <TableBar articles={triageArticles} />
           <FilteredEmpty articles={triageArticles} />
-          <TriageKeys />
 
           <StoryTable
             rows={tableRows(result.articles, enrichment.byCve)}
@@ -141,6 +133,9 @@ export default async function Home() {
               ]),
             )}
           />
+
+          <KeysLine />
+          <TriageKeys />
         </main>
       </div>
     </FrontPageFilter>

@@ -2,14 +2,13 @@
 
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from "react";
 import { readerActions, useReaderState } from "@/components/useReaderState";
-import { toggleSection } from "@/lib/sectionFilter";
 import type { Section } from "@/lib/types";
 
 /**
  * Client-side front-page filtering (D-09, 04-RESEARCH.md Pattern 2).
  *
  * The filter state lives in the persisted reader store (`useReaderState`), so
- * section pills, importance, unread-only and flagged-only choices survive a
+ * the topic rail, importance, unread-only and flagged-only choices survive a
  * reload. This supersedes D-10's in-memory-only rule at the reader's request;
  * the route is still a shared static snapshot, because nothing is written to
  * the URL or a cookie and the server never sees the state.
@@ -46,7 +45,6 @@ export function FrontPageFilter({
  */
 export function useSectionFilter(): {
   selected: ReadonlySet<Section>;
-  toggle: (section: Section) => void;
   select: (section: Section | null) => void;
 } {
   const { prefs } = useReaderState();
@@ -55,13 +53,9 @@ export function useSectionFilter(): {
     () => new Set(prefs.sections.filter((s) => present.includes(s))),
     [prefs.sections, present],
   );
-  const toggle = useCallback(
-    (section: Section) => readerActions.setPrefs({ sections: [...toggleSection(selected, section)] }),
-    [selected],
-  );
   const select = useCallback(
     (section: Section | null) => readerActions.setPrefs({ sections: section === null ? [] : [section] }),
     [],
   );
-  return { selected, toggle, select };
+  return { selected, select };
 }

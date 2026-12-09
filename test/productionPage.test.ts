@@ -116,7 +116,7 @@ function storyRows(body: string): StoryRow[] {
   });
 }
 
-/** The distinct sections of the story rows, in SECTION_DISPLAY_ORDER (the order the bar's pills use). */
+/** The distinct sections of the story rows, in SECTION_DISPLAY_ORDER (the order the rail's topics use). */
 function sectionsInDisplayOrder(rows: StoryRow[]): string[] {
   return SECTION_DISPLAY_ORDER.filter((section) => rows.some((r) => r.section === section));
 }
@@ -209,10 +209,9 @@ test("body contains exactly one of the two valid render states — never neither
 });
 
 // Real-page CLASSIFY-03 check: every story tbody's data-section on the production
-// HTML is a member of SECTION_DISPLAY_ORDER, and the bar's pills (the only place
-// the section order shows now) follow SECTION_DISPLAY_ORDER. Present alongside an
-// article anchor and absent from the empty state.
-test("every story tbody's data-section is a SECTION_DISPLAY_ORDER member and the bar's pills follow SECTION_DISPLAY_ORDER", async () => {
+// HTML is a member of SECTION_DISPLAY_ORDER (the rail test covers the topic
+// order). Present alongside an article anchor and absent from the empty state.
+test("every story tbody's data-section is a SECTION_DISPLAY_ORDER member", async () => {
   const res = await fetch(BASE_URL);
   const body = await res.text();
   const rows = storyRows(body);
@@ -223,11 +222,6 @@ test("every story tbody's data-section is a SECTION_DISPLAY_ORDER member and the
       `expected data-section="${row.section}" to be a member of SECTION_DISPLAY_ORDER`
     );
   }
-
-  const pills = openingTags(body, "button")
-    .filter((t) => t.includes("data-filter-pill"))
-    .map((t) => attrValue(t, "data-filter-pill"));
-  assert.deepEqual(pills, sectionsInDisplayOrder(rows), "pills must follow SECTION_DISPLAY_ORDER");
 
   if (hasArticleAnchorTag(body)) {
     assert.ok(rows.length > 0, "expected at least one story tbody when an article anchor is present");
@@ -327,28 +321,30 @@ test("two consecutive requests return byte-identical HTML", async () => {
   assert.equal(body1, body2);
 });
 
-// Count invariants (RESEARCH Pitfall 9/12): every pill's count is the number of
+// Count invariants (RESEARCH Pitfall 9/12): every topic's count is the number of
 // story rows in its section, and every story is in the initial HTML with no cap,
 // even when a section is filtered out client-side (D-07).
-test("every pill's data-count equals the number of story tbodies in its section, and every story is in the initial HTML", async () => {
+test("every topic's data-count equals the number of story tbodies in its section, and every story is in the initial HTML", async () => {
   const res = await fetch(BASE_URL);
   const body = await res.text();
   const rows = storyRows(body);
 
-  const pillTags = openingTags(body, "button").filter((t) => t.includes("data-filter-pill"));
+  const pillTags = openingTags(body, "button").filter(
+    (t) => t.includes("data-topic=") && !t.includes('data-topic="all"')
+  );
   for (const tag of pillTags) {
-    const section = attrValue(tag, "data-filter-pill");
+    const section = attrValue(tag, "data-topic");
     assert.equal(
       attrValue(tag, "data-count"),
       String(rows.filter((r) => r.section === section).length),
-      `${section}: pill count must equal the section's story tbody count`
+      `${section}: topic count must equal the section's story tbody count`
     );
   }
   // No tbody sits outside a counted section, and none is dropped from the HTML.
   assert.equal(
     pillTags.reduce((sum, tag) => sum + Number(attrValue(tag, "data-count")), 0),
     rows.length,
-    "the pills' counts must add up to every story tbody on the page"
+    "the topics' counts must add up to every story tbody on the page"
   );
   assert.equal(
     (mainHtml(body).match(/<tbody\b[^>]*\sdata-story=/g) ?? []).length,
@@ -397,49 +393,42 @@ test("the topic rail lists All stories and every section in display order with c
   );
 });
 
-test("the filter bar renders one unpressed pill per rendered section, in section order, inside the labelled group, above main", async () => {
+test("the table bar sits in main above the story table, the keys line below it, and no sticky bar, pill or View disclosure remains", async () => {
   const res = await fetch(BASE_URL);
   const body = await res.text();
   const rows = storyRows(body);
-  const sections = sectionsInDisplayOrder(rows);
 
   if (rows.length === 0) {
     assert.ok(body.includes("No stories in the lookback window"));
-    assert.ok(!body.includes("data-filter-pill"), "the empty state must render no pills");
-    assert.ok(!body.includes("data-filter-bar"), "the empty state must render no filter bar");
+    for (const hook of ["data-table-bar", "data-keys-line", "data-console-header"]) {
+      assert.ok(!body.includes(hook), `the empty state must render no ${hook}`);
+    }
     return;
   }
 
-  const pillTags = openingTags(body, "button").filter((t) => t.includes("data-filter-pill"));
-  assert.deepEqual(
-    pillTags.map((t) => attrValue(t, "data-filter-pill")),
-    sections,
-    "pills must follow the rendered section order"
-  );
-  pillTags.forEach((tag, i) => {
-    assert.equal(attrValue(tag, "aria-pressed"), "false", "pills render unpressed before hydration");
-    assert.equal(attrValue(tag, "data-count"), String(rows.filter((r) => r.section === sections[i]).length), "pill count must equal its section's story count");
-  });
-  assert.ok(body.includes('role="group"'), "expected the pill group role");
-  assert.ok(body.includes('aria-label="Filter by section"'), "expected the pill group label");
+  const at = (hook: string) => body.indexOf(hook);
+  assert.ok(at("<main") > -1, "expected a main element");
   assert.ok(
-    body.includes(`Showing all ${sections.length} section`),
-    "expected the initial live-region status message"
+    at("<main") < at("data-console-header") &&
+      at("data-console-header") < at("data-table-bar") &&
+      at("data-table-bar") < at("data-story-table") &&
+      at("data-story-table") < at("data-keys-line"),
+    "main must hold the console header, the table bar, the story table and the keys line, in that order"
   );
-  assert.ok(
-    body.indexOf("data-filter-bar") < body.indexOf("<main"),
-    "the filter bar must precede <main> in the document"
-  );
-  assert.ok(!body.includes("data-triage-toolbar"), "the toolbar above the stories is gone");
-  const bar = body.slice(body.indexOf("data-filter-bar"), body.indexOf("<main"));
-  const view = openingTags(bar, "button").find((t) => t.includes("aria-expanded"));
-  assert.ok(view, "the bar must hold a disclosure button");
-  assert.equal(attrValue(view, "aria-expanded"), "false", "View renders closed");
-  assert.ok(attrValue(view, "aria-controls"), "View must name its panel");
-  assert.ok(/>\s*View\b/.test(bar.slice(bar.indexOf(view))), "the disclosure button reads View");
+
+  const bar = body.slice(at("data-table-bar"), at("data-story-table"));
+  assert.ok(bar.includes('aria-label="Minimum importance"'), "the bar holds the importance selector");
+  assert.equal(openingTags(bar, "button").filter((t) => t.includes("aria-pressed")).length, 3, "three importance buttons");
+  assert.ok(bar.includes("Showing "), "the bar holds the live summary");
+
+  assert.ok(!body.includes("data-filter-bar"), "no sticky filter bar");
+  assert.ok(!body.includes("data-filter-pill"), "no section pills");
+  assert.ok(!body.includes("data-triage-toolbar"), "no toolbar above the stories");
+  const outsideStories = body.replace(/<tbody\b[\s\S]*?<\/tbody>/g, "");
+  assert.ok(!outsideStories.includes("aria-expanded"), "no disclosure outside the story rows");
 });
 
-test("the bar's Updated text is the snapshot's deterministic UTC time in the served HTML", async () => {
+test("the console header's Updated text is the snapshot's deterministic UTC time in the served HTML", async () => {
   const res = await fetch(BASE_URL);
   const body = await res.text();
   const rows = storyRows(body);
@@ -454,8 +443,10 @@ test("the bar's Updated text is the snapshot's deterministic UTC time in the ser
   const tag = timeTags[0];
   const tagIndex = body.indexOf(tag);
   assert.ok(
-    tagIndex > body.indexOf("data-filter-bar") && tagIndex < body.indexOf("<main"),
-    "the Updated text must live inside the filter bar, above <main>"
+    tagIndex > body.indexOf("data-console-header") &&
+      body.indexOf("data-console-header") > body.indexOf("<main") &&
+      tagIndex < body.indexOf("data-table-bar"),
+    "the Updated text must live inside the console header, in main, before the table bar"
   );
 
   const innerMatch = body.slice(tagIndex).match(/^<time\b[^>]*data-last-updated[^>]*>([^<]*)<\/time>/);
@@ -473,6 +464,10 @@ test("the bar's Updated text is the snapshot's deterministic UTC time in the ser
     `${iso!.slice(0, 10)} ${iso!.slice(11, 16)} UTC`,
     "hover title must be the full UTC date and time"
   );
+
+  const sources = body.match(/<span\b[^>]*data-source-count[^>]*>([^<]*)<\/span>/);
+  assert.ok(sources, "expected the source count in the console header");
+  assert.match(sources![1], /^ · [1-9]\d* sources$/);
 });
 
 /**
