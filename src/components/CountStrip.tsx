@@ -16,9 +16,9 @@ export function CountStrip({ counts }: { counts: StripCounts }) {
   ];
   return (
     <section aria-label="Counts" data-count-strip="">
-      <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-3">
         {tiles.map(({ key, label, value, tone }) => (
-          <div key={key} data-count={key} className="flex flex-col gap-1 rounded-control border border-rule bg-surface px-4 py-3">
+          <div key={key} data-count={key} className="flex items-baseline justify-between gap-2 rounded-control border border-rule bg-surface px-3 py-2 md:flex-col md:items-stretch md:justify-start md:gap-1 md:px-4 md:py-3">
             <dt className="text-meta text-ink-muted">{label}</dt>
             {value === null ? (
               <dd className="font-mono text-display font-semibold text-ink-muted" title={KEV_UNKNOWN}>

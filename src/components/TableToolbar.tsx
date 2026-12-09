@@ -74,7 +74,7 @@ const SEGMENT_GROUP_CLASSES = "inline-flex shrink-0 self-start rounded-control b
 /** The segmented-button classes shared by the importance selector and the Sort by group. */
 function segmentClasses(pressed: boolean) {
   return clsx(
-    "inline-flex h-10 items-center gap-2 px-3 text-meta font-semibold whitespace-nowrap md:h-8",
+    "inline-flex h-8 items-center gap-2 px-3 text-meta font-semibold whitespace-nowrap",
     CONTROL_FOCUS_CLASSES,
     "first:rounded-s-[inherit] last:rounded-e-[inherit]",
     pressed ? "bg-ink text-ground" : "text-ink hover:bg-raised",

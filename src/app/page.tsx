@@ -96,10 +96,10 @@ export default async function Home() {
     <FrontPageFilter sections={result.sections.map((group) => group.section)}>
       <div
         data-console=""
-        className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 bg-ground px-4 pt-4 pb-16 sm:px-6 lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:items-start lg:gap-6"
+        className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-2 bg-ground px-4 pt-3 pb-16 md:gap-4 md:pt-4 sm:px-6 lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:items-start lg:gap-6"
       >
         <TopicRail pills={railPills} articles={triageArticles} />
-        <main className="flex min-w-0 flex-col gap-4">
+        <main className="flex min-w-0 flex-col gap-2 md:gap-4">
           {/* The document keeps exactly one <h1> for assistive technology, visually hidden via `sr-only`. */}
           <h1 className="sr-only">Latest</h1>
 
