@@ -48,7 +48,7 @@ export default function AboutPage() {
         <li>Normal: everything else.</li>
       </ul>
       <p className={`mt-4 ${BODY}`}>
-        Critical and High rows carry a one-sentence reason. When the data behind a signal is
+        Critical and High rows carry a one-sentence reason, shown when you open the row. When the data behind a signal is
         unavailable, the page says so and never treats it as safe.
       </p>
 

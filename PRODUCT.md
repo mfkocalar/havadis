@@ -24,7 +24,7 @@ Importance bands: Critical is known exploitation (a CISA KEV listing from the la
 
 - Read once a day, typically in the morning, on desktop and on phones (verified 360px to 1440px).
 - Readers also consume the outbound RSS 2.0 and JSON feeds (whole page, by importance, by section) in their own readers or agents.
-- Edition is rebuilt every 900 seconds; the sticky bar shows when it was built.
+- Edition is rebuilt every 900 seconds; the console header shows when it was built.
 
 ## Capabilities and Constraints
 
@@ -58,4 +58,4 @@ Live feed data from the 80 sources, CISA KEV catalogue and FIRST EPSS. No testim
 
 ## Accessibility & Inclusion
 
-WCAG 2.2 AA: one h1, labelled sections, focus not obscured by the sticky bar, colour never the only carrier of importance.
+WCAG 2.2 AA: one h1, labelled sections, focus never obscured, colour never the only carrier of importance.
