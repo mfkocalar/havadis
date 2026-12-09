@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { useSectionFilter } from "@/components/FrontPageFilter";
+import { useConsole, useSectionFilter } from "@/components/FrontPageFilter";
 import { LastUpdated } from "@/components/LastUpdated";
 import { readerActions, useReaderState } from "@/components/useReaderState";
 import {
@@ -18,7 +18,7 @@ import type { Section } from "@/lib/types";
 
 /**
  * The plain controls around the story table (R3-3, R3-5, R3-7, R3-8): the
- * console header above it (Updated time and source count), the table bar (the
+ * console header above it (the search box, the Updated time and source count), the table bar (the
  * importance selector, the live summary, bulk mark-as-read and Reset filters)
  * and the keys line below it (the j / k / f / r list and the WCAG 2.2 SC 2.1.4
  * shortcut toggle). Nothing here is sticky and nothing is a popover. They
@@ -51,8 +51,12 @@ const ROW_CLASSES = "flex flex-wrap items-center gap-x-4 gap-y-2";
 function useShown(articles: readonly TriageArticle[]) {
   const { prefs, read, flags } = useReaderState();
   const { selected } = useSectionFilter();
+  const { matches } = useConsole();
   const shown = articles.filter(
-    (a) => isSectionVisible(selected, a.section) && isArticleVisible(a, prefs, read, flags),
+    (a) =>
+      isSectionVisible(selected, a.section) &&
+      isArticleVisible(a, prefs, read, flags) &&
+      (matches === null || matches.has(a.id)),
   );
   const flaggedCount = articles.filter((a) => isMarked(flags, a.ids)).length;
   return { prefs, read, selected, shown, flaggedCount };
@@ -100,10 +104,51 @@ function ImportanceGroup() {
   );
 }
 
-/** The row above the table: the snapshot's Updated text and the source count at the trailing edge. */
+/**
+ * Sets the search match set from the query: the ids of the story bodies whose
+ * main-row text (every cell but the last, the actions) or detail-row CVE line
+ * contains it, case-insensitive; empty clears it. The sweep reads only text the
+ * server already rendered (T-01-07), and the query is compared, never inserted
+ * into the page.
+ */
+function sweep(query: string, setMatches: (matches: ReadonlySet<string> | null) => void) {
+  const q = query.trim().toLowerCase();
+  if (q === "") return setMatches(null);
+  const ids = new Set<string>();
+  for (const body of document.querySelectorAll<HTMLElement>("main tbody[data-story]")) {
+    const cells = [...(body.querySelector("tr[data-story-row]")?.children ?? [])].slice(0, -1);
+    const text = [...cells.map((c) => c.textContent), body.querySelector("p[data-cve-line]")?.textContent].join(" ");
+    if (text.toLowerCase().includes(q)) ids.add(body.dataset.story as string);
+  }
+  setMatches(ids);
+}
+
+/** The row above the table: the search box, then the snapshot's Updated text and the source count at the trailing edge. */
 export function ConsoleHeader({ generatedAt, sourceCount }: { generatedAt: string; sourceCount: number }) {
+  const { prefs } = useReaderState();
+  const { setMatches } = useConsole();
   return (
     <div data-console-header="" className={ROW_CLASSES}>
+      <label className="flex h-10 min-w-0 max-w-md flex-1 basis-64 items-center gap-2 rounded-control border border-edge bg-surface px-3 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-ink">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="shrink-0 text-ink-subtle">
+          <circle cx="7" cy="7" r="4.5" />
+          <path d="m10.5 10.5 3 3" />
+        </svg>
+        <input
+          type="search"
+          data-search-input=""
+          aria-label="Search stories"
+          placeholder="Search titles, CVEs, sources"
+          autoComplete="off"
+          onInput={(event) => sweep(event.currentTarget.value, setMatches)}
+          className="min-w-0 flex-1 bg-transparent text-body text-ink outline-none placeholder:text-ink-subtle"
+        />
+        {prefs.keyShortcuts ? (
+          <kbd aria-hidden="true" data-search-hint="" className="rounded-control border border-edge px-1 font-mono text-meta text-ink-subtle">
+            /
+          </kbd>
+        ) : null}
+      </label>
       <p className="ml-auto text-meta text-ink-subtle">
         <LastUpdated generatedAt={generatedAt} />
         <span data-source-count="">{` · ${sourceCount} sources`}</span>

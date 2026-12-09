@@ -5,7 +5,8 @@ import { useReaderState } from "@/components/useReaderState";
 import { stepIndex, triageActionForKey, type TriageKeyAction } from "@/lib/triageKeys";
 
 /**
- * Keyboard triage for the front page: j / k move focus to the next or
+ * Keyboard triage for the front page: / focuses the search box and selects its
+ * text, j / k move focus to the next or
  * previous visible story's headline link, f and r press that story's own Flag
  * and Read buttons (so a shortcut does exactly what a click does, through the
  * same reader store). Renders no DOM.
@@ -39,6 +40,12 @@ function focusRow(row: HTMLElement | undefined) {
 }
 
 function handle(action: TriageKeyAction) {
+  if (action === "search") {
+    const input = document.querySelector<HTMLInputElement>("input[data-search-input]");
+    input?.focus();
+    input?.select();
+    return;
+  }
   const rows = visibleRows();
   const active = document.activeElement;
   const current = active ? rows.findIndex((row) => row.contains(active)) : -1;

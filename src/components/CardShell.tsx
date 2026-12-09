@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useState, type MouseEvent, type ReactNode } from "react";
-import { useSectionFilter } from "@/components/FrontPageFilter";
+import { useConsole, useSectionFilter } from "@/components/FrontPageFilter";
 import { useReaderState } from "@/components/useReaderState";
 import { CONTROL_FOCUS_CLASSES } from "@/lib/filterControlStyles";
 import { isArticleVisible, isMarked } from "@/lib/readerState";
@@ -48,6 +48,7 @@ export function CardShell({
 }) {
   const { prefs, read, flags } = useReaderState();
   const { selected } = useSectionFilter();
+  const { matches } = useConsole();
   const [open, setOpen] = useState(false);
   const isRead = isMarked(read, ids);
   const isFlagged = isMarked(flags, ids);
@@ -57,7 +58,7 @@ export function CardShell({
       data-story={ids[0]}
       data-importance={importance}
       data-section={section}
-      hidden={!isArticleVisible({ ids, importance }, prefs, read, flags) || !isSectionVisible(selected, section)}
+      hidden={!isArticleVisible({ ids, importance }, prefs, read, flags) || !isSectionVisible(selected, section) || (matches !== null && !matches.has(ids[0]))}
       data-read={isRead ? "" : undefined}
       data-flagged={isFlagged ? "" : undefined}
       className={isRead ? "[&_h2_a]:text-ink-muted" : undefined}

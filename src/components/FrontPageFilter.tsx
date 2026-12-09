@@ -1,7 +1,8 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { readerActions, useReaderState } from "@/components/useReaderState";
+import type { SortKey } from "@/lib/storyTable";
 import type { Section } from "@/lib/types";
 
 /**
@@ -16,13 +17,34 @@ import type { Section } from "@/lib/types";
  * `FrontPageFilter` renders NO DOM of its own (Pitfall 1: the body is a
  * `flex flex-col` column and `main` relies on `flex-1`, so a wrapping element
  * would break the layout). It only provides the list of sections on today's
- * page (closed enum values, T-01-07).
+ * page (closed enum values, T-01-07) and the console state (`useConsole`): the
+ * sort column and the search match set. That state is per visit: it is not
+ * persisted, not put in the URL and never sent anywhere.
  *
  * `CardShell` hides each story tbody for the same state. It never unmounts
  * (D-07 principle): all rows stay in the server HTML.
  */
 
 const PresentSectionsContext = createContext<readonly Section[]>([]);
+
+type ConsoleState = {
+  sort: SortKey;
+  setSort: (sort: SortKey) => void;
+  /** Ids of the stories matching the search box; null while the box is empty. */
+  matches: ReadonlySet<string> | null;
+  setMatches: (matches: ReadonlySet<string> | null) => void;
+};
+
+const ConsoleContext = createContext<ConsoleState>({
+  sort: "importance",
+  setSort: () => {},
+  matches: null,
+  setMatches: () => {},
+});
+
+export function useConsole(): ConsoleState {
+  return useContext(ConsoleContext);
+}
 
 export function FrontPageFilter({
   sections,
@@ -31,8 +53,13 @@ export function FrontPageFilter({
   sections: readonly Section[];
   children: ReactNode;
 }) {
+  const [sort, setSort] = useState<SortKey>("importance");
+  const [matches, setMatches] = useState<ReadonlySet<string> | null>(null);
+  const consoleState = useMemo(() => ({ sort, setSort, matches, setMatches }), [sort, matches]);
   return (
-    <PresentSectionsContext.Provider value={sections}>{children}</PresentSectionsContext.Provider>
+    <PresentSectionsContext.Provider value={sections}>
+      <ConsoleContext.Provider value={consoleState}>{children}</ConsoleContext.Provider>
+    </PresentSectionsContext.Provider>
   );
 }
 

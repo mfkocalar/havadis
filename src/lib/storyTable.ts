@@ -11,6 +11,9 @@ import type { CveEnrichment, Importance, Story } from "./types.ts";
 /** Band order for the table: Critical first, then High, then Normal. */
 export const IMPORTANCE_RANK: Readonly<Record<Importance, number>> = { critical: 0, high: 1, normal: 2 };
 
+/** The column the table is ordered by; Importance is the default order. */
+export type SortKey = "importance" | "epss" | "cvss";
+
 /** One story's id, band and the strongest subject CVE's scores; null when that CVE has none. */
 export type TableRow = { id: string; importance: Importance; epss: number | null; cvss: number | null };
 

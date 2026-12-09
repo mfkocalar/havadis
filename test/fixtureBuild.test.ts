@@ -417,3 +417,18 @@ test("band-first order: Critical stories come before High, and High before norma
   assert.deepEqual(bands, [...bands].sort((a, b) => rank[a!] - rank[b!]));
   assert.ok(bands.includes("critical") && bands.includes("high") && bands.includes("normal"));
 });
+
+test("the console header holds the search box before the Updated line", (t) => {
+  if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
+  const main = mainHtml(html);
+  assert.equal(main.match(/\sdata-search-input/g)?.length, 1, "one search box");
+  const input = main.match(/<input\b[^>]*\sdata-search-input[^>]*>/)![0];
+  assert.match(input, /type="search"/);
+  assert.match(input, /aria-label="Search stories"/);
+  assert.match(input, /placeholder="Search titles, CVEs, sources"/);
+  const at = main.indexOf("data-search-input");
+  assert.ok(at < main.indexOf("data-last-updated"), "before the Updated line");
+  assert.ok(at < main.indexOf("data-table-bar"), "before the table bar");
+  const keys = main.match(/<ul\b[^>]*aria-label="Keyboard shortcuts"[\s\S]*?<\/ul>/)![0];
+  assert.match(keys, /^[\s\S]*?<li\b[^>]*>\s*<kbd\b[^>]*>\/<\/kbd>\s*search/, "/ is the first key");
+});
