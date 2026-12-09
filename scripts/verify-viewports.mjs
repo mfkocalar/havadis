@@ -9,6 +9,9 @@
  * expander-inplace (the every-part row's "+n publishers" and "+k CVEs" open and close their
  * own panel in place: aria-expanded flips, the row's top stays, no request; type and time
  * sit in the strip from 768 px and in the panel's first line below it, D-43),
+ * first-headline (at scroll 0 the first headline's bottom edge is inside the first viewport, D-17),
+ * normal-row-height (every visible collapsed Normal row, and the worst-case row, is at most
+ * 140 px tall below 768 px and 120 px from 768 px, D-43; never loosened to pass),
  * the self-contained pill scroller below 1024px and the side rail
  * from 1024px (D-11), tap-target sizes, sticky strip height and pinning,
  * focus never hidden under the strip or rail (WCAG 2.2 SC 2.4.11), relative "Updated" text after hydration (D-13), zero network
@@ -248,7 +251,7 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
       (await page.locator(BAR_SEL).count()) === 0 ? null : "filter bar rendered in the empty state",
     );
     for (const c of [
-      "no-horizontal-overflow", "row-grid", "source-cap", "pill-row", "tap-targets", "title-clamp", "bar-height",
+      "no-horizontal-overflow", "row-grid", "source-cap", "first-headline", "normal-row-height", "pill-row", "tap-targets", "title-clamp", "bar-height",
       "sticky", "focus-not-obscured", "hydrated-updated", "filter-zero-network",
       "expander-zero-network", "expander-inplace",
     ]) {
@@ -330,6 +333,65 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
       return r.sw > r.cw ? null : "the source name is not truncated below 768 px, so the cap was not exercised";
     }
     return r.sw <= r.cw ? null : `source name truncated at ${width}px (scrollWidth ${r.sw} > ${r.cw})`;
+  });
+
+  // b3. first headline (D-17): at scroll 0 the first visible headline ends inside the first viewport.
+  await check(name, "first-headline", async () => {
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const r = await page.evaluate(() => {
+      const a = [...document.querySelectorAll("main article h3 a")].find((el) => el.getClientRects().length > 0);
+      return a ? { bottom: a.getBoundingClientRect().bottom, ih: window.innerHeight } : null;
+    });
+    if (!r) return "no visible headline";
+    return r.bottom <= r.ih ? null : `first headline ends at ${Math.round(r.bottom)}px, below the ${r.ih}px viewport`;
+  });
+
+  // b4. normal-row-height (D-43): collapsed Normal rows (overflow regions stay hidden) and then
+  // the worst-case row (its overflow region unhidden and re-hidden in the same synchronous
+  // evaluate) are at most 140 px below 768 px and 120 px from 768 px. Evidence is printed, never asserted.
+  await check(name, "normal-row-height", async () => {
+    const r = await page.evaluate((title) => {
+      const h = (a) => a.getBoundingClientRect().height;
+      const label = (a) => (a.querySelector("h3")?.textContent ?? "").trim().slice(0, 40);
+      const rows = [...document.querySelectorAll('article[data-importance="normal"]')]
+        .filter((a) => a.getClientRects().length > 0)
+        .map((a) => ({ label: label(a), h: h(a), bottom: a.getBoundingClientRect().bottom }));
+      const hiddenBefore = [...document.querySelectorAll("[data-overflow][hidden]")];
+      hiddenBefore.forEach((el) => el.removeAttribute("hidden"));
+      let worst;
+      try {
+        const row = [...document.querySelectorAll("article")].find((a) =>
+          a.querySelector("h3")?.textContent?.trim().startsWith(title),
+        );
+        if (row) {
+          worst = {
+            h: h(row),
+            normal: row.getAttribute("data-importance") === "normal",
+            publishers: !!row.querySelector('button[data-row-expander="publishers"]'),
+            cves: !!row.querySelector('button[data-row-expander="cves"]'),
+          };
+        }
+      } finally {
+        hiddenBefore.forEach((el) => el.setAttribute("hidden", ""));
+      }
+      return { rows, worst, ih: window.innerHeight };
+    }, FIXTURE_WORST_CASE_TITLE);
+    if (r.rows.length === 0) return "no visible Normal rows";
+    if (!r.worst) return "worst-case row not found: run npm run build:fixture first";
+    console.log(`WORST_CASE_ROW ${name} ${Math.round(r.worst.h)}`);
+    if (name === "mobile-390") {
+      const hs = r.rows.map((x) => x.h).sort((a, b) => a - b);
+      console.log(`NORMAL_ROW_MEDIAN ${name} ${Math.round(hs[Math.floor(hs.length / 2)])}`);
+      console.log(`NORMAL_ROWS_FIRST_VIEWPORT ${name} ${r.rows.filter((x) => x.bottom <= r.ih).length}`);
+    }
+    if (!r.worst.normal || !r.worst.publishers || !r.worst.cves) {
+      return `worst-case row must be Normal with both triggers (normal ${r.worst.normal}, publishers ${r.worst.publishers}, cves ${r.worst.cves})`;
+    }
+    const limit = width < 768 ? 140 : 120;
+    const over = [...r.rows, { label: "worst-case row", h: r.worst.h }].filter((x) => x.h > limit + 0.5);
+    if (over.length === 0) return null;
+    const top = over.sort((a, b) => b.h - a.h).slice(0, 3);
+    return `${over.length} row(s) over ${limit}px: ${top.map((x) => `${Math.round(x.h)}px "${x.label}"`).join(" | ")}`;
   });
 
   // c. pill row
