@@ -294,6 +294,35 @@ test("fixtureSignals: KEV dates derive from now, one 5 days old and one 3 years 
   assert.equal(snap.health.ssvc.status, "ok");
 });
 
+const OUTAGE_IDS = ["CVE-2099-10001", "CVE-2099-10004", "CVE-2099-10102", "CVE-2099-10301"];
+
+test("fixtureSignals outage: KEV stale 5 days old, EPSS and SSVC partial with one CVE each", () => {
+  const { health } = fixtureSignals(OUTAGE_IDS, NOW, "outage");
+  assert.deepEqual(health.kev, { status: "stale", fetchedAt: new Date(NOW - 5 * 86_400_000).toISOString() });
+  assert.deepEqual(health.epss, { status: "partial", requested: 4, unavailable: 1 });
+  assert.deepEqual(health.ssvc, { status: "partial", requested: 4, unavailable: 1 });
+});
+
+test("fixtureSignals outage: listed CVEs stay listed, others read kev unavailable, and the down CVEs read unavailable", () => {
+  const { byCve } = fixtureSignals(OUTAGE_IDS, NOW, "outage");
+  assert.equal(byCve["CVE-2099-10001"].kev.state, "listed");
+  assert.deepEqual(byCve["CVE-2099-10102"].kev, { state: "unavailable" });
+  assert.deepEqual(byCve["CVE-2099-10301"].epss, { state: "unavailable" });
+  assert.deepEqual(byCve["CVE-2099-10004"].ssvc, { state: "unavailable" });
+  assert.deepEqual(byCve["CVE-2099-10004"].cvss, { state: "unavailable" });
+});
+
+test("fixtureSignals outage: with neither down CVE present, EPSS and SSVC stay ok", () => {
+  const { health } = fixtureSignals(["CVE-2099-10001", "CVE-2099-10102"], NOW, "outage");
+  assert.equal(health.epss.status, "ok");
+  assert.equal(health.ssvc.status, "ok");
+  assert.equal(health.kev.status, "stale");
+});
+
+test("fixtureSignals: the default variant equals the call without a variant argument", () => {
+  assert.deepEqual(fixtureSignals(OUTAGE_IDS, NOW, "default"), fixtureSignals(OUTAGE_IDS, NOW));
+});
+
 test("band-first order: the Vulnerabilities section lists Critical, then High, then normal stories", () => {
   const rank = { critical: 0, high: 1, normal: 2 } as const;
   const vulns = page.sections.find((g) => g.section === "Vulnerabilities")!.articles;

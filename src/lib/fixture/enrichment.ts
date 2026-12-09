@@ -1,3 +1,4 @@
+import { type FixtureVariant, fixtureVariant } from "../config/fixtureMode.ts";
 import { CVE_ID_SHAPE } from "../cveChips.ts";
 import type { CacheableSsvcState, CvssState, EnrichmentSnapshot, EpssState, KevMap, KevState } from "../types.ts";
 
@@ -60,6 +61,12 @@ export const FIXTURE_UNAVAILABLE: Readonly<Record<string, readonly ("kev" | "ssv
   "CVE-2099-10301": ["cvss"],
 };
 
+/** Outage variant: this ID's EPSS read fails (EPSS partial). */
+export const FIXTURE_OUTAGE_EPSS_DOWN: readonly string[] = ["CVE-2099-10301"];
+
+/** Outage variant: this ID's CVE record read fails, so SSVC and CVSS are unavailable (SSVC partial). */
+export const FIXTURE_OUTAGE_RECORD_DOWN: readonly string[] = ["CVE-2099-10004"];
+
 /**
  * A state for every input ID that matches `CVE_ID_SHAPE`, each ID once:
  * `scored` for the IDs in the table (one score at or above 0.1, one below),
@@ -98,17 +105,39 @@ export function fixtureSsvcState(id: string): CacheableSsvcState {
  * input convention: KEV not-listed, EPSS no-row, SSVC not-assessed (each prints
  * nothing) and CVSS unscored (prints "CVSS not yet scored"). A source listed
  * for the ID in `FIXTURE_UNAVAILABLE` reads `unavailable` over any table.
- * Health is ok, so the fixture page shows no enrichment notice.
+ * Health is ok except in the "outage" variant (D-20), which mirrors a real
+ * outage: the KEV map is 5 days old (stale), so listed CVEs stay listed and
+ * every other CVE reads KEV unavailable; `FIXTURE_OUTAGE_EPSS_DOWN` and
+ * `FIXTURE_OUTAGE_RECORD_DOWN` make EPSS and SSVC partial. CVE-2099-10301's
+ * per-CVE CVSS outage (`FIXTURE_UNAVAILABLE`) is disclosed by the page's CVSS
+ * Data status line in every variant (derived from the per-CVE states), so the
+ * default page is not notice-free. `variant` defaults to the env switch.
  */
-export function fixtureSignals(ids: readonly string[], now: number): EnrichmentSnapshot {
+export function fixtureSignals(
+  ids: readonly string[],
+  now: number,
+  variant: FixtureVariant = fixtureVariant(),
+): EnrichmentSnapshot {
   const unique = [...new Set(ids.filter((id) => typeof id === "string" && CVE_ID_SHAPE.test(id)))];
+  const outage = variant === "outage";
   const kevMap = fixtureKevMap(now);
+  // Only the fetch time ages in the outage variant; the listing dates stay relative to `now`.
+  const kevFetchedAt = outage ? new Date(now - 5 * DAY_MS).toISOString() : kevMap.fetchedAt;
   const epss = fixtureEpssStates(unique, now);
   const byCve: EnrichmentSnapshot["byCve"] = {};
   for (const id of unique) {
-    const down = Object.hasOwn(FIXTURE_UNAVAILABLE, id) ? FIXTURE_UNAVAILABLE[id] : [];
+    const down = [
+      ...(Object.hasOwn(FIXTURE_UNAVAILABLE, id) ? FIXTURE_UNAVAILABLE[id] : []),
+      ...(outage && FIXTURE_OUTAGE_EPSS_DOWN.includes(id) ? ["epss"] : []),
+      ...(outage && FIXTURE_OUTAGE_RECORD_DOWN.includes(id) ? ["ssvc", "cvss"] : []),
+    ];
     const entry = Object.hasOwn(kevMap.entries, id) ? kevMap.entries[id] : undefined;
-    const kev: KevState = entry ? { state: "listed", ...entry } : { state: "not-listed" };
+    // A stale KEV map keeps its listings but cannot say "not listed" (loadSignals does the same).
+    const kev: KevState = entry
+      ? { state: "listed", ...entry }
+      : outage
+        ? { state: "unavailable" }
+        : { state: "not-listed" };
     byCve[id] = {
       kev: down.includes("kev") ? { state: "unavailable" } : kev,
       epss: down.includes("epss") ? { state: "unavailable" } : epss[id],
@@ -120,12 +149,15 @@ export function fixtureSignals(ids: readonly string[], now: number): EnrichmentS
           : { state: "unscored" },
     };
   }
+  const count = (down: readonly string[]): number => (outage ? unique.filter((id) => down.includes(id)).length : 0);
+  const epssDown = count(FIXTURE_OUTAGE_EPSS_DOWN);
+  const ssvcDown = count(FIXTURE_OUTAGE_RECORD_DOWN);
   return {
     byCve,
     health: {
-      kev: { status: "ok", fetchedAt: kevMap.fetchedAt },
-      epss: { status: "ok", requested: unique.length, unavailable: 0 },
-      ssvc: { status: "ok", requested: unique.length, unavailable: 0 },
+      kev: { status: outage ? "stale" : "ok", fetchedAt: kevFetchedAt },
+      epss: { status: epssDown > 0 ? "partial" : "ok", requested: unique.length, unavailable: epssDown },
+      ssvc: { status: ssvcDown > 0 ? "partial" : "ok", requested: unique.length, unavailable: ssvcDown },
     },
   };
 }
