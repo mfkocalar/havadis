@@ -76,7 +76,7 @@ npm run build
 npm start
 ```
 
-The build prerenders from live feeds, so it needs outbound network access, including to `www.cisa.gov` (KEV), `api.first.org` (EPSS) and `cveawg.mitre.org` (SSVC, the CVE Program record that carries CISA's Vulnrichment data).
+The build prerenders from live feeds, so it needs outbound network access, including to `www.cisa.gov` (KEV), `epss.empiricalsecurity.com` (EPSS) and `cveawg.mitre.org` (SSVC, the CVE Program record that carries CISA's Vulnrichment data).
 
 ## Subscribe
 
@@ -102,9 +102,10 @@ curl -s https://havadis-news.vercel.app/feed/critical.json | jq '.items[] | {tit
 ```
 80 RSS/Atom feeds
    → fetchSource (validated redirects, size cap, per-source timeout)
-   → normalize → per-source lookback (72h cert/government/vendor/advisory, 24h news/research) → cluster → classify + CVEs + importance → rank → group by section
-   → one cached edition (src/lib/snapshot.ts, 900 s) ─┐
-   CISA KEV catalogue → validated, slim map (6 h)  ───┼→ merged at render with EPSS (FIRST) and SSVC (per CVE, 6 h) → static, server-rendered page
+   → normalize → per-source lookback (72h cert/government/vendor/advisory, 24h news/research) → subject CVEs
+   → signals from KV, refreshed when due: CISA KEV (hourly check), FIRST EPSS (daily bulk file), CVE Program record per CVE (SSVC + CVSS, 6 h)
+   → classify → cluster → importance → rank → group by section
+   → one cached edition with its signals (src/lib/snapshot.ts, 900 s) → static, server-rendered page
 ```
 
 The whole composed edition is cached once through Next's `unstable_cache` in `src/lib/snapshot.ts` (`getSnapshot`, `SNAPSHOT_REVALIDATE_SECONDS` = 900 seconds) and shared by every reader. Inside it each feed is fetched uncached, so a feed that fails during a refresh is missing from that edition until the next good refresh. A refresh that errors or composes zero articles keeps the previous edition, whose "Updated" time then shows its age. Parsing uses `rss-parser` on the fetched XML text. The front page is a static route. Client code is limited to the filters, triage controls, read and flag marks, and clocks; it receives only opaque article ids, closed enums, counts and timestamps, never feed text.
@@ -126,7 +127,7 @@ Failure policy, one sentence each. Edition: the last good edition is kept, and a
 | Crawler identity (User-Agent, public contact URL and opt-out channel) | `src/lib/config/crawler.ts` |
 | Section keywords | `src/lib/config/sections.ts` |
 | Ranking weights | `src/lib/config/ranking.ts` |
-| KEV, EPSS and SSVC tunables (feed URLs, cache windows, lookup cap, size caps, timeouts, batch size) | `src/lib/enrichment/config.ts` |
+| KEV, EPSS and SSVC tunables (feed URLs, check intervals, freshness windows, lookup cap, size caps, timeouts) | `src/lib/enrichment/config.ts` |
 | Importance rules (critical / high / normal) | `src/lib/importance/assess.ts` |
 
 `SITE_URL` sets the public origin used for absolute links in feeds and metadata (e.g. `https://havadis-news.vercel.app`). It falls back to `http://localhost:4000`; set it in production. The crawler's contact URL points at this site's `/about` page.
