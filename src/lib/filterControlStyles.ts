@@ -41,8 +41,6 @@ export const PRESSED_COUNT_TEXT_CLASSES = "text-ground";
 
 /**
  * A section pill whose filtered count is zero: muted ink instead of opacity
- * dimming, so its label still reaches 4.5:1. The first-child grayscale drains
- * the section mark until plan 27-11 deletes that mark.
+ * dimming, so its label still reaches 4.5:1.
  */
-export const ZERO_COUNT_CONTROL_CLASSES =
-  "border border-edge text-ink-subtle [&>span:first-child]:grayscale";
+export const ZERO_COUNT_CONTROL_CLASSES = "border border-edge text-ink-subtle";

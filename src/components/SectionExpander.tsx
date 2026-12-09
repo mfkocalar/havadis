@@ -3,10 +3,7 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import clsx from "clsx";
-import {
-  CONTROL_FOCUS_CLASSES,
-  NEUTRAL_CONTROL_CLASSES,
-} from "@/lib/filterControlStyles";
+import { CONTROL_FOCUS_CLASSES } from "@/lib/filterControlStyles";
 import { useReaderState } from "@/components/useReaderState";
 import { hasArticleFilters } from "@/lib/readerState";
 import type { Section } from "@/lib/types";
@@ -66,22 +63,22 @@ export function SectionExpander({
       <div id={regionId} hidden={!open && !filtering} data-overflow={section}>
         {children}
       </div>
-      <button
-        ref={buttonRef}
-        type="button"
-        hidden={filtering}
-        data-expander={section}
-        aria-expanded={open}
-        aria-controls={regionId}
-        onClick={handleClick}
-        className={clsx(
-          "inline-flex min-h-11 w-full items-center justify-center rounded-xs px-5 font-display text-[0.9375rem] font-bold tracking-wider uppercase md:w-auto md:self-start",
-          NEUTRAL_CONTROL_CLASSES,
-          CONTROL_FOCUS_CLASSES,
-        )}
-      >
-        {open ? "Show fewer" : `Show all ${total}`}
-      </button>
+      <div hidden={filtering} className="-mx-4 border-t border-rule px-4 py-2">
+        <button
+          ref={buttonRef}
+          type="button"
+          data-expander={section}
+          aria-expanded={open}
+          aria-controls={regionId}
+          onClick={handleClick}
+          className={clsx(
+            "inline-flex h-10 w-full items-center justify-center rounded-control border border-edge bg-surface px-4 text-meta font-semibold text-ink hover:bg-raised md:h-8 md:w-auto",
+            CONTROL_FOCUS_CLASSES,
+          )}
+        >
+          {open ? "Show fewer" : `Show all ${total}`}
+        </button>
+      </div>
     </>
   );
 }

@@ -16,7 +16,7 @@
  * and bottom borders, and from 640 px 1 px side borders and a 4 px radius; below 640 px no side
  * borders and its edges meet the viewport; the h2 carries no border),
  * the self-contained pill scroller at every width (pill-scroller, D-27), tap-target
- * sizes (pills 40 px below 768 px, 32 px from it), the one-row control bar (bar-height:
+ * sizes (pills and the section expander 40 px below 768 px, 32 px from it), the one-row control bar (bar-height:
  * at most 56 px below 768 px, 48 px from it, scroll padding clear of it), its pinning at
  * 8 px (sticky), focus never hidden under the bar (WCAG 2.2 SC 2.4.11), relative "Updated" text after hydration (D-13), zero network
  * requests while filtering and expanding (FILTER-01), the View popover (view-popover, D-25 / D-27:
@@ -475,9 +475,10 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
       els.map((el) => el.getBoundingClientRect().height),
     );
     const badPills = pills.filter((h) => h < pillMin - 0.01);
-    const badExps = exps.filter((h) => h < 44 - 0.01);
+    const expMin = width < 768 ? 40 : 32;
+    const badExps = exps.filter((h) => h < expMin - 0.01);
     if (badPills.length) return `pill heights [${pills.join(",")}] below ${pillMin}`;
-    if (badExps.length) return `expander heights [${exps.join(",")}] below 44`;
+    if (badExps.length) return `expander heights [${exps.join(",")}] below ${expMin}`;
     return smallTargets(page);
   });
 
