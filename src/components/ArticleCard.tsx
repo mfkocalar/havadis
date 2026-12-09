@@ -184,7 +184,7 @@ export function ArticleCard({
           </p>
           {/* The tags may wrap here: a dated "Exploited · KEV" tag is 184 px wide, more than the cell has at 320 px (WCAG 1.4.10). */}
           {phoneSignals.length > 0 ? (
-            <div className="mt-1 flex flex-wrap items-center gap-2 md:hidden [&_[data-signal-tag]]:h-auto [&_[data-signal-tag]]:min-h-5 [&_[data-signal-tag]]:whitespace-normal">
+            <div className="mt-1 flex flex-wrap items-center gap-2 [&_[data-signal-tag]]:h-auto [&_[data-signal-tag]]:min-h-5 [&_[data-signal-tag]]:whitespace-normal md:hidden">
               {phoneSignals.map((t) => (
                 <Fragment key={t.signal}>{cell(t, epssScore)}</Fragment>
               ))}
