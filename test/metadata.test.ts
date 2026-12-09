@@ -151,8 +151,7 @@ test("no runtime image function exists under src (D-17)", () => {
   }
 });
 
-const HOME_DESCRIPTION =
-  "A public security newspaper for practitioners. Current cybersecurity coverage from curated sources, grouped by section and ranked by urgency.";
+const HOME_DESCRIPTION = "A source-independent security newspaper for security experts.";
 
 const TITLE_TABLE = [
   { page: "index", title: "Havadis: daily security news for practitioners", description: HOME_DESCRIPTION },
@@ -315,4 +314,16 @@ test("favicon.ico holds PNG frames of 16, 32 and 48 px", () => {
     const frame = ico.subarray(offset, offset + length);
     assert.deepEqual(pngSize(frame), { width: size, height: size }, `frame ${i} IHDR`);
   });
+});
+
+test("the masthead tagline moved to the meta description and /about (D-28)", () => {
+  const index = builtHtml("index");
+  const header = index.match(/<header[\s\S]*?<\/header>/)?.[0] ?? "";
+  assert.ok(header.length > 0, "the built index has a <header>");
+  assert.ok(!header.includes("source-independent"), "the masthead no longer carries the tagline");
+  assert.equal(metaContent(index, "description"), HOME_DESCRIPTION);
+  assert.ok(
+    builtHtml("about").includes("source-independent security newspaper"),
+    "/about keeps its source-independent security newspaper sentence",
+  );
 });

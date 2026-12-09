@@ -11,8 +11,9 @@
  * Every interactive element is also held to 24 px (TAP_TARGET_SEL, D-07), and
  * /about, /feeds, /sources and an unknown URL (404) get a shorter pass at the same widths.
  * Every one of those shell pages also checks the header: header-links (exactly the
- * four nav links /feed.xml, /feed.json, /feeds, /sources) and header-rows (at most
- * two rows tall, the Phase 22 360 px backstop, D-03). /sources adds sources-row-layout
+ * three nav links /sources, /feeds, /about, in that order) and header-rows (the header
+ * is at most 48 px tall and the wordmark and every link share one row, D-28). Pages run
+ * in the dark scheme by default (D-05); screenshots() still captures both. /sources adds sources-row-layout
  * (five grid columns from 1024 px, stacked below) and sources-details-open-overflow
  * (both details open, no sideways scroll). reader-legacy-mark seeds localStorage with
  * only a cluster member's pre-Phase-25 article id and expects its story shown as read (D-21).
@@ -188,7 +189,7 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
     deviceScaleFactor: cfg.deviceScaleFactor ?? 1,
     isMobile: cfg.isMobile ?? false,
     hasTouch: cfg.hasTouch ?? false,
-    colorScheme: "light",
+    colorScheme: "dark",
     ...ctxExtra,
   });
   await context.route("**/_vercel/insights/**", (route) =>
@@ -515,7 +516,7 @@ async function runShellPage(browser, cfg, shell) {
     deviceScaleFactor: cfg.deviceScaleFactor ?? 1,
     isMobile: cfg.isMobile ?? false,
     hasTouch: cfg.hasTouch ?? false,
-    colorScheme: "light",
+    colorScheme: "dark",
   });
   await context.route("**/_vercel/insights/**", (route) =>
     route.fulfill({ status: 200, contentType: "application/javascript", body: "" }),
@@ -544,18 +545,22 @@ async function runShellPage(browser, cfg, shell) {
   await check(label, "shell-tap-targets", () => smallTargets(page));
   await check(label, "header-links", async () => {
     const hrefs = await page.$$eval("header nav a", (els) => els.map((el) => el.getAttribute("href")));
-    const want = ["/feed.xml", "/feed.json", "/feeds", "/sources"];
+    const want = ["/sources", "/feeds", "/about"];
     return JSON.stringify(hrefs) === JSON.stringify(want) ? null : `header nav links ${JSON.stringify(hrefs)}`;
   });
   await check(label, "header-rows", async () => {
-    const tops = await page.$$eval("header p:first-of-type, header nav a", (els) =>
-      els.map((el) => Math.round(el.getBoundingClientRect().top)),
-    );
-    const rows = [];
-    for (const top of [...tops].sort((a, b) => a - b)) {
-      if (rows.length === 0 || top - rows[rows.length - 1] > 4) rows.push(top);
-    }
-    return rows.length <= 2 ? null : `header is ${rows.length} rows tall (tops ${tops.join(",")})`;
+    const r = await page.evaluate(() => {
+      const mid = (el) => el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2;
+      const header = document.querySelector("header");
+      const items = [...document.querySelectorAll("header p:first-of-type, header nav a")];
+      const centres = items.map(mid);
+      return {
+        height: header ? header.getBoundingClientRect().height : -1,
+        spread: Math.max(...centres) - Math.min(...centres),
+      };
+    });
+    if (r.height > 48) return `header is ${r.height}px tall, the cap is 48`;
+    return r.spread <= 4 ? null : `wordmark and nav links are not on one row (centres differ by ${r.spread}px)`;
   });
   if (shell.path === "/sources") {
     await check(label, "sources-row-layout", async () => {

@@ -1,7 +1,7 @@
 {
   "name": "Havadis",
   "short_name": "Havadis",
-  "description": "A public security newspaper for practitioners. Current cybersecurity coverage from curated sources, grouped by section and ranked by urgency.",
+  "description": "A source-independent security newspaper for security experts.",
   "start_url": "/",
   "display": "browser",
   "background_color": "#f2f0e9",

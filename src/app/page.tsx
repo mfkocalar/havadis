@@ -13,8 +13,6 @@ import { articleCountLabel, type FilterPill } from "@/lib/sectionFilter";
 
 export const metadata: Metadata = {
   title: { absolute: "Havadis: daily security news for practitioners" },
-  description:
-    "A public security newspaper for practitioners. Current cybersecurity coverage from curated sources, grouped by section and ranked by urgency.",
 };
 
 /**
