@@ -608,6 +608,73 @@ async function outageChecks(page, name, press) {
   });
 }
 
+/**
+ * R3-13 table-semantics, columns and count-strip: the console's structure at every width.
+ * `columns` reads header texts that have client rects (display none has none; the sr-only
+ * Actions header keeps its 1 px box). `count-strip` reads the tiles' tops for the grid.
+ */
+async function consoleStructureChecks(page, name, width) {
+  await check(name, "table-semantics", () =>
+    page.evaluate(() => {
+      const tables = document.querySelectorAll("main table");
+      if (tables.length !== 1) return `${tables.length} tables in main, expected 1`;
+      const table = tables[0];
+      const bad = [];
+      if (!table.closest("[data-story-table]")) bad.push("the table is outside [data-story-table]");
+      if (!table.caption?.textContent?.trim()) bad.push("no table caption");
+      const ths = [...table.querySelectorAll("thead th")];
+      const cols = ths.filter((th) => th.getAttribute("scope") === "col");
+      if (ths.length !== 8 || cols.length !== 8) bad.push(`${ths.length} header cells, ${cols.length} with scope=col, expected 8 and 8`);
+      const sorted = table.querySelectorAll("th[aria-sort]");
+      if (sorted.length !== 1) bad.push(`${sorted.length} th with aria-sort, expected 1`);
+      const bodies = [...table.querySelectorAll("tbody")];
+      if (bodies.length === 0) bad.push("no tbody");
+      if (bodies.length !== document.querySelectorAll("main tbody[data-story]").length) bad.push("a tbody has no data-story");
+      for (const b of bodies) {
+        const main = b.querySelectorAll(":scope > tr[data-story-row]").length;
+        const detail = b.querySelectorAll(":scope > tr[data-story-detail]").length;
+        if (main !== 1 || detail !== 1 || b.rows.length !== 2) {
+          bad.push(`tbody ${b.getAttribute("data-story")} has ${main} main and ${detail} detail rows of ${b.rows.length}`);
+          break;
+        }
+      }
+      return bad.length ? bad.join("; ") : null;
+    }),
+  );
+
+  await check(name, "columns", async () => {
+    const shown = await page.$$eval("main table thead th", (ths) =>
+      ths.filter((th) => th.getClientRects().length > 0).map((th) => th.textContent.trim()),
+    );
+    const all = ["Importance", "Story", "Topic", "KEV", "EPSS", "CVSS", "Age", "Actions"];
+    const want = width < 768 ? ["Story", "Actions"] : width < 1280 ? ["Importance", "Story", "KEV", "EPSS", "Actions"] : all;
+    return JSON.stringify(shown) === JSON.stringify(want) ? null : `visible headers ${JSON.stringify(shown)}, expected ${JSON.stringify(want)}`;
+  });
+
+  await check(name, "count-strip", async () => {
+    const r = await page.evaluate(() => {
+      const tiles = [...document.querySelectorAll("[data-count-strip] [data-count]")];
+      const body = (level) => document.querySelectorAll(`main tbody[data-story][data-importance="${level}"]`).length;
+      return {
+        keys: tiles.map((t) => t.getAttribute("data-count")),
+        tops: tiles.map((t) => Math.round(t.getBoundingClientRect().top)),
+        critical: tiles[0]?.querySelector("dd")?.textContent?.trim(),
+        high: tiles[1]?.querySelector("dd")?.textContent?.trim(),
+        bodies: { critical: body("critical"), high: body("high") },
+      };
+    });
+    const bad = [];
+    if (r.keys.join() !== "critical,high,kev,recent") bad.push(`tiles are ${r.keys.join(",")}`);
+    if (r.critical !== String(r.bodies.critical)) bad.push(`Critical tile ${r.critical}, ${r.bodies.critical} Critical tbodies`);
+    if (r.high !== String(r.bodies.high)) bad.push(`High tile ${r.high}, ${r.bodies.high} High tbodies`);
+    const [a, b, c, d] = r.tops;
+    if (width < 768 ? !(a === b && c === d && c > a) : !(a === b && b === c && c === d)) {
+      bad.push(`expected ${width < 768 ? "two tiles per row" : "four tiles in one row"}, tops ${r.tops.join(",")}`);
+    }
+    return bad.length ? bad.join("; ") : null;
+  });
+}
+
 async function runConfig(browser, cfg, ctxExtra = {}) {
   const { name, width, height } = cfg;
   const context = await browser.newContext({
@@ -668,6 +735,7 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
   });
 
   await frameChecks(page, name, width);
+  await consoleStructureChecks(page, name, width);
 
   // b. first headline (D-17a): at scroll 0 the first visible headline ends inside the first viewport.
   await check(name, "first-headline", async () => {
