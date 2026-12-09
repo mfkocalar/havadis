@@ -136,7 +136,7 @@ function sweep(query: string, setMatches: (matches: ReadonlySet<string> | null) 
 /** The row above the table: the search box, then the snapshot's Updated text and the source count at the trailing edge. */
 export function ConsoleHeader({ generatedAt, sourceCount }: { generatedAt: string; sourceCount: number }) {
   const { prefs } = useReaderState();
-  const { setMatches } = useConsole();
+  const { query, setQuery, setMatches } = useConsole();
   return (
     <div data-console-header="" className={ROW_CLASSES}>
       <label className="flex h-10 min-w-0 max-w-md flex-1 basis-64 items-center gap-2 rounded-control border border-edge bg-surface px-3 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-ink">
@@ -150,7 +150,11 @@ export function ConsoleHeader({ generatedAt, sourceCount }: { generatedAt: strin
           aria-label="Search stories"
           placeholder="Search titles, CVEs, sources"
           autoComplete="off"
-          onInput={(event) => sweep(event.currentTarget.value, setMatches)}
+          value={query}
+          onChange={(event) => {
+            setQuery(event.currentTarget.value);
+            sweep(event.currentTarget.value, setMatches);
+          }}
           className="min-w-0 flex-1 bg-transparent text-body text-ink outline-none placeholder:text-ink-subtle"
         />
         {prefs.keyShortcuts ? (
@@ -169,13 +173,14 @@ export function ConsoleHeader({ generatedAt, sourceCount }: { generatedAt: strin
 
 export function TableBar({ articles }: { articles: readonly TriageArticle[] }) {
   const { prefs, read, selected, shown } = useShown(articles);
-  const { sort, setSort } = useConsole();
+  const { sort, setSort, matches, setQuery, setMatches } = useConsole();
   const shownUnread = shown.filter((a) => !isMarked(read, a.ids));
   const isDefault =
     prefs.minImportance === DEFAULT_PREFS.minImportance &&
     !prefs.unreadOnly &&
     !prefs.flaggedOnly &&
-    selected.size === 0;
+    selected.size === 0 &&
+    matches === null;
 
   return (
     <div data-table-bar="" className={ROW_CLASSES}>
@@ -208,7 +213,11 @@ export function TableBar({ articles }: { articles: readonly TriageArticle[] }) {
       {!isDefault ? (
         <button
           type="button"
-          onClick={readerActions.resetFilters}
+          onClick={() => {
+            readerActions.resetFilters();
+            setQuery("");
+            setMatches(null);
+          }}
           className={clsx(TEXT_BUTTON_CLASSES, CONTROL_FOCUS_CLASSES)}
         >
           Reset filters
@@ -249,12 +258,15 @@ export function KeysLine() {
 /** The filtered-to-nothing message, above the table. */
 export function FilteredEmpty({ articles }: { articles: readonly TriageArticle[] }) {
   const { prefs, shown, flaggedCount } = useShown(articles);
+  const { matches } = useConsole();
   if (shown.length > 0) return null;
   return (
-    <p className="-mx-4 border-y border-rule bg-surface px-4 py-4 text-body text-ink sm:mx-0 sm:rounded-control sm:border-x">
+    <p data-filtered-empty="" className="-mx-4 border-y border-rule bg-surface px-4 py-4 text-body text-ink sm:mx-0 sm:rounded-control sm:border-x">
       {prefs.flaggedOnly && flaggedCount === 0
         ? "Nothing flagged yet. Use the flag on any story to keep it here."
-        : "No stories match these filters."}
+        : matches !== null && matches.size === 0
+          ? "No stories match this search."
+          : "No stories match these filters."}
     </p>
   );
 }

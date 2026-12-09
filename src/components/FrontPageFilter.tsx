@@ -18,8 +18,8 @@ import type { Section } from "@/lib/types";
  * `flex flex-col` column and `main` relies on `flex-1`, so a wrapping element
  * would break the layout). It only provides the list of sections on today's
  * page (closed enum values, T-01-07) and the console state (`useConsole`): the
- * sort column and the search match set. That state is per visit: it is not
- * persisted, not put in the URL and never sent anywhere.
+ * sort column, the search query and its match set. That state is per visit: it
+ * is not persisted, not put in the URL and never sent anywhere (D-06, T-01-07).
  *
  * `CardShell` hides each story tbody for the same state. It never unmounts
  * (D-07 principle): all rows stay in the server HTML.
@@ -30,6 +30,9 @@ const PresentSectionsContext = createContext<readonly Section[]>([]);
 type ConsoleState = {
   sort: SortKey;
   setSort: (sort: SortKey) => void;
+  /** The search box text; empty when the box is empty. */
+  query: string;
+  setQuery: (query: string) => void;
   /** Ids of the stories matching the search box; null while the box is empty. */
   matches: ReadonlySet<string> | null;
   setMatches: (matches: ReadonlySet<string> | null) => void;
@@ -38,6 +41,8 @@ type ConsoleState = {
 const ConsoleContext = createContext<ConsoleState>({
   sort: "importance",
   setSort: () => {},
+  query: "",
+  setQuery: () => {},
   matches: null,
   setMatches: () => {},
 });
@@ -54,8 +59,9 @@ export function FrontPageFilter({
   children: ReactNode;
 }) {
   const [sort, setSort] = useState<SortKey>("importance");
+  const [query, setQuery] = useState("");
   const [matches, setMatches] = useState<ReadonlySet<string> | null>(null);
-  const consoleState = useMemo(() => ({ sort, setSort, matches, setMatches }), [sort, matches]);
+  const consoleState = useMemo(() => ({ sort, setSort, query, setQuery, matches, setMatches }), [sort, query, matches]);
   return (
     <PresentSectionsContext.Provider value={sections}>
       <ConsoleContext.Provider value={consoleState}>{children}</ConsoleContext.Provider>

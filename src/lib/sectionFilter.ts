@@ -5,7 +5,7 @@ import type { Section } from "./types.ts";
  * Pure filter logic for the front-page topic rail (FILTER-01).
  *
  * D-09: selecting nothing means "no filter" -- every section is visible --
- * so All stories is the reset and an empty result is unreachable. Copy strings follow the 04-UI-SPEC.md Copywriting Contract.
+ * so All stories is the reset and the section filter alone never empties the list (search and the flagged and unread filters can). Copy strings follow the 04-UI-SPEC.md Copywriting Contract.
  *
  * This module has no runtime imports (the `Section` import is type-only), so
  * `node --test` can load it directly and it adds nothing but these functions

@@ -24,7 +24,8 @@
  * below with its scrollbar not hidden on a fine pointer below 1024 px, a topic round trip), sort (EPSS highest first, unscored last, aria-sort, j lands on the first
  * sorted row, Importance restores), row-expand (toggle and story-cell click open the detail row in
  * place; the headline link and the detail row do not toggle) and search ("/" focuses, a CVE id leaves
- * only the rows that contain it, clearing restores); each asserts zero network requests. Three more
+ * only the rows that contain it, clearing restores; a query with no match shows the search message and
+ * Reset filters clears the box); each asserts zero network requests. Three more
  * passes hold UAT test 2 on the console, each once: forced-colors (390 and 1280 px, borders and
  * outlines stay on tags, row edges, the EPSS bar, a pressed topic and a focused headline), reflow-320
  * (320 x 640 CSS px at device scale 2: no sideways page scroll, nothing clipped, every story present)
@@ -732,6 +733,9 @@ const readRows = (page) =>
   });
 
 /** The id of the fixture's every-part story and its strongest CVE (the CVE link in its story cell). */
+/** A search query that no story contains. */
+const NO_MATCH = "zz-no-story-matches-zz";
+
 const everyPartStory = (page) =>
   page.evaluate((title) => {
     const b = [...document.querySelectorAll("main tbody[data-story]")].find((el) => el.querySelector("h2")?.textContent?.includes(title));
@@ -925,6 +929,32 @@ async function consoleInteractionChecks(page, cfg, press, net) {
     await settle();
     const cleared = (await read()).filter((r) => r.hidden).length;
     if (cleared) bad.push(`${cleared} row(s) still hidden after clearing the box`);
+    // A query with no match: its own message, and Reset filters clears the box and restores every row (WR-02).
+    await input.fill(NO_MATCH);
+    await settle();
+    const none = await page.evaluate(() => ({
+      hidden: [...document.querySelectorAll("main tbody[data-story]")].filter((b) => b.hasAttribute("hidden")).length,
+      total: document.querySelectorAll("main tbody[data-story]").length,
+      message: document.querySelector("main [data-filtered-empty]")?.textContent?.trim() ?? null,
+    }));
+    if (none.hidden !== none.total) bad.push(`${none.total - none.hidden} row(s) still shown for a query with no match`);
+    if (none.message !== "No stories match this search.") bad.push(`a query with no match shows ${JSON.stringify(none.message)}, expected "No stories match this search."`);
+    const resetBtn = page.locator("[data-table-bar] button", { hasText: /^Reset filters$/ });
+    if ((await resetBtn.count()) !== 1) bad.push("a search alone does not offer exactly one Reset filters button");
+    else {
+      await press(resetBtn);
+      await settle();
+      const after = await page.evaluate(() => ({
+        value: document.querySelector("input[data-search-input]")?.value,
+        hidden: [...document.querySelectorAll("main tbody[data-story]")].filter((b) => b.hasAttribute("hidden")).length,
+        empty: document.querySelector("main [data-filtered-empty]") !== null,
+        reset: [...document.querySelectorAll("[data-table-bar] button")].some((b) => b.textContent.trim() === "Reset filters"),
+      }));
+      if (after.value !== "") bad.push(`Reset filters left ${JSON.stringify(after.value)} in the search box`);
+      if (after.hidden) bad.push(`${after.hidden} row(s) still hidden after Reset filters`);
+      if (after.empty) bad.push("the filtered-empty message is still shown after Reset filters");
+      if (after.reset) bad.push("Reset filters is still offered after it cleared the search");
+    }
     if (net.count() !== 0) bad.push(`${net.count()} network request(s) while searching`);
     await reset();
     return bad.length ? bad.join("; ") : null;
