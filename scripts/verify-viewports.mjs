@@ -62,6 +62,7 @@ import {
   FIXTURE_CLUSTER_TITLES,
   FIXTURE_CLUSTER_URLS,
   FIXTURE_CVSS_UNAVAILABLE_TITLE,
+  FIXTURE_EVERY_PART_TITLE,
   FIXTURE_WORST_CASE_TITLE,
 } from "../src/lib/fixture/edition.ts";
 import { articleId } from "../src/lib/pipeline/storyId.ts";
@@ -675,6 +676,240 @@ async function consoleStructureChecks(page, name, width) {
   });
 }
 
+/**
+ * Presses one rail topic that has stories, expects only that topic's story bodies to stay visible,
+ * then expects All stories to restore them, with zero network requests (FILTER-01). `which` picks the
+ * first or the last topic with stories, so filter-zero-network and topic-rail cover different buttons.
+ */
+async function topicRoundTrip(page, press, net, which) {
+  net.reset();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const topics = page.locator("button[data-topic]:not([data-topic=all]):not([disabled])");
+  if ((await topics.count()) === 0) return "no topic with stories in the rail";
+  const topic = which === "last" ? topics.last() : topics.first();
+  const section = await topic.getAttribute("data-topic");
+  const stories = () =>
+    page.$$eval(STORY_SEL, (els) => els.map((el) => ({ section: el.getAttribute("data-section"), hidden: el.hasAttribute("hidden") })));
+
+  await press(topic);
+  if ((await topic.getAttribute("aria-pressed")) !== "true") return `topic ${section} did not become aria-pressed=true`;
+  let rows = await stories();
+  if (!rows.some((r) => r.section === section && !r.hidden)) return `no ${section} story is visible after pressing its topic`;
+  const wrong = rows.filter((r) => (r.section === section) === r.hidden);
+  if (wrong.length) return `after pressing ${section}, ${wrong.length} stor(ies) had the wrong visibility`;
+
+  const all = page.locator('button[data-topic="all"]');
+  await press(all);
+  if ((await all.getAttribute("aria-pressed")) !== "true") return "All stories did not become aria-pressed=true";
+  rows = await stories();
+  if (rows.some((r) => r.hidden)) return `${rows.filter((r) => r.hidden).length} stor(ies) still hidden after All stories`;
+  if ((await topic.getAttribute("aria-pressed")) !== "false") return `topic ${section} still pressed after All stories`;
+  return net.count() === 0 ? null : `${net.count()} network request(s) while filtering`;
+}
+
+/** The story bodies that are rendered (no `hidden`), in document order, with the importance band and the visible EPSS percent. */
+const readRows = (page) =>
+  page.evaluate(() => {
+    const shown = (el) => el.getClientRects().length > 0;
+    return [...document.querySelectorAll("main tbody[data-story]")].filter(shown).map((b) => {
+      const tag = [...b.querySelectorAll('tr[data-story-row] [data-signal-tag="epss"]')].find(shown);
+      const m = tag?.getAttribute("data-signal-kind") === "probability" ? tag.textContent.match(/(\d+(?:\.\d+)?)\s*%/) : null;
+      return { id: b.getAttribute("data-story"), importance: b.getAttribute("data-importance"), epss: m ? Number(m[1]) : null };
+    });
+  });
+
+/** The id of the fixture's every-part story and its strongest CVE (the CVE link in its story cell). */
+const everyPartStory = (page) =>
+  page.evaluate((title) => {
+    const b = [...document.querySelectorAll("main tbody[data-story]")].find((el) => el.querySelector("h2")?.textContent?.includes(title));
+    const cve = [...(b?.querySelectorAll("tr[data-story-row] a") ?? [])].map((a) => a.textContent.trim()).find((t) => /^CVE-\d{4}-\d+$/.test(t));
+    return { id: b?.getAttribute("data-story") ?? null, cve: cve ?? null };
+  }, FIXTURE_EVERY_PART_TITLE);
+
+/**
+ * R3-13 topic-rail, sort, row-expand and search at one width. Each leaves the page as it found it
+ * (All stories, importance order, detail rows closed, empty search box) and asserts zero network
+ * requests while state changes.
+ */
+async function consoleInteractionChecks(page, cfg, press, net) {
+  const { name, width } = cfg;
+  const settle = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const reset = () =>
+    page.evaluate(() => {
+      window.scrollTo(0, 0);
+      document.activeElement?.blur();
+    });
+
+  await check(name, "topic-rail", async () => {
+    await reset();
+    const r = await page.evaluate(async () => {
+      const rail = document.querySelector("[data-topic-rail]");
+      const main = document.querySelector("main");
+      if (!rail || !main) return { error: "no [data-topic-rail] or main" };
+      const cs = getComputedStyle(rail);
+      const rr = rail.getBoundingClientRect();
+      const centres = [...rail.querySelectorAll("button")]
+        .filter((b) => b.getClientRects().length > 0)
+        .map((b) => b.getBoundingClientRect().top + b.getBoundingClientRect().height / 2);
+      const out = {
+        beforeMain: rr.right <= main.getBoundingClientRect().left + 1,
+        flexDirection: cs.flexDirection,
+        flexWrap: cs.flexWrap,
+        overflowX: cs.overflowX,
+        spread: Math.max(...centres) - Math.min(...centres),
+        pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+      window.scrollTo(0, 1500);
+      await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+      out.scrollY = window.scrollY;
+      out.top = rail.getBoundingClientRect().top;
+      window.scrollTo(0, 0);
+      return out;
+    });
+    if (r.error) return r.error;
+    const bad = [];
+    if (width >= 1024) {
+      if (!r.beforeMain) bad.push("the rail is not left of main");
+      if (r.scrollY < 400) bad.push(`the page scrolled only ${Math.round(r.scrollY)}px, too short to test the pinned rail`);
+      else if (Math.abs(r.top - 8) > 1) bad.push(`after scrolling ${Math.round(r.scrollY)}px the rail top is ${Math.round(r.top * 10) / 10}px, expected 8`);
+    } else {
+      if (r.flexDirection !== "row" || r.flexWrap !== "nowrap") bad.push(`the rail is ${r.flexDirection} ${r.flexWrap}, expected one non-wrapping row`);
+      if (r.spread > 2) bad.push(`the rail's buttons span ${Math.round(r.spread)}px vertically, expected one row`);
+      if (r.overflowX !== "auto" && r.overflowX !== "scroll") bad.push(`the rail overflow-x is ${r.overflowX}, expected its own scroller`);
+      if (r.pageOverflow > 0) bad.push(`the document overflows by ${r.pageOverflow}px`);
+    }
+    const trip = await topicRoundTrip(page, press, net, "last");
+    if (trip) bad.push(trip);
+    await reset();
+    return bad.length ? bad.join("; ") : null;
+  });
+
+  await check(name, "sort", async () => {
+    await reset();
+    net.reset();
+    const sortPress = (key, label) =>
+      width >= 1280
+        ? press(page.locator(`th button[data-sort="${key}"]`))
+        : press(page.locator("[data-sort-group] button", { hasText: new RegExp(`^${label}$`) }));
+    const sortedBy = () =>
+      page.evaluate(() => ({
+        n: document.querySelectorAll("th[aria-sort]").length,
+        key: document.querySelector("th[aria-sort]")?.querySelector("button")?.getAttribute("data-sort") ?? null,
+      }));
+    const base = await readRows(page);
+    const bad = [];
+
+    await sortPress("epss", "EPSS");
+    const rows = await readRows(page);
+    const scored = rows.filter((r) => r.epss !== null);
+    const firstUnscored = rows.findIndex((r) => r.epss === null);
+    if (scored.length < 2 || firstUnscored < 0) bad.push(`the fixture has ${scored.length} scored and ${rows.length - scored.length} unscored EPSS rows, too few to prove the order`);
+    if (rows.some((r, i) => i > firstUnscored && firstUnscored >= 0 && r.epss !== null)) bad.push("a scored row sits after an unscored one");
+    if (scored.some((r, i) => i > 0 && r.epss > scored[i - 1].epss)) bad.push(`scored rows are not highest first (${scored.map((r) => r.epss).join(",")})`);
+    if (rows.map((r) => r.id).join() === base.map((r) => r.id).join()) bad.push("the EPSS order equals the importance order, so the sort proved nothing");
+    const a = await sortedBy();
+    if (a.n !== 1 || a.key !== "epss") bad.push(`aria-sort is on ${a.n} header(s), the first is ${a.key}, expected only epss`);
+
+    await reset();
+    await page.keyboard.press("j");
+    const focused = await page.evaluate(() => {
+      const first = [...document.querySelectorAll("main tbody[data-story]")].find((b) => b.getClientRects().length > 0);
+      const el = document.activeElement;
+      return el?.matches("h2 a") && el.closest("tbody[data-story]") === first;
+    });
+    if (!focused) bad.push("j did not focus the first headline in the sorted order");
+
+    await sortPress("importance", "Importance");
+    const back = await readRows(page);
+    if (back.map((r) => r.id).join() !== base.map((r) => r.id).join()) bad.push("Importance did not restore the band order");
+    const b = await sortedBy();
+    if (b.n !== 1 || b.key !== "importance") bad.push(`after Importance aria-sort is on ${b.n} header(s), the first is ${b.key}`);
+    if (net.count() !== 0) bad.push(`${net.count()} network request(s) while sorting`);
+    await reset();
+    return bad.length ? bad.join("; ") : null;
+  });
+
+  await check(name, "row-expand", async () => {
+    await reset();
+    const { id } = await everyPartStory(page);
+    if (id === null) return "the every-part fixture story was not found: run the default fixture build";
+    const body = page.locator(`main tbody[data-story="${id}"]`);
+    const toggle = body.locator("button[data-row-toggle]");
+    const state = () =>
+      body.evaluate((b) => ({
+        expanded: b.querySelector("button[data-row-toggle]").getAttribute("aria-expanded"),
+        shown: b.querySelector("tr[data-story-detail]").getClientRects().length > 0,
+        top: b.querySelector("tr[data-story-row]").getBoundingClientRect().top + window.scrollY,
+      }));
+    // The cell's bottom-right corner: a touch tap near a link is adjusted onto the link, so the corner is the safest non-link spot.
+    const corner = async (loc) => {
+      const box = await loc.boundingBox();
+      return { position: { x: box.width - 3, y: box.height - 3 } };
+    };
+    const bad = [];
+    await toggle.scrollIntoViewIfNeeded();
+    const first = await state();
+    if (first.expanded !== "false" || first.shown) return "the detail row starts open";
+    net.reset();
+    const expectOpen = async (how, open) => {
+      const s = await state();
+      if (s.expanded !== String(open) || s.shown !== open) bad.push(`${how}: aria-expanded ${s.expanded}, detail row ${s.shown ? "visible" : "hidden"}, expected ${open ? "open" : "closed"}`);
+      if (Math.abs(s.top - first.top) > 1) bad.push(`${how}: the main row moved ${Math.round(s.top - first.top)}px`);
+    };
+
+    await press(toggle);
+    await expectOpen("toggle opens", true);
+    await press(toggle);
+    await expectOpen("toggle closes", false);
+    const cell = body.locator("tr[data-story-row] > td:nth-child(2)");
+    await (cfg.hasTouch ? cell.tap(await corner(cell)) : cell.click(await corner(cell)));
+    await expectOpen("a click on the story cell opens", true);
+    const detail = body.locator("tr[data-story-detail] > td");
+    await detail.click(await corner(detail));
+    await expectOpen("a click in the detail row leaves it open", true);
+    await press(toggle);
+    await expectOpen("toggle closes again", false);
+    // The headline opens in a new tab; stop that navigation so the click can only toggle or not.
+    const link = body.locator("tr[data-story-row] h2 a");
+    await link.evaluate((a) => a.addEventListener("click", (e) => e.preventDefault(), { once: true }));
+    await press(link);
+    await expectOpen("a click on the headline link leaves it closed", false);
+    if (net.count() !== 0) bad.push(`${net.count()} network request(s) while expanding`);
+    await reset();
+    return bad.length ? bad.join("; ") : null;
+  });
+
+  await check(name, "search", async () => {
+    await reset();
+    const { cve } = await everyPartStory(page);
+    if (cve === null) return "the every-part story shows no CVE link in its story cell";
+    const read = () =>
+      page.evaluate((q) => {
+        const text = (b) => `${b.querySelector("tr[data-story-row]")?.textContent} ${b.querySelector("p[data-cve-line]")?.textContent}`.toLowerCase();
+        return [...document.querySelectorAll("main tbody[data-story]")].map((b) => ({ hidden: b.hasAttribute("hidden"), has: text(b).includes(q.toLowerCase()) }));
+      }, cve);
+    const input = page.locator("input[data-search-input]");
+    const bad = [];
+    net.reset();
+    await page.keyboard.press("/");
+    if (!(await input.evaluate((el) => el === document.activeElement))) return 'the "/" key did not focus the search box';
+    await page.keyboard.type(cve);
+    await settle();
+    const hits = await read();
+    if (hits.every((r) => r.hidden)) bad.push(`no row is visible for ${cve}`);
+    const wrong = hits.filter((r) => r.hidden === r.has).length;
+    if (wrong) bad.push(`${wrong} row(s) are shown or hidden against their text for ${cve}`);
+    if (hits.every((r) => !r.hidden)) bad.push(`typing ${cve} hid nothing`);
+    await input.fill("");
+    await settle();
+    const cleared = (await read()).filter((r) => r.hidden).length;
+    if (cleared) bad.push(`${cleared} row(s) still hidden after clearing the box`);
+    if (net.count() !== 0) bad.push(`${net.count()} network request(s) while searching`);
+    await reset();
+    return bad.length ? bad.join("; ") : null;
+  });
+}
+
 async function runConfig(browser, cfg, ctxExtra = {}) {
   const { name, width, height } = cfg;
   const context = await browser.newContext({
@@ -834,31 +1069,9 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
   page.on("request", () => {
     requests += 1;
   });
-  await check(name, "filter-zero-network", async () => {
-    requests = 0;
-    await page.evaluate(() => window.scrollTo(0, 0));
-    const topics = page.locator("button[data-topic]:not([data-topic=all]):not([disabled])");
-    if ((await topics.count()) === 0) return "no topic with stories in the rail";
-    const topic = topics.first();
-    const section = await topic.getAttribute("data-topic");
-    const stories = () =>
-      page.$$eval(STORY_SEL, (els) => els.map((el) => ({ section: el.getAttribute("data-section"), hidden: el.hasAttribute("hidden") })));
-
-    await press(topic);
-    if ((await topic.getAttribute("aria-pressed")) !== "true") return `topic ${section} did not become aria-pressed=true`;
-    let rows = await stories();
-    if (!rows.some((r) => r.section === section && !r.hidden)) return `no ${section} story is visible after pressing its topic`;
-    const wrong = rows.filter((r) => (r.section === section) === r.hidden);
-    if (wrong.length) return `after pressing ${section}, ${wrong.length} stor(ies) had the wrong visibility`;
-
-    const all = page.locator('button[data-topic="all"]');
-    await press(all);
-    if ((await all.getAttribute("aria-pressed")) !== "true") return "All stories did not become aria-pressed=true";
-    rows = await stories();
-    if (rows.some((r) => r.hidden)) return `${rows.filter((r) => r.hidden).length} stor(ies) still hidden after All stories`;
-    if ((await topic.getAttribute("aria-pressed")) !== "false") return `topic ${section} still pressed after All stories`;
-    return requests === 0 ? null : `${requests} network request(s) while filtering`;
-  });
+  const net = { reset: () => { requests = 0; }, count: () => requests };
+  await check(name, "filter-zero-network", () => topicRoundTrip(page, press, net, "first"));
+  await consoleInteractionChecks(page, cfg, press, net);
 
   if (VARIANT === "outage" && (name === "mobile-360" || name === "desktop-1280")) {
     await outageChecks(page, name, press);
