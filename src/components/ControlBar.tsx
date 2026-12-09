@@ -84,6 +84,93 @@ function useShown(articles: readonly TriageArticle[]) {
   return { prefs, read, selected, shown, flaggedCount };
 }
 
+/**
+ * One copy of the minimum-importance selector. The bar and the View popover
+ * each render one; CSS shows exactly one per width (D-25), and both read and
+ * write the same reader store, so no state is duplicated.
+ */
+function ImportanceGroup({
+  articles,
+  withCounts,
+  className,
+}: {
+  articles: readonly TriageArticle[];
+  withCounts: boolean;
+  className: string;
+}) {
+  const { prefs } = useReaderState();
+  return (
+    <div
+      role="group"
+      aria-label="Minimum importance"
+      className={clsx("inline-flex shrink-0 self-start rounded-control border border-edge", className)}
+    >
+      {LEVELS.map(({ value, label }) => {
+        const pressed = prefs.minImportance === value;
+        return (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={pressed}
+            onClick={() => readerActions.setPrefs({ minImportance: value })}
+            className={clsx(
+              "inline-flex h-10 items-center gap-2 px-3 text-meta font-semibold whitespace-nowrap md:h-8",
+              CONTROL_FOCUS_CLASSES,
+              pressed ? "bg-ink text-ground" : "text-ink hover:bg-raised",
+            )}
+          >
+            {label}
+            {withCounts ? (
+              <span className="font-mono font-normal">
+                {articles.filter((a) => meetsImportance(a.importance, value)).length}
+              </span>
+            ) : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** One copy of an Unread / Flagged toggle (bar copy or popover copy, see ImportanceGroup). */
+function ToggleButton({
+  label,
+  pressed,
+  count,
+  inBar,
+  className,
+  onClick,
+}: {
+  label: string;
+  pressed: boolean;
+  count: number;
+  inBar: boolean;
+  className?: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      onClick={onClick}
+      className={clsx(
+        BAR_CONTROL_CLASSES,
+        !inBar && "md:h-10",
+        CONTROL_FOCUS_CLASSES,
+        pressed
+          ? PILL_PRESSED_CLASSES
+          : inBar
+            ? [PILL_UNPRESSED_CLASSES, NEUTRAL_CONTROL_CLASSES]
+            : POPOVER_UNPRESSED_CLASSES,
+        className,
+      )}
+    >
+      {label}
+      <span className="font-mono font-normal">{count}</span>
+    </button>
+  );
+}
+
 export function ControlBar({
   pills,
   articles,
@@ -148,11 +235,15 @@ export function ControlBar({
     !prefs.unreadOnly &&
     !prefs.flaggedOnly &&
     selected.size === 0;
-  // Every triage filter lives in View in this layout, so each one counts.
-  const filtersOn =
+  // View counts only what the bar hides at the current width, so a filter the
+  // reader cannot see can never silently empty the list (D-25). Below 768 px the
+  // bar holds neither the importance selector nor the toggles; from 768 px it
+  // holds the selector; from 1024 px it holds everything, so nothing counts.
+  const phoneCount =
     (prefs.minImportance !== DEFAULT_PREFS.minImportance ? 1 : 0) +
     (prefs.unreadOnly ? 1 : 0) +
     (prefs.flaggedOnly ? 1 : 0);
+  const tabletCount = (prefs.unreadOnly ? 1 : 0) + (prefs.flaggedOnly ? 1 : 0);
 
   return (
     <div
@@ -211,7 +302,26 @@ export function ControlBar({
         </div>
 
         <div className="flex shrink-0 items-center gap-2 border-l border-rule pl-2">
-          <LastUpdated generatedAt={generatedAt} />
+          <ImportanceGroup articles={articles} withCounts={false} className="max-md:hidden" />
+          <ToggleButton
+            label="Unread"
+            pressed={prefs.unreadOnly}
+            count={unreadCount}
+            inBar
+            className="max-lg:hidden"
+            onClick={() => readerActions.setPrefs({ unreadOnly: !prefs.unreadOnly })}
+          />
+          <ToggleButton
+            label="Flagged"
+            pressed={prefs.flaggedOnly}
+            count={flaggedCount}
+            inBar
+            className="max-lg:hidden"
+            onClick={() => readerActions.setPrefs({ flaggedOnly: !prefs.flaggedOnly })}
+          />
+          <span className="max-lg:hidden">
+            <LastUpdated generatedAt={generatedAt} />
+          </span>
           <button
             ref={viewRef}
             type="button"
@@ -221,15 +331,24 @@ export function ControlBar({
             className={clsx(
               BAR_CONTROL_CLASSES,
               CONTROL_FOCUS_CLASSES,
-              filtersOn > 0 ? PILL_PRESSED_CLASSES : [PILL_UNPRESSED_CLASSES, NEUTRAL_CONTROL_CLASSES],
+              PILL_UNPRESSED_CLASSES,
+              NEUTRAL_CONTROL_CLASSES,
+              phoneCount > 0 && "max-md:border-transparent max-md:bg-ink max-md:text-ground",
+              tabletCount > 0 && "md:max-lg:border-transparent md:max-lg:bg-ink md:max-lg:text-ground",
             )}
           >
             View
-            {filtersOn > 0 ? (
-              <>
-                <span aria-hidden="true">· {filtersOn}</span>
-                <span className="sr-only">, {filtersOn} filters on</span>
-              </>
+            {phoneCount > 0 ? (
+              <span className="md:hidden">
+                <span aria-hidden="true">· {phoneCount}</span>
+                <span className="sr-only">, {phoneCount} filters on</span>
+              </span>
+            ) : null}
+            {tabletCount > 0 ? (
+              <span className="hidden md:inline lg:hidden">
+                <span aria-hidden="true">· {tabletCount}</span>
+                <span className="sr-only">, {tabletCount} filters on</span>
+              </span>
             ) : null}
             <svg
               aria-hidden="true"
@@ -247,64 +366,26 @@ export function ControlBar({
         {open ? (
           <div
             id={panelId}
-            className="absolute top-full right-0 mt-2 flex max-h-[calc(100dvh-8rem)] w-80 max-w-[calc(100vw-2rem)] flex-col gap-4 overflow-y-auto rounded-control border border-edge bg-surface p-4 text-meta text-ink"
+            className="absolute top-full right-4 mt-2 sm:right-6 flex max-h-[calc(100dvh-8rem)] w-80 max-w-[calc(100vw-2rem)] flex-col gap-4 overflow-y-auto rounded-control border border-edge bg-surface p-4 text-meta text-ink"
           >
-            <div
-              role="group"
-              aria-label="Minimum importance"
-              className="inline-flex self-start rounded-control border border-edge"
-            >
-              {LEVELS.map(({ value, label }) => {
-                const pressed = prefs.minImportance === value;
-                const count = articles.filter((a) => meetsImportance(a.importance, value)).length;
-                return (
-                  <button
-                    key={value}
-                    type="button"
-                    aria-pressed={pressed}
-                    onClick={() => readerActions.setPrefs({ minImportance: value })}
-                    className={clsx(
-                      "inline-flex h-10 items-center gap-2 px-3 font-semibold whitespace-nowrap",
-                      CONTROL_FOCUS_CLASSES,
-                      pressed ? "bg-ink text-ground" : "text-ink hover:bg-raised",
-                    )}
-                  >
-                    {label}
-                    <span className="font-mono font-normal">{count}</span>
-                  </button>
-                );
-              })}
-            </div>
+            <ImportanceGroup articles={articles} withCounts className="md:hidden" />
 
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                aria-pressed={prefs.unreadOnly}
+            <div className="flex flex-wrap items-center gap-2 lg:hidden">
+              <ToggleButton
+                label="Unread"
+                pressed={prefs.unreadOnly}
+                count={unreadCount}
+                inBar={false}
                 onClick={() => readerActions.setPrefs({ unreadOnly: !prefs.unreadOnly })}
-                className={clsx(
-                  BAR_CONTROL_CLASSES,
-                  "md:h-10",
-                  CONTROL_FOCUS_CLASSES,
-                  prefs.unreadOnly ? PILL_PRESSED_CLASSES : POPOVER_UNPRESSED_CLASSES,
-                )}
-              >
-                Unread
-                <span className="font-mono font-normal">{unreadCount}</span>
-              </button>
-              <button
-                type="button"
-                aria-pressed={prefs.flaggedOnly}
+              />
+              <ToggleButton
+                label="Flagged"
+                pressed={prefs.flaggedOnly}
+                count={flaggedCount}
+                inBar={false}
                 onClick={() => readerActions.setPrefs({ flaggedOnly: !prefs.flaggedOnly })}
-                className={clsx(
-                  BAR_CONTROL_CLASSES,
-                  "md:h-10",
-                  CONTROL_FOCUS_CLASSES,
-                  prefs.flaggedOnly ? PILL_PRESSED_CLASSES : POPOVER_UNPRESSED_CLASSES,
-                )}
-              >
-                Flagged
-                <span className="font-mono font-normal">{flaggedCount}</span>
-              </button>
+              />
+              <LastUpdated generatedAt={generatedAt} />
             </div>
 
             <div className="flex flex-col gap-2">

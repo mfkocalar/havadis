@@ -16,7 +16,11 @@
  * sizes (pills 40 px below 768 px, 32 px from it), the one-row control bar (bar-height:
  * at most 56 px below 768 px, 48 px from it, scroll padding clear of it), its pinning at
  * 8 px (sticky), focus never hidden under the bar (WCAG 2.2 SC 2.4.11), relative "Updated" text after hydration (D-13), zero network
- * requests while filtering and expanding (FILTER-01), and a clean console.
+ * requests while filtering and expanding (FILTER-01), the View popover (view-popover, D-25 / D-27:
+ * opens inside the viewport at least 16 px from each side, Esc closes it and returns focus to
+ * View, a second press closes it, no request, the importance selector and the Unread / Flagged
+ * toggles sit in the bar from 768 / 1024 px and in the popover below, and the View count names
+ * exactly the filters the bar hides at that width), and a clean console.
  * Every interactive element is also held to 24 px (TAP_TARGET_SEL, D-07), and
  * /about, /feeds, /sources and an unknown URL (404) get a shorter pass at the same widths.
  * Every one of those shell pages also checks the header: header-links (exactly the
@@ -253,7 +257,7 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
     );
     for (const c of [
       "no-horizontal-overflow", "row-grid", "source-cap", "first-headline", "normal-row-height", "pill-scroller", "tap-targets", "title-clamp", "bar-height",
-      "sticky", "focus-not-obscured", "hydrated-updated", "filter-zero-network",
+      "sticky", "focus-not-obscured", "hydrated-updated", "filter-zero-network", "view-popover",
       "expander-zero-network", "expander-inplace",
     ]) {
       skip(name, c, "empty state on this build");
@@ -564,6 +568,104 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
     const pressed = await pillPressedFlags(page);
     if (pressed.some((p) => p !== "false")) return `pills still pressed [${pressed.join(",")}]`;
     return requests === 0 ? null : `${requests} network request(s) while filtering`;
+  });
+
+  // i2. View popover (D-25, D-27). Filters are restored before the check returns.
+  await check(name, "view-popover", async () => {
+    requests = 0;
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const view = page.locator(`${BAR_SEL} button[aria-controls]`);
+    const expanded = () => view.getAttribute("aria-expanded");
+    const panelId = await view.getAttribute("aria-controls");
+    const panelState = () =>
+      page.evaluate((id) => {
+        const el = document.getElementById(id);
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, w: innerWidth, h: innerHeight };
+      }, panelId);
+    const focusOnView = () => page.evaluate((id) => document.activeElement === document.querySelector(`[aria-controls="${id}"]`), panelId);
+    // A copy hidden by its width tier is display:none, so only visible copies count.
+    const visibleIn = (scope, selector, text) =>
+      page.evaluate(
+        ([sc, id, sel, t]) => {
+          const panel = document.getElementById(id);
+          const base = sc === "panel" ? panel : document.querySelector("[data-filter-bar]");
+          return [...base.querySelectorAll(sel)].some(
+            (el) =>
+              (sc === "panel" || !panel.contains(el)) && el.getClientRects().length > 0 && (t === null || (el.textContent ?? "").trim().startsWith(t)),
+          );
+        },
+        [scope, panelId, selector, text],
+      );
+    const countText = () =>
+      view.evaluate((el) =>
+        [...el.querySelectorAll('span[aria-hidden="true"]')]
+          .filter((sp) => sp.getClientRects().length > 0)
+          .map((sp) => sp.textContent.trim())
+          .join(""),
+      );
+
+    if ((await expanded()) !== "false") return "View is not closed on load";
+    await press(view);
+    if ((await expanded()) !== "true") return "View press did not set aria-expanded=true";
+    const r = await panelState();
+    if (!r) return "controlled panel is not in the page after the press";
+    if (r.left < 16 - 0.01 || r.w - r.right < 16 - 0.01 || r.top < 0 || r.bottom > r.h + 0.01) {
+      return `panel rect l${r.left} r${r.w - r.right} t${r.top} b${r.h - r.bottom} is not 16 px inside a ${r.w}x${r.h} viewport`;
+    }
+
+    // Where each control lives at this width: the importance selector moves into the
+    // bar at 768 px, Unread and Flagged at 1024 px, and the popover keeps the rest.
+    const GROUP = '[role="group"][aria-label="Minimum importance"]';
+    const TOGGLE = "button[aria-pressed]:not([aria-controls])";
+    const want = {
+      popImportance: width < 768,
+      barImportance: width >= 768,
+      popUnread: width < 1024,
+      barUnread: width >= 1024,
+      popFlagged: width < 1024,
+      barFlagged: width >= 1024,
+    };
+    const got = {
+      popImportance: await visibleIn("panel", GROUP, null),
+      barImportance: await visibleIn("bar", GROUP, null),
+      popUnread: await visibleIn("panel", TOGGLE, "Unread"),
+      barUnread: await visibleIn("bar", TOGGLE, "Unread"),
+      popFlagged: await visibleIn("panel", TOGGLE, "Flagged"),
+      barFlagged: await visibleIn("bar", TOGGLE, "Flagged"),
+    };
+    for (const k of Object.keys(want)) {
+      if (got[k] !== want[k]) return `${k} visible=${got[k]} at ${width}px, expected ${want[k]}`;
+    }
+
+    // The count names exactly what the bar hides: below 768 px press Critical in the popover,
+    // from 768 to 1023 px press Unread in it; from 1024 px nothing is hidden, so the bar's
+    // Unread must not add a count.
+    const panelSel = `[id="${panelId}"]`;
+    const target =
+      width < 768
+        ? page.locator(`${panelSel} ${GROUP} button`).filter({ hasText: "Critical" })
+        : page.locator(`${width < 1024 ? panelSel : BAR_SEL} ${TOGGLE}`).filter({ hasText: /^Unread/ }).filter({ visible: true });
+    const wantCount = width < 1024 ? "· 1" : "";
+    try {
+      await press(target);
+      const c = await countText();
+      if (c !== wantCount) return `View count "${c}" after one filter, expected "${wantCount}"`;
+    } finally {
+      if (width < 768) await press(page.locator(`${panelSel} ${GROUP} button`).filter({ hasText: "All" }));
+      else await press(target);
+    }
+    if ((await countText()) !== "") return "View count did not clear after the filter was undone";
+
+    await page.keyboard.press("Escape");
+    if ((await panelState()) !== null || (await expanded()) !== "false") return "Esc did not close the panel";
+    if (!(await focusOnView())) return "focus did not return to View after Esc";
+    await press(view);
+    if ((await expanded()) !== "true") return "second open failed";
+    await press(view);
+    if ((await panelState()) !== null || (await expanded()) !== "false") return "a second press on View did not close it";
+    return requests === 0 ? null : `${requests} network request(s) while opening and closing View`;
   });
 
   // j. expander, zero network
