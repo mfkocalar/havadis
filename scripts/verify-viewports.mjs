@@ -21,7 +21,7 @@
  * captioned table, eight th scope=col, one aria-sort, a main and a detail row per tbody), columns (the
  * headers visible per width), count-strip (tile order, Critical and High equal the tbody counts, two
  * tiles per row below 768 px), topic-rail (pinned 8 px from the top from 1024 px, one scrolling row
- * below, a topic round trip), sort (EPSS highest first, unscored last, aria-sort, j lands on the first
+ * below with its scrollbar not hidden on a fine pointer below 1024 px, a topic round trip), sort (EPSS highest first, unscored last, aria-sort, j lands on the first
  * sorted row, Importance restores), row-expand (toggle and story-cell click open the detail row in
  * place; the headline link and the detail row do not toggle) and search ("/" focuses, a CVE id leaves
  * only the rows that contain it, clearing restores); each asserts zero network requests. Three more
@@ -769,6 +769,8 @@ async function consoleInteractionChecks(page, cfg, press, net) {
         flexDirection: cs.flexDirection,
         flexWrap: cs.flexWrap,
         overflowX: cs.overflowX,
+        scrollbarWidth: cs.scrollbarWidth,
+        finePointer: matchMedia("(pointer: fine)").matches,
         spread: Math.max(...centres) - Math.min(...centres),
         pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       };
@@ -785,11 +787,17 @@ async function consoleInteractionChecks(page, cfg, press, net) {
       if (!r.beforeMain) bad.push("the rail is not left of main");
       if (r.scrollY < 400) bad.push(`the page scrolled only ${Math.round(r.scrollY)}px, too short to test the pinned rail`);
       else if (Math.abs(r.top - 8) > 1) bad.push(`after scrolling ${Math.round(r.scrollY)}px the rail top is ${Math.round(r.top * 10) / 10}px, expected 8`);
+      if (r.scrollbarWidth !== "none") bad.push(`the desktop rail scrollbar-width is ${r.scrollbarWidth}, expected none`);
     } else {
       if (r.flexDirection !== "row" || r.flexWrap !== "nowrap") bad.push(`the rail is ${r.flexDirection} ${r.flexWrap}, expected one non-wrapping row`);
       if (r.spread > 2) bad.push(`the rail's buttons span ${Math.round(r.spread)}px vertically, expected one row`);
       if (r.overflowX !== "auto" && r.overflowX !== "scroll") bad.push(`the rail overflow-x is ${r.overflowX}, expected its own scroller`);
       if (r.pageOverflow > 0) bad.push(`the document overflows by ${r.pageOverflow}px`);
+      // Touch swipes; a mouse needs the scrollbar to see that more topics follow (WR-01).
+      if (!cfg.hasTouch) {
+        if (!r.finePointer) bad.push(`${name} does not report a fine pointer, so the scrollbar rule was not exercised`);
+        else if (r.scrollbarWidth === "none") bad.push("below 1024 px on a fine pointer the rail hides its scrollbar, so mouse users cannot see or reach the trailing topics (WR-01)");
+      }
     }
     const trip = await topicRoundTrip(page, press, net, "last");
     if (trip) bad.push(trip);

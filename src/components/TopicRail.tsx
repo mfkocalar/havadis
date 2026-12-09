@@ -15,7 +15,8 @@ import type { Section } from "@/lib/types";
  * The topic rail (R3-2, sketch 001-A): All stories, the seven sections in
  * display order and a Reading list group (Flagged, Unread), each with a count.
  * From 1024 px it is a vertical list pinned beside the story table; below it
- * is one row with its own horizontal scroll. It replaces the section pills.
+ * is one row with its own horizontal scroll, whose scrollbar shows on a mouse or
+ * trackpad and stays hidden on touch (WR-01). It replaces the section pills.
  *
  * A press writes the reader store's section selection (`select`), which
  * `CardShell` already turns into the `hidden` attribute on each story's tbody:
@@ -171,7 +172,7 @@ export function TopicRail({
     <nav
       data-topic-rail=""
       aria-label="Topics"
-      className="relative flex min-w-0 items-stretch gap-1 overflow-x-auto rounded-control border border-rule bg-surface p-2 [scrollbar-width:none] lg:sticky lg:top-2 lg:max-h-[calc(100dvh-1rem)] lg:flex-col lg:self-start lg:overflow-y-auto"
+      className="relative flex min-w-0 items-stretch gap-1 overflow-x-auto rounded-control border border-rule bg-surface p-2 pointer-coarse:[scrollbar-width:none] lg:sticky lg:top-2 lg:max-h-[calc(100dvh-1rem)] lg:flex-col lg:self-start lg:overflow-y-auto lg:[scrollbar-width:none]"
     >
       <div role="group" aria-labelledby={topicsId} className={GROUP_CLASSES}>
         <p id={topicsId} className={LABEL_CLASSES}>
