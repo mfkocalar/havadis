@@ -418,7 +418,9 @@ test("the table bar sits in main above the story table, the keys line below it, 
 
   const bar = body.slice(at("data-table-bar"), at("data-story-table"));
   assert.ok(bar.includes('aria-label="Minimum importance"'), "the bar holds the importance selector");
-  assert.equal(openingTags(bar, "button").filter((t) => t.includes("aria-pressed")).length, 3, "three importance buttons");
+  const [importanceGroup, sortGroup] = bar.split('aria-label="Sort by"');
+  assert.equal(openingTags(importanceGroup, "button").filter((t) => t.includes("aria-pressed")).length, 3, "three importance buttons");
+  assert.ok(sortGroup !== undefined, "the bar holds the Sort by group");
   assert.ok(bar.includes("Showing "), "the bar holds the live summary");
 
   assert.ok(!body.includes("data-filter-bar"), "no sticky filter bar");

@@ -13,6 +13,7 @@ import {
 } from "@/lib/readerState";
 import { isSectionVisible } from "@/lib/sectionFilter";
 import { CONTROL_FOCUS_CLASSES } from "@/lib/filterControlStyles";
+import type { SortKey } from "@/lib/storyTable";
 import { TRIAGE_KEYS } from "@/lib/triageKeys";
 import type { Section } from "@/lib/types";
 
@@ -62,14 +63,28 @@ function useShown(articles: readonly TriageArticle[]) {
   return { prefs, read, selected, shown, flaggedCount };
 }
 
+const SORT_KEYS: { value: SortKey; label: string }[] = [
+  { value: "importance", label: "Importance" },
+  { value: "epss", label: "EPSS" },
+  { value: "cvss", label: "CVSS" },
+];
+
+const SEGMENT_GROUP_CLASSES = "inline-flex shrink-0 self-start rounded-control border border-edge";
+
+/** The segmented-button classes shared by the importance selector and the Sort by group. */
+function segmentClasses(pressed: boolean) {
+  return clsx(
+    "inline-flex h-10 items-center gap-2 px-3 text-meta font-semibold whitespace-nowrap md:h-8",
+    CONTROL_FOCUS_CLASSES,
+    "first:rounded-s-[inherit] last:rounded-e-[inherit]",
+    pressed ? "bg-ink text-ground" : "text-ink hover:bg-raised",
+  );
+}
+
 function ImportanceGroup() {
   const { prefs } = useReaderState();
   return (
-    <div
-      role="group"
-      aria-label="Minimum importance"
-      className="inline-flex shrink-0 self-start rounded-control border border-edge"
-    >
+    <div role="group" aria-label="Minimum importance" className={SEGMENT_GROUP_CLASSES}>
       {LEVELS.map(({ value, label, marker }) => {
         const pressed = prefs.minImportance === value;
         return (
@@ -78,12 +93,7 @@ function ImportanceGroup() {
             type="button"
             aria-pressed={pressed}
             onClick={() => readerActions.setPrefs({ minImportance: value })}
-            className={clsx(
-              "inline-flex h-10 items-center gap-2 px-3 text-meta font-semibold whitespace-nowrap md:h-8",
-              CONTROL_FOCUS_CLASSES,
-              "first:rounded-s-[inherit] last:rounded-e-[inherit]",
-              pressed ? "bg-ink text-ground" : "text-ink hover:bg-raised",
-            )}
+            className={segmentClasses(pressed)}
           >
             {marker ? (
               <span
@@ -159,6 +169,7 @@ export function ConsoleHeader({ generatedAt, sourceCount }: { generatedAt: strin
 
 export function TableBar({ articles }: { articles: readonly TriageArticle[] }) {
   const { prefs, read, selected, shown } = useShown(articles);
+  const { sort, setSort } = useConsole();
   const shownUnread = shown.filter((a) => !isMarked(read, a.ids));
   const isDefault =
     prefs.minImportance === DEFAULT_PREFS.minImportance &&
@@ -169,6 +180,19 @@ export function TableBar({ articles }: { articles: readonly TriageArticle[] }) {
   return (
     <div data-table-bar="" className={ROW_CLASSES}>
       <ImportanceGroup />
+      <div role="group" aria-label="Sort by" data-sort-group="" className={clsx(SEGMENT_GROUP_CLASSES, "xl:hidden")}>
+        {SORT_KEYS.map(({ value, label }) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={sort === value}
+            onClick={() => setSort(value)}
+            className={segmentClasses(sort === value)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       <div role="status" className="text-meta text-ink-muted">
         Showing {shown.length} of {articles.length} stories
         {shown.length > 0 ? ` · ${shownUnread.length} unread` : null}

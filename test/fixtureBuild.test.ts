@@ -432,3 +432,24 @@ test("the console header holds the search box before the Updated line", (t) => {
   const keys = main.match(/<ul\b[^>]*aria-label="Keyboard shortcuts"[\s\S]*?<\/ul>/)![0];
   assert.match(keys, /^[\s\S]*?<li\b[^>]*>\s*<kbd\b[^>]*>\/<\/kbd>\s*search/, "/ is the first key");
 });
+
+test("the table sorts from its headers and a Sort by group, importance first", (t) => {
+  if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
+  const main = mainHtml(html);
+  const head = main.match(/<thead\b[\s\S]*?<\/thead>/)![0];
+  const ths = head.match(/<th\b[\s\S]*?<\/th>/g)!;
+  for (const key of ["importance", "epss", "cvss"]) {
+    const th = ths.find((h) => h.includes(`data-sort="${key}"`));
+    assert.ok(th, `no ${key} header button`);
+    assert.equal(th.match(/data-sort=/g)?.length, 1, `${key}: one sort button`);
+    assert.equal(/aria-sort="descending"/.test(th), key === "importance", `${key}: aria-sort`);
+  }
+  assert.equal(head.match(/aria-sort=/g)?.length, 1, "exactly one aria-sort");
+  const group = main.match(/<div\b[^>]*aria-label="Sort by"[^>]*>[\s\S]*?<\/div>/)![0];
+  assert.match(group, /role="group"/);
+  assert.match(group, /data-sort-group/);
+  const pressed = Object.fromEntries(
+    [...group.matchAll(/<button\b[^>]*aria-pressed="(true|false)"[^>]*>([^<]*)<\/button>/g)].map((m) => [m[2], m[1]]),
+  );
+  assert.deepEqual(pressed, { Importance: "true", EPSS: "false", CVSS: "false" });
+});

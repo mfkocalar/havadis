@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { IMPORTANCE_RANK, tableRows } from "./storyTable.ts";
+import { IMPORTANCE_RANK, sortRows, tableRows, type TableRow } from "./storyTable.ts";
 import type { CveEnrichment, Importance } from "./types.ts";
 
 const story = (id: string, importance: Importance, cves: string[] = []) => ({ id, importance, cves });
@@ -62,4 +62,27 @@ test("tableRows does not mutate its input", () => {
   const input = [story("n", "normal"), story("c", "critical")];
   tableRows(input, {});
   assert.deepEqual(input.map((s) => s.id), ["n", "c"]);
+});
+
+const row = (id: string, epss: number | null, cvss: number | null): TableRow => ({ id, importance: "normal", epss, cvss });
+
+test("sortRows: importance returns the rows in input order", () => {
+  const rows = [row("a", 0.1, 1), row("b", 0.9, 9), row("c", null, null)];
+  assert.deepEqual(sortRows(rows, "importance").map((r) => r.id), ["a", "b", "c"]);
+});
+
+test("sortRows: epss and cvss put the highest first, unscored last, ties in input order", () => {
+  const rows = [row("a", 0.1, 5), row("n", null, null), row("b", 0.9, 5), row("z", 0, 0), row("c", 0.1, 9.8)];
+  assert.deepEqual(sortRows(rows, "epss").map((r) => r.id), ["b", "a", "c", "z", "n"]);
+  assert.deepEqual(sortRows(rows, "cvss").map((r) => r.id), ["c", "a", "b", "z", "n"]);
+});
+
+test("sortRows: a score of zero sorts above an unscored row", () => {
+  assert.deepEqual(sortRows([row("n", null, null), row("z", 0, 0)], "epss").map((r) => r.id), ["z", "n"]);
+});
+
+test("sortRows does not mutate its input", () => {
+  const rows = [row("a", 0.1, 1), row("b", 0.9, 9)];
+  sortRows(rows, "epss");
+  assert.deepEqual(rows.map((r) => r.id), ["a", "b"]);
 });
