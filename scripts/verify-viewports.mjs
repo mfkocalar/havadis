@@ -6,6 +6,8 @@
  * PASS / FAIL / SKIP line per check. Checks: no sideways scroll, row-grid (each
  * row a two-column grid), the two-line title-clamp, source-cap (the worst-case
  * Normal row's source name is capped below 768 px, uncapped from it, full name kept),
+ * expander-inplace (the every-part row's "+n publishers" and "+k CVEs" open and close their
+ * own panel in place: aria-expanded flips, the row's top stays, no request),
  * the self-contained pill scroller below 1024px and the side rail
  * from 1024px (D-11), tap-target sizes, sticky strip height and pinning,
  * focus never hidden under the strip or rail (WCAG 2.2 SC 2.4.11), relative "Updated" text after hydration (D-13), zero network
@@ -59,7 +61,12 @@ import { spawn } from "node:child_process";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { FIXTURE_CLUSTER_TITLES, FIXTURE_CLUSTER_URLS, FIXTURE_WORST_CASE_TITLE } from "../src/lib/fixture/edition.ts";
+import {
+  FIXTURE_CLUSTER_TITLES,
+  FIXTURE_CLUSTER_URLS,
+  FIXTURE_EVERY_PART_TITLE,
+  FIXTURE_WORST_CASE_TITLE,
+} from "../src/lib/fixture/edition.ts";
 import { articleId } from "../src/lib/pipeline/storyId.ts";
 
 const PORT = Number(process.env.VIEWPORT_PORT ?? 3200);
@@ -223,7 +230,7 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
     for (const c of [
       "no-horizontal-overflow", "row-grid", "source-cap", "pill-row", "tap-targets", "title-clamp", "bar-height",
       "sticky", "focus-not-obscured", "hydrated-updated", "filter-zero-network",
-      "expander-zero-network",
+      "expander-zero-network", "expander-inplace",
     ]) {
       skip(name, c, "empty state on this build");
     }
@@ -508,6 +515,47 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
     skip(name, "expander-zero-network", "no section had 9 or more articles on this build");
     console.log("EXPANDER_EXERCISED no (no section had 9 or more articles on this build)");
   }
+
+  // l. row expanders (D-02, D-13): the every-part story has both triggers. Each opens
+  // and closes its own panel in place (aria-expanded flips, the panel's hidden attribute
+  // follows, the row's top never moves) with no request. A collapsed section's overflow
+  // is unhidden for the check and re-hidden after it.
+  await check(name, "expander-inplace", async () => {
+    const row = page.locator("article", { has: page.locator("h3", { hasText: FIXTURE_EVERY_PART_TITLE }) });
+    if ((await row.count()) !== 1) return "every-part row not found: run npm run build:fixture first";
+    const wasHidden = await row.evaluate((el) => {
+      const overflow = el.closest("[data-overflow][hidden]");
+      overflow?.removeAttribute("hidden");
+      return overflow !== null;
+    });
+    try {
+      const topOf = () => row.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+      for (const key of ["publishers", "cves"]) {
+        const trigger = row.locator(`button[data-row-expander="${key}"]`);
+        if ((await trigger.count()) !== 1) return `the every-part row has no ${key} trigger`;
+        const id = await trigger.getAttribute("aria-controls");
+        const panelHidden = () => page.evaluate((i) => document.getElementById(i).hasAttribute("hidden"), id);
+        if (!(await panelHidden())) return `${key} panel is open before the press`;
+        const top = await topOf();
+        const before = requests;
+        await press(trigger);
+        if ((await trigger.getAttribute("aria-expanded")) !== "true") return `${key} aria-expanded did not become true`;
+        if (await panelHidden()) return `${key} panel still hidden after expanding`;
+        if (Math.abs((await topOf()) - top) > 1) return `${key} expanding moved the row's top`;
+        await press(trigger);
+        if (!(await panelHidden())) return `${key} panel not hidden after collapsing`;
+        if (requests !== before) return `${requests - before} network request(s) while expanding ${key}`;
+      }
+      const bare = await page.evaluate(() =>
+        [...document.querySelectorAll("article")].some(
+          (a) => a.getClientRects().length > 0 && a.querySelector("button[data-row-expander]") === null,
+        ),
+      );
+      return bare ? null : "every visible row has a trigger: the collapsed majority row is gone";
+    } finally {
+      if (wasHidden) await row.evaluate((el) => el.closest("[data-overflow]")?.setAttribute("hidden", ""));
+    }
+  });
 
   // Title clamp evidence (reported, never asserted). Overflow regions are
   // unhidden so every card is measured.

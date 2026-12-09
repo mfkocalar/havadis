@@ -1,12 +1,12 @@
 import { Fragment } from "react";
 import clsx from "clsx";
-import { AlsoReportedMore } from "@/components/AlsoReportedMore";
 import { ArticleActions } from "@/components/ArticleActions";
 import { ArticleTime } from "@/components/ArticleTime";
 import { CardShell } from "@/components/CardShell";
 import { SourceTierBadge } from "@/components/SourceTierBadge";
 import { SourceTypeLabel } from "@/components/SourceTypeLabel";
 import { CveSignalRun } from "@/components/CveChips";
+import { RowExpanders } from "@/components/RowExpanders";
 import { planAlsoReported } from "@/lib/alsoReported";
 import { IMPORTANCE_TAG_CLASSES } from "@/lib/cveChipStyles";
 import { planSignalTags, type SignalContext } from "@/lib/signalTags";
@@ -19,9 +19,9 @@ import type { CveEnrichment, Story, StoryMember, WhyRun } from "@/lib/types";
  * (Critical or High), source, tier, source type, time and the strongest subject
  * CVE with its signal tags (ENR-14, D-22). Critical and High rows add the
  * why-it-matters sentence as a third line (D-01); Normal rows render no sentence
- * and no summary (the summary stays in the data for the feeds). Until the row
- * expanders arrive the other subject CVEs, "Also reported by" and "Also mentions"
- * sit in the panel area below.
+ * and no summary (the summary stays in the data for the feeds). The other subject
+ * CVEs, "Also reported by" and "Also mentions" sit behind the two in-place row
+ * expanders, "+n publishers" and "+k CVEs", in the server HTML (D-02, D-13, D-39).
  *
  * Every field is an ordinary JSX text node: no raw-HTML injection prop is used
  * anywhere in this file, because feed fields are untrusted input (T-01-07). CVE
@@ -80,7 +80,8 @@ export function ArticleCard({
   const mentioned = planMentionedCves(article.mentionedCves, article.cves);
   const alsoReported = planAlsoReported(article.members, article.independentPublishers);
   const cvePlan = planSignalTags(article.cves, byCve, signals);
-  const hasPanel = cvePlan.others.length > 0 || alsoReported !== null || mentioned !== null;
+  const mentionedCount = mentioned === null ? 0 : mentioned.shown.length + mentioned.more;
+  const cveCount = cvePlan.others.length + cvePlan.overflow + mentionedCount;
   const dot = (
     <span aria-hidden="true" className="text-ink-subtle">
       ·
@@ -122,31 +123,97 @@ export function ArticleCard({
          * it is capped with an ellipsis, its full name kept in the title and in an
          * sr-only twin. The tier has no breakpoint class: it shows at every width (D-14).
          */}
-        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0 text-meta text-ink-muted [grid-area:meta]">
-          {level !== null ? (
-            <span data-importance-tag={level} className={IMPORTANCE_TAG_CLASSES[level]}>
-              {level === "critical" ? "Critical" : "High"}
-            </span>
-          ) : null}
-          <span title={article.source} aria-hidden="true" className="max-md:max-w-40 max-md:truncate">
-            {article.source}
-          </span>
-          <span className="sr-only">{article.source}</span>
-          {dot}
-          <SourceTierBadge tier={article.sourceTier} />
-          {dot}
-          <SourceTypeLabel type={article.sourceType} />
-          {dot}
-          <span className="font-mono">
-            <ArticleTime iso={article.publishedAt} />
-          </span>
-          {cvePlan.strongest !== null ? (
+        <RowExpanders
+          strip={
             <>
+              {level !== null ? (
+                <span data-importance-tag={level} className={IMPORTANCE_TAG_CLASSES[level]}>
+                  {level === "critical" ? "Critical" : "High"}
+                </span>
+              ) : null}
+              <span title={article.source} aria-hidden="true" className="max-md:max-w-40 max-md:truncate">
+                {article.source}
+              </span>
+              <span className="sr-only">{article.source}</span>
               {dot}
-              <CveSignalRun cve={cvePlan.strongest} />
+              <SourceTierBadge tier={article.sourceTier} />
+              {dot}
+              <SourceTypeLabel type={article.sourceType} />
+              {dot}
+              <span className="font-mono">
+                <ArticleTime iso={article.publishedAt} />
+              </span>
+              {cvePlan.strongest !== null ? (
+                <>
+                  {dot}
+                  <CveSignalRun cve={cvePlan.strongest} />
+                </>
+              ) : null}
             </>
-          ) : null}
-        </div>
+          }
+          publishers={
+            alsoReported === null
+              ? null
+              : {
+                  count: alsoReported.shown.length + alsoReported.more.length,
+                  panel: (
+                    // DUP-04: every other outlet as a link in display order; the count is the independent publishers (SRC-17).
+                    <p data-also-reported className="break-words">
+                      Also reported by{" "}
+                      {[...alsoReported.shown, ...alsoReported.more].map((m, i) => (
+                        <span key={m.source}>
+                          {i > 0 ? ", " : null}
+                          <OutletLink member={m} />
+                        </span>
+                      ))}
+                      {alsoReported.count !== null ? (
+                        <>
+                          {" · "}
+                          <span className="font-mono">{alsoReported.count}</span> independent publishers
+                        </>
+                      ) : null}
+                    </p>
+                  ),
+                }
+          }
+          cves={
+            cveCount === 0
+              ? null
+              : {
+                  count: cveCount,
+                  panel: (
+                    <>
+                      {/* D-22, D-39: every other subject CVE with its own tags; folded ones are counted, never listed. */}
+                      {cvePlan.others.length > 0 ? (
+                        <p className="flex flex-wrap items-center gap-x-2 gap-y-0">
+                          <span>Other CVEs in this story:</span>
+                          {cvePlan.others.map((cve) => (
+                            <Fragment key={cve.id}>
+                              <CveSignalRun cve={cve} />
+                            </Fragment>
+                          ))}
+                          {cvePlan.overflow > 0 ? <span className="text-ink-subtle">{`and ${cvePlan.overflow} more`}</span> : null}
+                        </p>
+                      ) : null}
+
+                      {/* ENR-09: plain text only, no link, chip or enrichment; absent when nothing valid is left. */}
+                      {mentioned !== null ? (
+                        <p data-mentioned-cves className="break-words">
+                          Also mentions{" "}
+                          {mentioned.shown.map((id, i) => (
+                            <span key={id}>
+                              {i > 0 ? ", " : null}
+                              <span className="font-mono whitespace-nowrap">{id}</span>
+                            </span>
+                          ))}
+                          {mentioned.more > 0 ? ` and ${mentioned.more} more` : null}
+                        </p>
+                      ) : null}
+                    </>
+                  ),
+                }
+          }
+        />
 
         {/*
          * D-23: the sentence only for Critical and High, one ink-muted Meta line
@@ -167,65 +234,6 @@ export function ArticleCard({
           </div>
         ) : null}
 
-        {hasPanel ? (
-          <div className="mt-2 flex flex-col gap-2 text-meta text-ink-muted [grid-area:panel]">
-            {/* D-22, D-39: every other subject CVE stays visible until the expanders arrive. */}
-            {cvePlan.others.length > 0 ? (
-              <p className="flex flex-wrap items-center gap-x-2 gap-y-0">
-                <span>Other CVEs in this story:</span>
-                {cvePlan.others.map((cve) => (
-                  <Fragment key={cve.id}>
-                    <CveSignalRun cve={cve} />
-                  </Fragment>
-                ))}
-                {cvePlan.overflow > 0 ? <span className="text-ink-subtle">{`and ${cvePlan.overflow} more`}</span> : null}
-              </p>
-            ) : null}
-
-            {/* DUP-04: other outlets as links in display order; the count is the independent publishers (SRC-17). */}
-            {alsoReported !== null ? (
-              <p data-also-reported className="text-meta text-ink-subtle break-words">
-                Also reported by{" "}
-                {alsoReported.shown.map((m, i) => (
-                  <span key={m.source}>
-                    {i > 0 ? ", " : null}
-                    <OutletLink member={m} />
-                  </span>
-                ))}
-                {alsoReported.more.length > 0 ? (
-                  <AlsoReportedMore count={alsoReported.more.length}>
-                    {alsoReported.more.map((m) => (
-                      <span key={m.source}>
-                        {", "}
-                        <OutletLink member={m} />
-                      </span>
-                    ))}
-                  </AlsoReportedMore>
-                ) : null}
-                {alsoReported.count !== null ? (
-                  <>
-                    {" · "}
-                    <span className="font-mono">{alsoReported.count}</span> independent publishers
-                  </>
-                ) : null}
-              </p>
-            ) : null}
-
-            {/* ENR-09: plain text only, no link, chip or enrichment; absent when nothing valid is left. */}
-            {mentioned !== null ? (
-              <p data-mentioned-cves className="text-meta text-ink-subtle break-words">
-                Also mentions{" "}
-                {mentioned.shown.map((id, i) => (
-                  <span key={id}>
-                    {i > 0 ? ", " : null}
-                    <span className="font-mono whitespace-nowrap text-ink-muted">{id}</span>
-                  </span>
-                ))}
-                {mentioned.more > 0 ? ` and ${mentioned.more} more` : null}
-              </p>
-            ) : null}
-          </div>
-        ) : null}
       </article>
     </CardShell>
   );

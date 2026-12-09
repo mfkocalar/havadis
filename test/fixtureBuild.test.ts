@@ -16,6 +16,7 @@ import {
   FIXTURE_TOKEN_TITLE,
   FIXTURE_TWELVE_CVE_TITLE,
   FIXTURE_UNBROKEN_TITLE,
+  FIXTURE_WORST_CASE_TITLE,
 } from "../src/lib/fixture/edition.ts";
 import { nvdUrl } from "../src/lib/cveChips.ts";
 import { storyId } from "../src/lib/pipeline/storyId.ts";
@@ -215,7 +216,7 @@ function chunkText(chunk: string): string {
   return chunk.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]*>/g, "");
 }
 
-test("the cluster card shows Also reported by with names in order and the independent count, never 1", (t) => {
+test("the cluster card's publishers panel shows Also reported by with names in order and the independent count, never 1", (t) => {
   if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
   const articles = articleChunks(mainHtml(html));
   const lead = articles.find((c) => c.includes(`>${FIXTURE_CLUSTER_TITLES[2]}<`));
@@ -224,10 +225,16 @@ test("the cluster card shows Also reported by with names in order and the indepe
   const text = chunkText(lead);
   let from = text.indexOf("Also reported by");
   assert.ok(from >= 0, "no 'Also reported by' text");
-  for (const name of ["Fixture Intel Brief", "Fixture Vendor Blog", "Fixture Executive Digest"]) {
+  for (const name of ["Fixture Intel Brief", "Fixture Vendor Blog", "Fixture Executive Digest", "Fixture Wire"]) {
     const at = text.indexOf(name, from);
     assert.ok(at >= 0, `${name} missing or out of order`);
     from = at;
+  }
+  const panel = lead.match(/<p\b[^>]*\sdata-also-reported[^>]*>[\s\S]*?<\/p>/)![0];
+  const anchors = [...panel.matchAll(/<a\b[^>]*>/g)].map((m) => m[0]);
+  assert.equal(anchors.length, 4, "each of the four outlets is a link");
+  for (const a of anchors) {
+    assert.ok(a.includes('target="_blank"') && a.includes('rel="noopener noreferrer"'), `unsafe outlet link: ${a}`);
   }
   assert.ok(text.includes("5 independent publishers"), "the independent count is missing");
   for (const chunk of articles) {
@@ -235,17 +242,48 @@ test("the cluster card shows Also reported by with names in order and the indepe
   }
 });
 
-test("the +1 button is collapsed and the fourth outlet is server-rendered inside the hidden region it controls", (t) => {
+/** The row trigger of one kind in an article chunk, with the hidden panel it controls, or null. */
+function rowExpander(chunk: string, key: "publishers" | "cves") {
+  const m = chunk.match(new RegExp(`<button\\b([^>]*\\sdata-row-expander="${key}"[^>]*)>([\\s\\S]*?)</button>`));
+  if (!m) return null;
+  const id = m[1]!.match(/\saria-controls="([^"]+)"/)?.[1];
+  assert.ok(id, `the ${key} trigger has no aria-controls`);
+  const at = chunk.indexOf(`id="${id}"`);
+  assert.ok(at >= 0, `no element with id ${id}`);
+  const open = chunk.slice(chunk.lastIndexOf("<", at), chunk.indexOf(">", at) + 1);
+  const panel = chunk.slice(at, chunk.indexOf("</div>", at));
+  return { attrs: m[1]!, label: chunkText(m[2]!), open, panel };
+}
+
+test("each row trigger is collapsed and controls a hidden panel in the server HTML", (t) => {
   if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
-  const lead = articleChunks(mainHtml(html)).find((c) => c.includes(`>${FIXTURE_CLUSTER_TITLES[2]}<`));
-  assert.ok(lead, "cluster lead is not rendered");
-  const region = lead.match(/<span\b(?=[^>]*\sid="([^"]+)")(?=[^>]*\shidden)[^>]*>([\s\S]*?)<\/span><\/span> <button\b([^>]*)>([\s\S]*?)<\/button>/);
-  assert.ok(region, "no hidden region followed by the +N button");
-  const [, id, regionHtml, buttonAttrs, buttonHtml] = region;
-  assert.ok(chunkText(regionHtml!).includes("Fixture Wire"), "Fixture Wire is not inside the hidden region");
-  assert.ok(buttonAttrs!.includes('aria-expanded="false"'), "the button is not collapsed");
-  assert.ok(buttonAttrs!.includes(`aria-controls="${id}"`), "the button does not control the region");
-  assert.ok(chunkText(buttonHtml!).includes("+1"), "the button does not read +1");
+  const articles = articleChunks(mainHtml(html));
+  const row = (title: string) => {
+    const chunk = articles.find((c) => c.includes(`>${title}<`));
+    assert.ok(chunk, `not rendered: ${title.slice(0, 40)}`);
+    return chunk;
+  };
+
+  const lead = row(FIXTURE_CLUSTER_TITLES[2]!);
+  const pub = rowExpander(lead, "publishers");
+  assert.ok(pub, "the cluster row has no publishers trigger");
+  assert.ok(pub.attrs.includes('aria-expanded="false"'), "the trigger is not collapsed");
+  assert.ok(/\shidden(?:=|\s|>)/.test(pub.open), "the controlled panel is not hidden");
+  assert.equal(pub.label, "+4 publishers");
+  assert.ok(chunkText(pub.panel).includes("Fixture Wire"), "the fourth outlet is not in the hidden panel");
+
+  const twelve = rowExpander(row(FIXTURE_TWELVE_CVE_TITLE), "cves");
+  assert.ok(twelve, "the twelve-CVE row has no CVEs trigger");
+  assert.ok(twelve.attrs.includes('aria-expanded="false"') && /\shidden(?:=|\s|>)/.test(twelve.open));
+  // 2 shown + 9 folded other subject CVEs, plus 3 shown + 7 capped mentioned ones.
+  assert.equal(twelve.label, "+21 CVEs");
+  assert.ok(chunkText(twelve.panel).includes("and 9 more"), "the folded subject CVEs are not counted in the panel");
+
+  const none = row(FIXTURE_EMPTY_SUMMARY_TITLE);
+  assert.ok(!none.includes("data-row-expander"), "a row with no other outlet and no CVE has a trigger");
+
+  const worst = row(FIXTURE_WORST_CASE_TITLE);
+  assert.ok(rowExpander(worst, "publishers") && rowExpander(worst, "cves"), "the worst-case row needs both triggers");
 });
 
 test("built feeds carry the story id as guid and id, and /feeds announces the change (DUP-05, D-07)", (t) => {
