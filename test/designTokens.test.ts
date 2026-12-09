@@ -9,7 +9,7 @@ import { contrast, hexToLinear } from "./fixtures/contrast.ts";
  * measured on the real values in src/app/globals.css in both themes. Dark is
  * `:root`; light is the one `prefers-color-scheme: light` block. Later plans
  * inherit these roles, so a token edit cannot silently break the UI-SPEC
- * table. Text pairs T1-T13 need 4.5:1 (WCAG SC 1.4.3), non-text pairs N1-N15
+ * table. Text pairs T1-T15 need 4.5:1 (WCAG SC 1.4.3), non-text pairs N1-N15
  * need 3:1 (SC 1.4.11). Ground is --background, ink is --foreground.
  *
  * Documented exemptions, not measured: rule on ground and surface (a
@@ -78,6 +78,8 @@ const TEXT_PAIRS: Array<[string, string, string]> = [
   ["T11", "ground", "ink-muted"],
   ["T12", "crit-text", "crit-fill"],
   ["T13", "high-text", "high-fill"],
+  ["T14", "crit-text", "surface"],
+  ["T15", "high-text", "surface"],
 ];
 
 const NON_TEXT_PAIRS: Array<[string, string, string]> = [
@@ -111,7 +113,7 @@ for (const [theme, props] of Object.entries(THEMES)) {
     assert.deepEqual(Object.keys(props).sort(), [...ROLES].sort(), `${theme}: role list is exactly the 16 UI-SPEC roles`);
   });
 
-  test(`${theme} theme: text pairs T1-T13 are at least 4.5:1`, () => {
+  test(`${theme} theme: text pairs T1-T15 are at least 4.5:1`, () => {
     for (const [id, fg, bg] of TEXT_PAIRS) {
       const ratio = contrast(hexToLinear(props[role(fg)]), hexToLinear(props[role(bg)]));
       assert.ok(ratio >= 4.5, `${theme}: ${id} ${fg} on ${bg} is ${ratio.toFixed(2)}, needs 4.5`);
