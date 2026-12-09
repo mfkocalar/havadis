@@ -125,6 +125,7 @@ export function ArticleCard({
          * sr-only twin. The tier has no breakpoint class: it shows at every width (D-14).
          */}
         <RowExpanders
+          titleId={titleId}
           // D-43: below 768 px a row with an expander moves its type and time into the panels.
           details={
             hasExpander ? (

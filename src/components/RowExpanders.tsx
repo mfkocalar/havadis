@@ -26,11 +26,14 @@ function Chevron({ open }: { open: boolean }) {
 }
 
 export function RowExpanders({
+  titleId,
   strip,
   details,
   publishers,
   cves,
 }: {
+  /** The headline's id: completes each trigger's name with the story it controls, as `ArticleActions` does. */
+  titleId: string;
   strip: ReactNode;
   details: ReactNode | null;
   publishers: Part;
@@ -55,6 +58,7 @@ export function RowExpanders({
               data-row-expander={key}
               aria-expanded={parts[key]}
               aria-controls={ids[key]}
+              aria-describedby={titleId}
               onClick={() => setParts((p) => ({ ...p, [key]: !p[key] }))}
               className={TRIGGER}
             >
