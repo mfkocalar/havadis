@@ -59,3 +59,24 @@ jobs:
       - run: node scripts/verify-viewports.mjs
         env:
           HAVADIS_FIXTURE_EDITION: "1"
+      # The outage and empty fixture variants (D-37): the variant switch is set on
+      # these build and check steps only, never on the check job or on npm test.
+      # Each variant build starts from a clean .next: the fixture data cache in
+      # .next/cache is keyed without the variant, so a reused cache would serve
+      # the previous build's edition.
+      - run: rm -rf .next && npm run build
+        env:
+          HAVADIS_FIXTURE_EDITION: "1"
+          HAVADIS_FIXTURE_VARIANT: outage
+      - run: node scripts/verify-viewports.mjs
+        env:
+          HAVADIS_FIXTURE_EDITION: "1"
+          HAVADIS_FIXTURE_VARIANT: outage
+      - run: rm -rf .next && npm run build
+        env:
+          HAVADIS_FIXTURE_EDITION: "1"
+          HAVADIS_FIXTURE_VARIANT: empty
+      - run: node scripts/verify-viewports.mjs
+        env:
+          HAVADIS_FIXTURE_EDITION: "1"
+          HAVADIS_FIXTURE_VARIANT: empty

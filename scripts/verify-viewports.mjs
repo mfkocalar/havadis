@@ -83,11 +83,13 @@ import path from "node:path";
 import {
   FIXTURE_CLUSTER_TITLES,
   FIXTURE_CLUSTER_URLS,
+  FIXTURE_CVSS_UNAVAILABLE_TITLE,
   FIXTURE_EVERY_PART_TITLE,
   FIXTURE_WORST_CASE_TITLE,
 } from "../src/lib/fixture/edition.ts";
 import { articleId } from "../src/lib/pipeline/storyId.ts";
 import { LOOKBACK_HOURS } from "../src/lib/config/sourceTypes.ts";
+import { FIXTURE_OUTAGE_EPSS_DOWN, FIXTURE_OUTAGE_RECORD_DOWN } from "../src/lib/fixture/enrichment.ts";
 
 const PORT = Number(process.env.VIEWPORT_PORT ?? 3200);
 const BASE_URL = `http://127.0.0.1:${PORT}/`;
@@ -520,6 +522,107 @@ async function emptyStateChecks(page, name, width, problems) {
   });
   skip(name, "page-checks", "empty variant: no rows, bar or expander to measure");
   await check(name, "console-clean", async () => (problems.length ? problems.join(" | ") : null));
+}
+
+/**
+ * D-20, D-21 over D-24, D-24 on the HAVADIS_FIXTURE_VARIANT=outage build: the Data status section
+ * lists KEV stale, EPSS, SSVC and CVSS partial in that order; a CVE whose EPSS and KEV are
+ * unavailable shows "KEV ?" and "EPSS ?" and never "Exploited"; a CVE whose record is down shows no
+ * PoC or CVSS tag and no "none" or "low"; KEV-listed rows keep "Exploited · KEV"; and the worst-case
+ * Normal row (D-43) carries its "KEV ?" token beside its CVE link. Overflow regions are unhidden for
+ * the reads and re-hidden afterwards; the CVEs panel is opened and closed around the read.
+ */
+const OUTAGE_NOTICE_STARTS = [
+  "KEV data last refreshed",
+  "EPSS unavailable for some CVEs",
+  "CISA SSVC unavailable for some CVEs",
+  "CVSS unavailable for some CVEs",
+];
+
+function readOutageRow({ title, cveId }) {
+  const shown = (n) => n.getClientRects().length > 0 && getComputedStyle(n).visibility !== "hidden";
+  const visText = (root, skipHeading) => {
+    const parts = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const el = n.parentElement;
+      if (!n.nodeValue.trim() || el.closest(".sr-only") || (skipHeading && el.closest("h3")) || !shown(el)) continue;
+      parts.push(n.nodeValue.trim());
+    }
+    return parts.join(" ");
+  };
+  const articles = [...document.querySelectorAll("article")];
+  const row = title
+    ? articles.find((a) => a.querySelector("h3")?.textContent?.trim().startsWith(title))
+    : articles.find((a) => [...a.querySelectorAll("a")].some((l) => l.textContent.trim() === cveId));
+  if (!row) return { error: "row not found: run the outage fixture build first" };
+  const link = [...row.querySelectorAll("a")].find((l) => l.textContent.trim() === cveId);
+  const tags = [];
+  for (let n = link?.nextElementSibling; n && n.tagName !== "A" && n.tagName !== "BUTTON"; n = n.nextElementSibling) {
+    if (n.hasAttribute("data-signal-tag")) {
+      tags.push({ signal: n.getAttribute("data-signal-tag"), kind: n.getAttribute("data-signal-kind"), text: visText(n, false), shown: shown(n) });
+    }
+  }
+  return { linkFound: !!link, tags, text: visText(row, true) };
+}
+
+async function outageChecks(page, name, press) {
+  await check(name, "outage-tokens", async () => {
+    const bad = [];
+    const lines = await page.$$eval('section[aria-label="Data status"] li', (els) => els.map((e) => e.textContent.trim()));
+    OUTAGE_NOTICE_STARTS.forEach((start, i) => {
+      if (!lines[i]?.startsWith(start)) bad.push(`Data status line ${i + 1} is ${JSON.stringify(lines[i] ?? null)}, expected it to start "${start}"`);
+    });
+    await page.evaluate(() => {
+      window.__outageOverflow = [...document.querySelectorAll("[data-overflow][hidden]")];
+      window.__outageOverflow.forEach((el) => el.removeAttribute("hidden"));
+    });
+    const tagOf = (r, signal, kind) => r.tags.find((t) => t.signal === signal && t.kind === kind && t.shown);
+    try {
+      const epssDown = FIXTURE_OUTAGE_EPSS_DOWN[0];
+      const recordDown = FIXTURE_OUTAGE_RECORD_DOWN[0];
+      const down = await page.evaluate(readOutageRow, { title: FIXTURE_CVSS_UNAVAILABLE_TITLE, cveId: epssDown });
+      if (down.error) bad.push(`${epssDown}: ${down.error}`);
+      else {
+        if (!tagOf(down, "kev", "unknown")?.text.includes("KEV ?")) bad.push(`${epssDown} shows no visible "KEV ?"`);
+        if (!tagOf(down, "epss", "unknown")?.text.includes("EPSS ?")) bad.push(`${epssDown} shows no visible "EPSS ?"`);
+        if (/Exploited/.test(down.text)) bad.push(`${epssDown} row shows "Exploited" while KEV is unavailable`);
+      }
+
+      // The record-down CVE sits in its row's CVEs panel; open it, read, and close it again.
+      const trigger = page
+        .locator("article", { has: page.locator("a", { hasText: new RegExp(`^${recordDown}$`) }) })
+        .locator('button[data-row-expander="cves"]');
+      const needsPanel = (await trigger.count()) === 1;
+      if (needsPanel) await press(trigger);
+      try {
+        const rec = await page.evaluate(readOutageRow, { title: null, cveId: recordDown });
+        if (rec.error) bad.push(`${recordDown}: ${rec.error}`);
+        else {
+          for (const kind of ["poc", "severity"]) {
+            if (rec.tags.some((t) => t.kind === kind)) bad.push(`${recordDown} shows a ${kind} tag while its record is unavailable`);
+          }
+          const word = rec.text.match(/\bnone\b|\blow\b/i);
+          if (word) bad.push(`${recordDown} row shows the visible word "${word[0]}"`);
+        }
+      } finally {
+        if (needsPanel && (await trigger.getAttribute("aria-expanded")) === "true") await press(trigger);
+      }
+
+      const exploited = await page.$$eval('[data-signal-kind="exploited"]', (els) =>
+        els.filter((e) => e.textContent.trim().startsWith("Exploited · KEV")).length,
+      );
+      if (exploited === 0) bad.push('no row shows "Exploited · KEV"');
+
+      const worst = await page.evaluate(readOutageRow, { title: FIXTURE_WORST_CASE_TITLE, cveId: "CVE-2099-10401" });
+      if (worst.error) bad.push(`worst-case row: ${worst.error}`);
+      else if (!worst.linkFound) bad.push("worst-case row has no CVE-2099-10401 link in its strip");
+      else if (!tagOf(worst, "kev", "unknown")?.text.includes("KEV ?")) bad.push('worst-case row shows no visible "KEV ?" next to CVE-2099-10401');
+    } finally {
+      await page.evaluate(() => (window.__outageOverflow ?? []).forEach((el) => el.setAttribute("hidden", "")));
+    }
+    return bad.length ? bad.join("; ") : null;
+  });
 }
 
 async function runConfig(browser, cfg, ctxExtra = {}) {
@@ -1081,6 +1184,10 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
   } else {
     skip(name, "expander-zero-network", "no section had 9 or more articles on this build");
     console.log("EXPANDER_EXERCISED no (no section had 9 or more articles on this build)");
+  }
+
+  if (VARIANT === "outage" && (name === "mobile-360" || name === "desktop-1280")) {
+    await outageChecks(page, name, press);
   }
 
   // l. row expanders (D-02, D-13): the every-part story has both triggers. Each opens
