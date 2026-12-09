@@ -19,8 +19,9 @@
  * requests while filtering and expanding (FILTER-01), the View popover (view-popover, D-25 / D-27:
  * opens inside the viewport at least 16 px from each side, Esc closes it and returns focus to
  * View, a second press closes it, no request, the importance selector and the Unread / Flagged
- * toggles sit in the bar from 768 / 1024 px and in the popover below, and the View count names
- * exactly the filters the bar hides at that width), and a clean console.
+ * toggles sit in the bar from 768 / 1024 px and in the popover below, the View count names
+ * exactly the filters the bar hides at that width, and from 768 px the importance selector's coral and
+ * blue markers show, the pressed one outlined), and a clean console.
  * Every interactive element is also held to 24 px (TAP_TARGET_SEL, D-07), and
  * /about, /feeds, /sources and an unknown URL (404) get a shorter pass at the same widths.
  * Every one of those shell pages also checks the header: header-links (exactly the
@@ -657,6 +658,31 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
       else await press(target);
     }
     if ((await countText()) !== "") return "View count did not clear after the filter was undone";
+
+    // Importance markers (D-09 amended): from 768 px the bar's selector shows one coral and one
+    // blue marker; the pressed segment's marker gains a ground outline. Filters are restored.
+    if (width >= 768) {
+      await page.keyboard.press("Escape");
+      const markers = (kind) =>
+        page.evaluate(
+          (k) => [...document.querySelectorAll(`[data-importance-marker="${k}"]`)].filter((m) => m.getClientRects().length > 0).length,
+          kind,
+        );
+      const crit = await markers("critical");
+      const high = await markers("high");
+      if (crit !== 1 || high !== 1) return `expected one critical and one high marker in the bar, got ${crit} and ${high}`;
+      const outline = () =>
+        page.$eval('[data-importance-marker="critical"]', (m) => getComputedStyle(m).outlineStyle);
+      if ((await outline()) !== "none") return "unpressed Critical marker already has an outline";
+      const critical = page.locator(`${BAR_SEL} ${GROUP} button`).filter({ hasText: "Critical" }).filter({ visible: true });
+      try {
+        await press(critical);
+        if ((await outline()) === "none") return "pressed Critical marker has no ground outline";
+      } finally {
+        await press(page.locator(`${BAR_SEL} ${GROUP} button`).filter({ hasText: "All" }).filter({ visible: true }));
+      }
+      await press(view);
+    }
 
     await page.keyboard.press("Escape");
     if ((await panelState()) !== null || (await expanded()) !== "false") return "Esc did not close the panel";

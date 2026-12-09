@@ -59,10 +59,15 @@ import type { Section } from "@/lib/types";
 
 export type TriageArticle = ArticleMeta & { section: Section };
 
-const LEVELS: { value: ImportanceFilter; label: string }[] = [
+/**
+ * `marker` is the importance hue square before the word (D-09 amended): coral
+ * filled for Critical, blue outlined for High+, so the shapes differ as well as
+ * the hues. The words stay in every state, so colour is never the only cue.
+ */
+const LEVELS: { value: ImportanceFilter; label: string; marker?: "critical" | "high" }[] = [
   { value: "all", label: "All" },
-  { value: "high", label: "High+" },
-  { value: "critical", label: "Critical" },
+  { value: "high", label: "High+", marker: "high" },
+  { value: "critical", label: "Critical", marker: "critical" },
 ];
 
 const BAR_CONTROL_CLASSES =
@@ -105,7 +110,7 @@ function ImportanceGroup({
       aria-label="Minimum importance"
       className={clsx("inline-flex shrink-0 self-start rounded-control border border-edge", className)}
     >
-      {LEVELS.map(({ value, label }) => {
+      {LEVELS.map(({ value, label, marker }) => {
         const pressed = prefs.minImportance === value;
         return (
           <button
@@ -116,9 +121,21 @@ function ImportanceGroup({
             className={clsx(
               "inline-flex h-10 items-center gap-2 px-3 text-meta font-semibold whitespace-nowrap md:h-8",
               CONTROL_FOCUS_CLASSES,
+              "first:rounded-s-[inherit] last:rounded-e-[inherit]",
               pressed ? "bg-ink text-ground" : "text-ink hover:bg-raised",
             )}
           >
+            {marker ? (
+              <span
+                aria-hidden="true"
+                data-importance-marker={marker}
+                className={clsx(
+                  "size-2",
+                  marker === "high" ? "border-2 border-high" : "border border-transparent bg-crit",
+                  pressed && "outline outline-1 outline-ground",
+                )}
+              />
+            ) : null}
             {label}
             {withCounts ? (
               <span className="font-mono font-normal">
