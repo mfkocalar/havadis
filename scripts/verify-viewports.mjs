@@ -3,8 +3,9 @@
  *
  * Runs the Verification Contract from 04-UI-SPEC.md against `next start` in
  * Chromium at six widths (360, 390, 768, 1024, 1280, 1440) and prints one
- * PASS / FAIL / SKIP line per check. Checks: no sideways scroll, manifest row
- * columns, the self-contained pill scroller below 1024px and the side rail
+ * PASS / FAIL / SKIP line per check. Checks: no sideways scroll, row-grid (each
+ * row a two-column grid), the two-line title-clamp,
+ * the self-contained pill scroller below 1024px and the side rail
  * from 1024px (D-11), tap-target sizes, sticky strip height and pinning,
  * focus never hidden under the strip or rail (WCAG 2.2 SC 2.4.11), relative "Updated" text after hydration (D-13), zero network
  * requests while filtering and expanding (FILTER-01), and a clean console.
@@ -219,7 +220,7 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
       (await page.locator(BAR_SEL).count()) === 0 ? null : "filter bar rendered in the empty state",
     );
     for (const c of [
-      "no-horizontal-overflow", "row-columns", "pill-row", "tap-targets", "title-clamp", "bar-height",
+      "no-horizontal-overflow", "row-grid", "pill-row", "tap-targets", "title-clamp", "bar-height",
       "sticky", "focus-not-obscured", "hydrated-updated", "filter-zero-network",
       "expander-zero-network",
     ]) {
@@ -254,19 +255,16 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
     return bad.length ? `${bad.length} clipped: ${bad.slice(0, 3).join(" | ")}` : null;
   });
 
-  // b. manifest row columns: every story is one row whose grid folds to 2
-  // columns below 768px, 3 below 1280px and 5 (placard, story, signals, age,
-  // actions) from 1280px (ArticleCard ROW_GRID).
-  await check(name, "row-columns", async () => {
-    const want = width < 768 ? 2 : width < 1280 ? 3 : 5;
+  // b. row grid: every story row is a two-column grid (content and actions) at
+  // every width (ArticleCard, D-05).
+  await check(name, "row-grid", async () => {
     const cols = await page.$$eval(`${SECTION_SEL} article`, (els) =>
       els
         .filter((el) => el.getClientRects().length > 0)
         .map((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length),
     );
-    const bad = cols.filter((c) => c !== want);
     if (cols.length === 0) return "no visible article rows";
-    return bad.length ? `expected ${want} columns, got [${[...new Set(cols)].join(",")}]` : null;
+    return cols.some((c) => c !== 2) ? `expected 2 columns, got [${[...new Set(cols)].join(",")}]` : null;
   });
 
   // c. pill row
@@ -300,8 +298,8 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
     return smallTargets(page);
   });
 
-  // d2. title clamp: the element carrying the three-line clamp must not be
-  // taller than three of its own line heights.
+  // d2. title clamp: the element carrying the two-line clamp must not be
+  // taller than two of its own line heights (the headline is locked at two, D-42).
   await check(name, "title-clamp", async () => {
     const r = await page.evaluate(() => {
       const titles = [...document.querySelectorAll("article h3")].filter(
@@ -311,17 +309,17 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
       let checked = 0;
       for (const h of titles) {
         const clamp = [h, ...h.querySelectorAll("a")].find(
-          (el) => getComputedStyle(el).webkitLineClamp === "3",
+          (el) => getComputedStyle(el).webkitLineClamp === "2",
         );
         if (!clamp) {
-          bad.push(`no element with line-clamp 3: ${h.textContent.slice(0, 30)}`);
+          bad.push(`no element with line-clamp 2: ${h.textContent.slice(0, 30)}`);
           continue;
         }
         checked += 1;
         const cs = getComputedStyle(clamp);
         const lh = parseFloat(cs.lineHeight);
-        if (clamp.clientHeight > 3 * lh + 1) {
-          bad.push(`${clamp.clientHeight}px > 3 x ${lh}px: ${h.textContent.slice(0, 30)}`);
+        if (clamp.clientHeight > 2 * lh + 1) {
+          bad.push(`${clamp.clientHeight}px > 2 x ${lh}px: ${h.textContent.slice(0, 30)}`);
         }
       }
       return { bad, checked, n: titles.length };
@@ -480,7 +478,7 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
       document.querySelectorAll("[data-overflow]").forEach((el) => el.removeAttribute("hidden"));
       const titles = [...document.querySelectorAll("article h3")];
       const clampEl = (h) =>
-        [h, ...h.querySelectorAll("a")].find((el) => getComputedStyle(el).webkitLineClamp === "3") ?? h;
+        [h, ...h.querySelectorAll("a")].find((el) => getComputedStyle(el).webkitLineClamp === "2") ?? h;
       const clamped = titles.filter((h) => {
         const el = clampEl(h);
         return el.scrollHeight - el.clientHeight > 1;

@@ -1,4 +1,3 @@
-import { Fragment } from "react";
 import {
   CVE_LINK_CLASSES,
   EPSS_CLASSES,
@@ -8,12 +7,11 @@ import {
   SEVERITY_TAG_CLASSES,
   UNKNOWN_TOKEN_CLASSES,
 } from "@/lib/cveChipStyles";
-import { planSignalTags, type CveSignals, type SignalContext, type SignalTag } from "@/lib/signalTags";
-import type { CveEnrichment } from "@/lib/types";
+import type { CveSignals, SignalTag } from "@/lib/signalTags";
 
 /**
- * CVE links and their signal tags in an `ArticleCard`'s signal cell (ENR-14,
- * D-18 to D-23). A Server Component: plain JSX text only (T-01-07), no raw-HTML
+ * CVE links and their signal tags in an `ArticleCard`'s meta strip and CVE
+ * panel (ENR-14, D-18 to D-23). A Server Component: plain JSX text only (T-01-07), no raw-HTML
  * prop. Every `href` comes from `planSignalTags`, which takes it from
  * `planCveChips`/`nvdUrl` (T-03-11); a tag is never a link. Every word comes
  * from the fixed vocabulary in `signalTags.ts`. No tag carries a hue.
@@ -71,31 +69,6 @@ export function CveSignalRun({ cve }: { cve: CveSignals }) {
       {cve.tags.map((tag, i) => (
         <SignalTagView key={`${tag.signal}-${i}`} tag={tag} />
       ))}
-    </>
-  );
-}
-
-export function CveChips({
-  cves,
-  byCve,
-  signals,
-}: {
-  cves: string[];
-  byCve?: Readonly<Record<string, CveEnrichment>>;
-  signals: SignalContext;
-}) {
-  const plan = planSignalTags(cves, byCve, signals);
-  if (plan.strongest === null) return null;
-
-  return (
-    <>
-      <CveSignalRun cve={plan.strongest} />
-      {plan.others.map((cve) => (
-        <Fragment key={cve.id}>
-          <CveSignalRun cve={cve} />
-        </Fragment>
-      ))}
-      {plan.overflow > 0 ? <span className="text-meta text-ink-subtle">{`and ${plan.overflow} more`}</span> : null}
     </>
   );
 }

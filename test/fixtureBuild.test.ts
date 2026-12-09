@@ -164,11 +164,13 @@ test("at least two section expanders and seven distinct sections render", (t) =>
   assert.equal(sections.size, 7);
 });
 
-test("the story with an empty summary renders no summary paragraph", (t) => {
+test("no row renders a summary paragraph", (t) => {
   if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
-  const chunk = articleChunks(mainHtml(html)).find((c) => c.includes(`>${FIXTURE_EMPTY_SUMMARY_TITLE}<`));
-  assert.ok(chunk, "empty-summary story is not rendered");
-  assert.ok(!chunk.includes("line-clamp-2"), "the summary paragraph rendered for an empty summary");
+  const main = mainHtml(html);
+  assert.ok(articleChunks(main).some((c) => c.includes(`>${FIXTURE_EMPTY_SUMMARY_TITLE}<`)), "empty-summary story is not rendered");
+  for (const summary of ["A fictional write-up of a fictional vulnerability", "A fictional write-up of two fictional flaws"]) {
+    assert.ok(!main.includes(summary), `a summary renders: ${summary}`);
+  }
 });
 
 /** The text of the "Also mentions" line in one article chunk, or null (ENR-09). */
@@ -279,7 +281,7 @@ test("the critique stories show their sentence under the title, with the exact c
   const chunk = articleChunks(mainHtml(html)).find((c) => c.includes(FIXTURE_KEV_CRITIQUE_TITLE)) ?? "";
   const tag = chunk.match(/<p data-why-it-matters[^>]*>/)?.[0] ?? "";
   assert.match(tag, /class="mt-1 max-w-prose text-meta text-ink-muted break-words"/);
-  assert.doesNotMatch(tag, /red|accent|line-clamp/);
+  assert.doesNotMatch(tag, /crit|high|identity|accent|line-clamp/);
 });
 
 test("a normal story renders no sentence line and no placeholder", (t) => {
