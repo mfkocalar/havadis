@@ -6,7 +6,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev -p 4000",
-    "build": "next build",
+    "build": "next build && node --experimental-strip-types scripts/check-built-seo.mjs",
     "build:fixture": "rm -rf .next && HAVADIS_FIXTURE_EDITION=1 HAVADIS_FIXTURE_LOCAL=1 next build",
     "verify:viewports": "HAVADIS_FIXTURE_EDITION=1 HAVADIS_FIXTURE_LOCAL=1 node --experimental-strip-types scripts/verify-viewports.mjs",
     "start": "next start -p 4000",

@@ -5,14 +5,17 @@
  * network, so a CI build needs no upstream and the viewport check measures
  * stable content.
  *
- * Allow-list, not deny-list. The switch is honoured only when
+ * Allow-list first. The switch is honoured only when
  * `GITHUB_ACTIONS` is exactly "true" (the CI runner) or `HAVADIS_FIXTURE_LOCAL`
  * is exactly "1" (set only by the `build:fixture` npm script). Every other
  * environment that carries the switch throws `FIXTURE_GUARD_MESSAGE`. There is
- * no deny-list because none is reliable: Vercel sets `CI=1`, its `VERCEL_*`
+ * no broad deny-list because none is reliable: Vercel sets `CI=1`, its `VERCEL_*`
  * system variables are optional, and developer shells export unrelated
- * `VERCEL_*` names. So this file never reads `CI`, `NODE_ENV` or a `VERCEL`
- * variable, and never matches a variable name by prefix.
+ * `VERCEL_*` names. So this file never reads `CI` or `NODE_ENV` and never
+ * matches a variable name by prefix. The one extra fail-closed rule (MOB-01,
+ * Phase 27): `VERCEL_ENV` exactly "production" throws even when an opt-in is
+ * set, so a production build can never carry the fixture edition, even on a
+ * runner that also sets an opt-in. It is an exact match on one name.
  *
  * The switch must only ever be set on a build step or the viewport job, never
  * for the whole `npm test` process: the unit tests rely on the guard staying
@@ -47,6 +50,7 @@ export const FIXTURE_GUARD_MESSAGE =
  */
 export function fixtureEditionEnabled(env: Record<string, string | undefined> = process.env): boolean {
   if (env[FIXTURE_SWITCH] !== "1") return false;
+  if (env.VERCEL_ENV === "production") throw new Error(FIXTURE_GUARD_MESSAGE);
   if (env.GITHUB_ACTIONS === "true" || env[FIXTURE_LOCAL_OPT_IN] === "1") return true;
   throw new Error(FIXTURE_GUARD_MESSAGE);
 }

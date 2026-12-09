@@ -24,6 +24,7 @@ const LOCAL = "HAVADIS_FIXTURE_LOCAL";
 const allowed: Array<[string, Env]> = [
   ["switch 1 with GITHUB_ACTIONS true", { [SWITCH]: "1", GITHUB_ACTIONS: "true" }],
   ["switch 1 with HAVADIS_FIXTURE_LOCAL 1", { [SWITCH]: "1", [LOCAL]: "1" }],
+  ["VERCEL_ENV preview with HAVADIS_FIXTURE_LOCAL 1 (only production is refused)", { [SWITCH]: "1", [LOCAL]: "1", VERCEL_ENV: "preview" }],
   [
     "an unrelated VERCEL_ variable beside the local opt-in (no prefix matching)",
     { [SWITCH]: "1", [LOCAL]: "1", VERCEL_PLUGIN_BOOTSTRAP_HINTS: "x" },
@@ -42,6 +43,8 @@ const throwing: Array<[string, Env]> = [
   ["VERCEL 1", { [SWITCH]: "1", VERCEL: "1" }],
   ["VERCEL_ENV production", { [SWITCH]: "1", VERCEL_ENV: "production" }],
   ["VERCEL_ENV production with CI 1", { [SWITCH]: "1", VERCEL_ENV: "production", CI: "1" }],
+  ["VERCEL_ENV production with GITHUB_ACTIONS true", { [SWITCH]: "1", VERCEL_ENV: "production", GITHUB_ACTIONS: "true" }],
+  ["VERCEL_ENV production with HAVADIS_FIXTURE_LOCAL 1", { [SWITCH]: "1", VERCEL_ENV: "production", [LOCAL]: "1" }],
   ["GITHUB_ACTIONS false", { [SWITCH]: "1", GITHUB_ACTIONS: "false" }],
   ["GITHUB_ACTIONS 1 (not exact)", { [SWITCH]: "1", GITHUB_ACTIONS: "1" }],
   ["HAVADIS_FIXTURE_LOCAL true (not exact)", { [SWITCH]: "1", [LOCAL]: "true" }],
