@@ -40,7 +40,8 @@ jobs:
   viewports:
     name: Viewport check at six widths (fixture edition)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Three builds and three viewport passes (default, outage, empty).
+    timeout-minutes: 25
     env:
       SITE_URL: https://havadis-news.vercel.app
     steps:
@@ -61,9 +62,8 @@ jobs:
           HAVADIS_FIXTURE_EDITION: "1"
       # The outage and empty fixture variants (D-37): the variant switch is set on
       # these build and check steps only, never on the check job or on npm test.
-      # Each variant build starts from a clean .next: the fixture data cache in
-      # .next/cache is keyed without the variant, so a reused cache would serve
-      # the previous build's edition.
+      # Each variant build also starts from a clean .next, although the fixture
+      # data cache key now names the variant.
       - run: rm -rf .next && npm run build
         env:
           HAVADIS_FIXTURE_EDITION: "1"
