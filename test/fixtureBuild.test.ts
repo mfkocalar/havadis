@@ -453,3 +453,23 @@ test("the table sorts from its headers and a Sort by group, importance first", (
   );
   assert.deepEqual(pressed, { Importance: "true", EPSS: "false", CVSS: "false" });
 });
+
+test("the count strip shows four tiles whose Critical and High values match the story rows", (t) => {
+  if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
+  const main = mainHtml(html);
+  const at = main.indexOf("data-count-strip");
+  assert.ok(main.indexOf("data-console-header") < at && at < main.indexOf("data-table-bar"), "between the console header and the table bar");
+  const strip = main.match(/<section\b[^>]*aria-label="Counts"[^>]*data-count-strip[\s\S]*?<\/section>/)![0];
+  assert.doesNotMatch(strip, /<svg\b/, "no sparkline");
+  const tiles = [...strip.matchAll(/<div\b[^>]*\sdata-count="(\w+)"[\s\S]*?<\/dd>/g)];
+  assert.deepEqual(tiles.map((m) => m[1]), ["critical", "high", "kev", "recent"]);
+  const value = (key: string) => tiles.find((m) => m[1] === key)![0].match(/<dd\b[^>]*>(\d+)<\/dd>/)?.[1];
+  const bodies = storyChunks(main);
+  const inBand = (band: string) => bodies.filter((c) => new RegExp(`\\sdata-importance="${band}"`).test(c)).length;
+  assert.equal(Number(value("critical")), inBand("critical"));
+  assert.equal(Number(value("high")), inBand("high"));
+  assert.match(value("kev") ?? "", /^\d+$/, "the default fixture's KEV value is an integer");
+  assert.ok(Number(value("recent")) <= bodies.length, "recent is at most the story count");
+  assert.match(strip, /data-importance-stat="critical"/);
+  assert.match(strip, /data-importance-stat="high"/);
+});

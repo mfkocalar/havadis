@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { getFrontPageData } from "@/lib/snapshot";
 import { ArticleCard } from "@/components/ArticleCard";
 import { EmptyState } from "@/components/EmptyState";
+import { CountStrip } from "@/components/CountStrip";
 import { ConsoleHeader, FilteredEmpty, KeysLine, TableBar, type TriageArticle } from "@/components/TableToolbar";
 import { FrontPageFilter } from "@/components/FrontPageFilter";
 import { TopicRail } from "@/components/TopicRail";
@@ -10,7 +11,7 @@ import { TriageKeys } from "@/components/TriageKeys";
 import { cvssUnavailableCount, enrichmentNoticeLines } from "@/lib/enrichment/enrich";
 import { SECTION_DISPLAY_ORDER } from "@/lib/config/sections";
 import { signalContext } from "@/lib/signalTags";
-import { tableRows } from "@/lib/storyTable";
+import { countStrip, tableRows } from "@/lib/storyTable";
 import type { FilterPill } from "@/lib/sectionFilter";
 
 export const metadata: Metadata = {
@@ -35,7 +36,7 @@ export const metadata: Metadata = {
  * edition (classification, ranking, dedupe stay upstream pipeline
  * concerns, not this file's). Otherwise this page lays the front page out as
  * one console: the topic rail beside main, and in main the console header, the
- * table bar, then one story table with one tbody per story in importance order
+ * count strip (edition-wide totals, ignoring filters), the table bar, then one story table with one tbody per story in importance order
  * (Critical, High, Normal; ties keep the edition's order, `tableRows`) and the
  * keys line below it. Nothing is sticky except the rail from 1024 px. Filtering (D-09) is purely client-side: every story stays in
  * the server-rendered HTML and `CardShell` only toggles the `hidden` attribute
@@ -121,6 +122,7 @@ export default async function Home() {
               new Set(result.sections.flatMap((group) => group.articles.flatMap((a) => [a.source, ...a.members.map((m) => m.source)]))).size
             }
           />
+          <CountStrip counts={countStrip(result.articles, enrichment.byCve, enrichment.health, result.generatedAt)} />
           <TableBar articles={triageArticles} />
           <FilteredEmpty articles={triageArticles} />
 

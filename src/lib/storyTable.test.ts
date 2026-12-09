@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { IMPORTANCE_RANK, sortRows, tableRows, type TableRow } from "./storyTable.ts";
-import type { CveEnrichment, Importance } from "./types.ts";
+import { IMPORTANCE_RANK, countStrip, sortRows, tableRows, type TableRow } from "./storyTable.ts";
+import type { CveEnrichment, EnrichmentHealth, Importance } from "./types.ts";
 
 const story = (id: string, importance: Importance, cves: string[] = []) => ({ id, importance, cves });
 
@@ -85,4 +85,73 @@ test("sortRows does not mutate its input", () => {
   const rows = [row("a", 0.1, 1), row("b", 0.9, 9)];
   sortRows(rows, "epss");
   assert.deepEqual(rows.map((r) => r.id), ["a", "b"]);
+});
+
+const GEN = "2026-12-09T12:00:00.000Z";
+const okHealth = { kev: { status: "ok" as const, fetchedAt: GEN } } as EnrichmentHealth;
+const listed = (added: string): CveEnrichment["kev"] => ({ state: "listed", added, due: "2027-01-01", ransomware: false });
+const strip = (id: string, importance: Importance, cves: string[] = [], publishedAt = "2026-01-01T00:00:00Z") => ({
+  id,
+  importance,
+  cves,
+  publishedAt,
+});
+
+test("countStrip: critical and high count their own bands, high excludes critical", () => {
+  const c = countStrip([strip("a", "critical"), strip("b", "high"), strip("c", "high"), strip("d", "normal")], {}, okHealth, GEN);
+  assert.equal(c.critical, 1);
+  assert.equal(c.high, 2);
+});
+
+test("countStrip: recent counts publishedAt at or after generatedAt minus 24 hours", () => {
+  const c = countStrip(
+    [
+      strip("exact", "normal", [], "2026-12-08T12:00:00.000Z"),
+      strip("late", "normal", [], "2026-12-08T12:00:00.001Z"),
+      strip("early", "normal", [], "2026-12-08T11:59:59.999Z"),
+    ],
+    {},
+    okHealth,
+    GEN,
+  );
+  assert.equal(c.recent, 2);
+});
+
+test("countStrip: kev counts distinct listed CVEs added from the UTC date minus 6 days, once when shared", () => {
+  const byCve = {
+    "CVE-2099-0001": entry({ kev: listed("2026-12-03") }), // boundary: 12-09 minus 6 days
+    "CVE-2099-0002": entry({ kev: listed("2026-12-02") }), // too old
+    "CVE-2099-0003": entry({ kev: { state: "not-listed" } }),
+    "CVE-2099-0004": entry({ kev: listed("2026-12-09") }),
+  };
+  const c = countStrip(
+    [
+      strip("a", "critical", ["CVE-2099-0001", "CVE-2099-0002"]),
+      strip("b", "critical", ["CVE-2099-0001", "CVE-2099-0003"]),
+      strip("c", "high", ["CVE-2099-0004"]),
+    ],
+    byCve,
+    okHealth,
+    GEN,
+  );
+  assert.equal(c.kev, 2);
+});
+
+test("countStrip: kev is 0, not null, when KEV is healthy and nothing is recent", () => {
+  assert.equal(countStrip([strip("a", "normal", ["CVE-2099-0003"])], { "CVE-2099-0003": entry() }, okHealth, GEN).kev, 0);
+});
+
+test("countStrip: kev is null when KEV health is stale or unavailable", () => {
+  const byCve = { "CVE-2099-0001": entry({ kev: listed("2026-12-09") }) };
+  for (const status of ["stale", "unavailable"] as const) {
+    const health = { kev: { status, fetchedAt: null } } as EnrichmentHealth;
+    assert.equal(countStrip([strip("a", "critical", ["CVE-2099-0001"])], byCve, health, GEN).kev, null, status);
+  }
+});
+
+test("countStrip: kev is null when a subject CVE has no entry or an unavailable KEV state", () => {
+  const stories = [strip("a", "critical", ["CVE-2099-0001"])];
+  assert.equal(countStrip(stories, {}, okHealth, GEN).kev, null, "missing entry");
+  assert.equal(countStrip(stories, undefined, okHealth, GEN).kev, null, "no map");
+  assert.equal(countStrip(stories, { "CVE-2099-0001": entry({ kev: { state: "unavailable" } }) }, okHealth, GEN).kev, null, "unavailable");
 });
