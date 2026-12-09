@@ -3,7 +3,7 @@
 <a href="https://havadis-news.vercel.app"><img src="docs/images/banner.png" alt="Havadis: the day's security news, triaged like a hazard manifest" width="100%"></a>
 
 **A public, source-independent daily security newspaper for security practitioners.**<br>
-51 curated feeds, deduplicated, scored and sorted into seven urgency-ordered sections. No accounts, no database, no tracking cookies; aggregate page views are counted with cookieless Vercel Web Analytics.
+80 curated feeds, deduplicated, scored and sorted into seven urgency-ordered sections. No accounts, no database, no tracking cookies; aggregate page views are counted with cookieless Vercel Web Analytics.
 
 [![Live site](https://img.shields.io/badge/live-havadis--news.vercel.app-f97316?style=flat-square)](https://havadis-news.vercel.app)
 [![CI](https://img.shields.io/github/actions/workflow/status/mfkocalar/havadis/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/mfkocalar/havadis/actions/workflows/ci.yml)
@@ -37,7 +37,7 @@ Security news is scattered across vendor blogs, CERTs, government advisories and
 <summary><b>Full feature reference</b></summary>
 
 
-- **51 curated sources** (government, national and EU CERT advisories, vendor security advisories, threat-research labs, security research, enterprise security, threat intelligence, tech and executive news), fetched in parallel. One failing feed never takes the page down.
+- **80 curated sources** (government, national and EU CERT advisories, vendor security advisories, threat-research labs, security research, enterprise security, threat intelligence, tech and executive news), fetched in parallel. One failing feed never takes the page down.
 - **Source-type label** on every story (News, Research, Vendor, CERT, Government, Advisory), set per source in config.
 - **Per-type lookback:** CERT, government, vendor and advisory items stay for 72 hours; news and research items for 24 hours. Low-cadence advisory feeds (CERT-EU, NCSC-UK) often have nothing inside the window on a given day, which is expected.
 - **Story clustering:** copies of one story, matched by canonical URL, a shared subject CVE or similar headlines within 48 hours, each compared with the story's earliest copy, become one card. The most trusted copy leads (advisory or CERT, then research or vendor, then news; ties go to the earliest; a rewriter site never leads while another source has the story). The others are listed as "also reported by" with the number of independent publishers, where one publisher's several feeds count once and rewriter sites are not counted. Roundups (more than 3 named CVEs, or a roundup-shaped title such as a count of fixes or a dated "December 2026 Patch Tuesday" release) never join or lead a story, while a single-flaw story that mentions Patch Tuesday still clusters. A story keeps one id, from its earliest copy, as its RSS/JSON guid and its read/flag key. That id changes (so the item re-posts once in feed readers) only when the earliest copy leaves the lookback window or when a copy with an earlier publication time joins the story later and becomes its earliest copy.
@@ -98,7 +98,7 @@ curl -s https://havadis-news.vercel.app/feed/critical.json | jq '.items[] | {tit
 ## How it works
 
 ```
-51 RSS/Atom feeds
+80 RSS/Atom feeds
    → fetchSource (validated redirects, size cap, per-source timeout)
    → normalize → per-source lookback (72h cert/government/vendor/advisory, 24h news/research) → cluster → classify + CVEs + importance → rank → group by section
    → one cached edition (src/lib/snapshot.ts, 900 s) ─┐

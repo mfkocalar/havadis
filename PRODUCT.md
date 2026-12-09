@@ -12,7 +12,7 @@ Security practitioners (analysts, vulnerability managers, CERT/SOC staff, securi
 
 ## Product Purpose
 
-Havadis is a public, source-independent daily security newspaper. It aggregates 29 curated cybersecurity feeds, groups each story's copies into one card that lists the other outlets, sorts them into urgency-ordered sections, and scores each item's importance so a practitioner can triage the day's security news in one fast page. No accounts, no database. Success is a reader who finishes their triage pass quickly and is confident they did not miss something critical.
+Havadis is a public, source-independent daily security newspaper. It aggregates 80 curated cybersecurity feeds, groups each story's copies into one card that lists the other outlets, sorts them into urgency-ordered sections, and scores each item's importance so a practitioner can triage the day's security news in one fast page. No accounts, no database. Success is a reader who finishes their triage pass quickly and is confident they did not miss something critical.
 
 ## Positioning
 
@@ -40,7 +40,7 @@ Source-independent aggregation with deterministic, explained triage: every item 
 
 ## Evidence on Hand
 
-Live feed data from the 29 sources, CISA KEV catalogue and FIRST EPSS. No testimonials, user counts or press; do not invent them.
+Live feed data from the 80 sources, CISA KEV catalogue and FIRST EPSS. No testimonials, user counts or press; do not invent them.
 
 ## Product Principles
 
