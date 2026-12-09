@@ -49,7 +49,9 @@ export function builtSeoProblems(robots: string, sitemap: string, env: Env = pro
   const problems: string[] = [];
   const production = env.VERCEL_ENV === "production";
   const hasOrigin = production || Boolean(env.SITE_URL?.trim());
-  const origin = new URL(siteUrl(env as NodeJS.ProcessEnv));
+  // The generators build URLs from this raw string, so the expected lines do too.
+  const base = siteUrl(env as NodeJS.ProcessEnv);
+  const origin = new URL(base);
 
   // The sitemap namespace is an http URL that belongs to no page.
   const urls = (robots + "\n" + sitemap.replace(/\sxmlns(:\w+)?="[^"]*"/g, "")).match(/https?:\/\/[^\s<"']+/g) ?? [];
@@ -66,10 +68,10 @@ export function builtSeoProblems(robots: string, sitemap: string, env: Env = pro
     const locs = [...sitemap.matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1]);
     if (!lines.includes("Allow: /")) problems.push("production robots.txt lacks the line Allow: /");
     if (lines.includes("Disallow: /")) problems.push("production robots.txt disallows everything");
-    if (sitemapLines.length !== 1 || sitemapLines[0] !== `Sitemap: ${origin.origin}/sitemap.xml`) {
+    if (sitemapLines.length !== 1 || sitemapLines[0] !== `Sitemap: ${base}/sitemap.xml`) {
       problems.push("production robots.txt must hold exactly one Sitemap line for the SITE_URL origin");
     }
-    if (locs.join("\n") !== SITEMAP_PATHS.map((p) => origin.origin + p).join("\n")) {
+    if (locs.join("\n") !== SITEMAP_PATHS.map((p) => base + p).join("\n")) {
       problems.push("production sitemap.xml must list the four pages on the SITE_URL origin, in order");
     }
   } else {

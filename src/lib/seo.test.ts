@@ -91,6 +91,15 @@ test("builtSeoProblems: a production-shaped pair has no problem", () => {
   assert.deepEqual(builtSeoProblems(prodRobots(), GOOD_SITEMAP, PROD), []);
 });
 
+test("builtSeoProblems: a production pair generated from a non-normalised SITE_URL has no problem", () => {
+  for (const SITE_URL of ["https://Havadis-News.vercel.app", "https://havadis-news.vercel.app:443", "https://havadis-news.vercel.app/news"]) {
+    const env: Env = { VERCEL_ENV: "production", SITE_URL };
+    const robots = robotsFor(env);
+    const robotsTxt = `User-Agent: *\nAllow: /\n\nSitemap: ${robots.sitemap}\n`;
+    assert.deepEqual(builtSeoProblems(robotsTxt, sitemapXml(sitemapFor(env).map((e) => e.url)), env), [], SITE_URL);
+  }
+});
+
 test("builtSeoProblems: production rejects localhost, a preview host, a missing Sitemap line and Disallow: /", () => {
   const bad = (robots: string, sitemap = GOOD_SITEMAP) => builtSeoProblems(robots, sitemap, PROD);
   assert.ok(bad(prodRobots("Sitemap: http://localhost:4000/sitemap.xml")).length > 0);
