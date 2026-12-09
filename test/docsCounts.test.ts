@@ -36,3 +36,42 @@ for (const [file, text] of Object.entries(countDocs)) {
     }
   });
 }
+
+// JSX wraps long sentences across lines, so compare on collapsed whitespace.
+const about = read("src/app/about/page.tsx").replace(/\s+/g, " ");
+const prose: Record<string, string> = {
+  "README.md": countDocs["README.md"],
+  "PRODUCT.md": countDocs["PRODUCT.md"],
+  "src/app/about/page.tsx": about,
+};
+
+test("About renders the registry length at build time", () => {
+  assert.match(about, /\{SOURCES\.length\}/);
+});
+
+test("About names the five health states and the three importance bands", () => {
+  for (const word of ["Healthy", "Quiet", "Backing off", "Degraded", "Unknown", "Critical", "High", "Normal"]) {
+    assert.ok(about.includes(word), `about/page.tsx must describe "${word}"`);
+  }
+});
+
+test("About says reader marks stay in the browser", () => {
+  assert.match(about, /browser/);
+  assert.match(about, /never sent to Havadis/);
+});
+
+for (const [file, text] of Object.entries(prose)) {
+  if (file === "src/app/about/page.tsx" || file === "README.md" || file === "PRODUCT.md") {
+    test(`${file}: analytics disclosed in Vercel's terms`, () => {
+      assert.ok(text.includes("Vercel Web Analytics"), `${file} must name Vercel Web Analytics`);
+      assert.ok(text.includes("24 hours"), `${file} must state the 24 hour hash lifetime`);
+    });
+  }
+  test(`${file}: no privacy overclaim`, () => {
+    assert.doesNotMatch(text, /no personal data|anonymous/i, `${file} overclaims privacy (D-38)`);
+  });
+}
+
+test("README says flags and read marks stay in the browser", () => {
+  assert.match(countDocs["README.md"], /never sent to Havadis/);
+});

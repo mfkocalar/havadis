@@ -18,6 +18,8 @@ Havadis is a public, source-independent daily security newspaper. It aggregates 
 
 Source-independent aggregation with deterministic, explained triage: every item carries its importance (Critical / High / Normal) with the reason, CVE chips linked to NVD, and exploitation signals (CISA KEV date, FIRST EPSS probability). The page never claims a CVE is safe or unexploited; unavailable data is shown as unavailable.
 
+Importance bands: Critical is known exploitation (a CISA KEV listing from the last 30 days, or an authority saying the flaw is exploited), High is a strong signal (an older KEV listing, a public proof of concept, an EPSS probability of 10% or more, or CVSS 9.0 or higher), Normal is everything else. Source health states on the sources page: Healthy, Quiet (nothing new for longer than the feed's own usual gap), Backing off (the last fetch failed or was refused), Degraded (three failures in a row, or no success for 72 hours) and Unknown (no health record). A source is never switched off automatically.
+
 ## Operating Context
 
 - Read once a day, typically in the morning, on desktop and on phones (verified 360px to 1440px).
@@ -32,6 +34,10 @@ Source-independent aggregation with deterministic, explained triage: every item 
 - Sections of 9+ articles show 6 then an expander.
 - Front page must stay a statically prerendered route with a 900-second ISR window: no request-time APIs. Client components receive only opaque ids, closed enums, counts and timestamps, never feed text.
 - Stack: Next.js 16 App Router, React 19, Tailwind CSS 4. Hosted on Vercel Hobby.
+
+## Analytics
+
+Havadis counts page views with Vercel Web Analytics, which uses no third-party cookies: a visit is counted with a hash created from the request, and that hash is discarded after 24 hours. Use Vercel's own terms when describing it, and never claim more than Vercel's privacy page states.
 
 ## Brand Commitments
 

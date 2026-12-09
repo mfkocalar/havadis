@@ -31,6 +31,57 @@ export default function AboutPage() {
         no tracking cookies.
       </p>
 
+      <h2 className={`${H2}`}>Importance</h2>
+      <p className={`mt-4 ${BODY}`}>
+        Every story is placed in one of three bands by fixed rules, not by a model.
+      </p>
+      <ul className={`mt-4 list-disc space-y-2 pl-6 ${BODY}`}>
+        <li>
+          Critical: known exploitation, such as a CVE added to CISA&apos;s Known Exploited
+          Vulnerabilities (KEV) catalog in the last 30 days, or an authority saying the flaw is
+          being exploited.
+        </li>
+        <li>
+          High: strong signals, such as an older KEV listing, a published proof of concept, an
+          EPSS exploitation probability of 10% or more, or a CVSS score of 9.0 or higher.
+        </li>
+        <li>Normal: everything else.</li>
+      </ul>
+      <p className={`mt-4 ${BODY}`}>
+        Critical and High rows carry a one-sentence reason. When the data behind a signal is
+        unavailable, the page says so and never treats it as safe.
+      </p>
+
+      <h2 className={`${H2}`}>Source health</h2>
+      <p className={`mt-4 ${BODY}`}>
+        Each source shows one of five states on the{" "}
+        <Link href="/sources" className={LINK}>
+          sources page
+        </Link>
+        .
+      </p>
+      <ul className={`mt-4 list-disc space-y-2 pl-6 ${BODY}`}>
+        <li>Healthy: fetched without problems and posting as usual.</li>
+        <li>
+          Quiet: fetched without problems, but nothing new for longer than the feed&apos;s own
+          usual gap.
+        </li>
+        <li>Backing off: the last fetch failed or was refused, so Havadis waits longer before retrying.</li>
+        <li>
+          Degraded: three failures in a row, or no success for 72 hours. Havadis keeps trying and
+          never switches a source off by itself.
+        </li>
+        <li>Unknown: no health record yet, or health data is not available.</li>
+      </ul>
+
+      <h2 className={`${H2}`}>Privacy</h2>
+      <p className={`mt-4 ${BODY}`}>
+        Havadis counts page views with Vercel Web Analytics. It uses no third-party cookies: a
+        visit is counted with a hash created from the request, and that hash is discarded after
+        24 hours. Flags and read marks are stored only in your own browser and are never sent to
+        Havadis.
+      </p>
+
       <h2 className={`${H2}`}>HavadisBot</h2>
       <p className={`mt-4 ${BODY}`}>
         HavadisBot is the crawler behind the front page. It fetches only the public RSS or
