@@ -15,6 +15,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { siteUrl } from "../src/lib/config/site.ts";
+import { SITEMAP_PATHS } from "../src/lib/seo.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BUILT_APP = path.join(ROOT, ".next/server/app");
@@ -326,4 +327,27 @@ test("the masthead tagline moved to the meta description and /about (D-28)", () 
     builtHtml("about").includes("source-independent security newspaper"),
     "/about keeps its source-independent security newspaper sentence",
   );
+});
+
+function builtBody(name: string): string {
+  return readFileSync(path.join(BUILT_APP, name), "utf8");
+}
+
+test("the built sitemap lists the four public pages on SITE_URL, in order, and never localhost", () => {
+  const body = builtBody("sitemap.xml.body");
+  const locs = [...body.matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1]);
+  assert.ok(!body.includes("<lastmod>"), "no lastmod");
+  if (!process.env.SITE_URL?.trim()) {
+    assert.deepEqual(locs, [], "no SITE_URL: the sitemap is empty");
+    return;
+  }
+  const origin = new URL(siteUrl()).origin;
+  assert.deepEqual(
+    locs,
+    SITEMAP_PATHS.map((p) => siteUrl() + p),
+  );
+  for (const loc of locs) {
+    assert.equal(new URL(loc).origin, origin);
+    assert.ok(!/localhost|127\.0\.0\.1/.test(loc), `sitemap names localhost: ${loc}`);
+  }
 });
