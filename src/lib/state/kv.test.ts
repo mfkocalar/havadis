@@ -64,8 +64,12 @@ test("kvMode: development and unset are off, and read-only only with the exact o
   assert.equal(kvMode({ KV_REST_API_URL: "https://kv.invalid", KV_REST_API_TOKEN: "t-rw", [KV_READ_OPT_IN]: "1" }), "off");
 });
 
-test("kvMode: the fixture switch with an allowed environment is off even in production", () => {
-  assert.equal(kvMode({ ...PROD, HAVADIS_FIXTURE_EDITION: "1", HAVADIS_FIXTURE_LOCAL: "1" }), "off");
+test("kvMode: the fixture switch with an allowed environment is off outside production and refused in production", () => {
+  assert.equal(kvMode({ VERCEL_ENV: "preview", HAVADIS_FIXTURE_EDITION: "1", HAVADIS_FIXTURE_LOCAL: "1" }), "off");
+  // MOB-01 (Phase 27): a production build can never carry the fixture edition, so the guard throws.
+  assert.throws(() => kvMode({ ...PROD, HAVADIS_FIXTURE_EDITION: "1", HAVADIS_FIXTURE_LOCAL: "1" }), {
+    message: /HAVADIS_FIXTURE_EDITION=1 is honoured only/,
+  });
 });
 
 test("key names", () => {
