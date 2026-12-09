@@ -12,11 +12,11 @@ import { CONTROL_FOCUS_CLASSES } from "@/lib/filterControlStyles";
 import type { Section } from "@/lib/types";
 
 /**
- * The topic rail (R3-2, sketch 001-A): All stories, the seven sections in
+ * The topic rail: All stories, the seven sections in
  * display order and a Reading list group (Flagged, Unread), each with a count.
  * From 1024 px it is a vertical list pinned beside the story table; below it
  * is one row with its own horizontal scroll, whose scrollbar shows on a mouse or
- * trackpad and stays hidden on touch (WR-01). It replaces the section pills.
+ * trackpad and stays hidden on touch. It replaces the section pills.
  *
  * A press writes the reader store's section selection (`select`), which
  * `CardShell` already turns into the `hidden` attribute on each story's tbody:
