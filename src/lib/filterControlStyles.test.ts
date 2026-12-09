@@ -24,7 +24,6 @@ test("the existing export names are unchanged", () => {
     "PILL_PRESSED_CLASSES",
     "PILL_UNPRESSED_CLASSES",
     "PRESSED_COUNT_TEXT_CLASSES",
-    "READ_ROW_CLASSES",
     "ZERO_COUNT_CONTROL_CLASSES",
   ]);
 });

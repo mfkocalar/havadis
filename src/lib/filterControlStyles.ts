@@ -45,6 +45,3 @@ export const PRESSED_COUNT_TEXT_CLASSES = "text-ground";
  */
 export const ZERO_COUNT_CONTROL_CLASSES =
   "border border-edge text-ink-subtle [&>span:first-child]:grayscale";
-
-/** A row the reader has marked read: its headline drops to muted ink (D-16). */
-export const READ_ROW_CLASSES = "[&_h3_a]:text-ink-muted";
