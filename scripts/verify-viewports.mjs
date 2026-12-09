@@ -7,7 +7,8 @@
  * row a two-column grid), the two-line title-clamp, source-cap (the worst-case
  * Normal row's source name is capped below 768 px, uncapped from it, full name kept),
  * expander-inplace (the every-part row's "+n publishers" and "+k CVEs" open and close their
- * own panel in place: aria-expanded flips, the row's top stays, no request),
+ * own panel in place: aria-expanded flips, the row's top stays, no request; type and time
+ * sit in the strip from 768 px and in the panel's first line below it, D-43),
  * the self-contained pill scroller below 1024px and the side rail
  * from 1024px (D-11), tap-target sizes, sticky strip height and pinning,
  * focus never hidden under the strip or rail (WCAG 2.2 SC 2.4.11), relative "Updated" text after hydration (D-13), zero network
@@ -189,6 +190,25 @@ async function smallTargets(page) {
     TAP_MIN,
   );
   return bad.length ? `${bad.length} interactive element(s) under ${TAP_MIN}px: ${bad.slice(0, 5).join(" | ")}` : null;
+}
+
+/**
+ * D-43: where a row's source type and time sit. `strip` reads the meta strip's own type
+ * and time; `panelId` reads the details line that opens a panel (null when there is none).
+ */
+function rowTypeTime(el, panelId) {
+  const shown = (n) => n !== null && n !== undefined && n.getClientRects().length > 0 && getComputedStyle(n).visibility !== "hidden";
+  const typeIn = (root) =>
+    [...root.querySelectorAll("span.whitespace-nowrap")].find((x) => x.querySelector(".sr-only")?.textContent?.startsWith("Source type"));
+  const strip = el.querySelector("div.flex-wrap");
+  const line = panelId === null ? null : document.getElementById(panelId)?.querySelector("p.md\\:hidden");
+  return {
+    stripType: shown(typeIn(strip)),
+    stripTime: shown(strip.querySelector("time")),
+    lineShown: line ? shown(line) : null,
+    lineType: line ? shown(typeIn(line)) : null,
+    lineTime: line ? shown(line.querySelector("time")) : null,
+  };
 }
 
 async function runConfig(browser, cfg, ctxExtra = {}) {
@@ -538,20 +558,32 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
         if (!(await panelHidden())) return `${key} panel is open before the press`;
         const top = await topOf();
         const before = requests;
+        const narrow = width < 768;
+        const inStrip = await row.evaluate(rowTypeTime, null);
+        if (inStrip.stripType === narrow || inStrip.stripTime === narrow) {
+          return `${key}: at ${width}px the strip shows type ${inStrip.stripType} and time ${inStrip.stripTime}, expected both ${!narrow}`;
+        }
         await press(trigger);
         if ((await trigger.getAttribute("aria-expanded")) !== "true") return `${key} aria-expanded did not become true`;
         if (await panelHidden()) return `${key} panel still hidden after expanding`;
+        const open = await row.evaluate(rowTypeTime, id);
+        if (narrow ? !(open.lineShown && open.lineType && open.lineTime) : open.lineShown !== false) {
+          return `${key}: at ${width}px the panel's details line shown ${open.lineShown}, type ${open.lineType}, time ${open.lineTime}`;
+        }
         if (Math.abs((await topOf()) - top) > 1) return `${key} expanding moved the row's top`;
         await press(trigger);
         if (!(await panelHidden())) return `${key} panel not hidden after collapsing`;
         if (requests !== before) return `${requests - before} network request(s) while expanding ${key}`;
       }
-      const bare = await page.evaluate(() =>
-        [...document.querySelectorAll("article")].some(
-          (a) => a.getClientRects().length > 0 && a.querySelector("button[data-row-expander]") === null,
-        ),
-      );
-      return bare ? null : "every visible row has a trigger: the collapsed majority row is gone";
+      const bare = page
+        .locator("article:visible")
+        .filter({ hasNot: page.locator("button[data-row-expander]") })
+        .first();
+      if ((await bare.count()) === 0) return "every visible row has a trigger: the collapsed majority row is gone";
+      const plain = await bare.evaluate(rowTypeTime, null);
+      return plain.stripType && plain.stripTime
+        ? null
+        : `a row with no trigger hides its type (${plain.stripType}) or time (${plain.stripTime}) at ${width}px`;
     } finally {
       if (wasHidden) await row.evaluate((el) => el.closest("[data-overflow]")?.setAttribute("hidden", ""));
     }

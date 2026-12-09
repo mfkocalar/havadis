@@ -286,6 +286,33 @@ test("each row trigger is collapsed and controls a hidden panel in the server HT
   assert.ok(rowExpander(worst, "publishers") && rowExpander(worst, "cves"), "the worst-case row needs both triggers");
 });
 
+test("below 768 px a row with an expander moves its type and time into the panels, and a row without one keeps them inline (D-43)", (t) => {
+  if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
+  const articles = articleChunks(mainHtml(html));
+  const row = (title: string) => {
+    const chunk = articles.find((c) => c.includes(`>${title}<`));
+    assert.ok(chunk, `not rendered: ${title.slice(0, 40)}`);
+    return chunk;
+  };
+
+  const none = row(FIXTURE_EMPTY_SUMMARY_TITLE);
+  assert.ok(!none.includes("max-md:hidden"), "a row with no expander hides type or time below 768 px");
+  assert.ok(!none.includes("md:hidden"), "a row with no expander has a details line");
+
+  const every = row(FIXTURE_EVERY_PART_TITLE);
+  const groups = every.split('<span class="contents max-md:hidden">').slice(1);
+  assert.ok(groups.length >= 2, "the strip wraps type and time in max-md:hidden groups");
+  assert.ok(groups[0]!.startsWith('<span aria-hidden="true" class="text-ink-subtle">·</span><span class="whitespace-nowrap"><span class="sr-only">Source type: '), "the first group holds the source type");
+  assert.ok(/^[^]*?<time\b/.test(groups[1]!.slice(0, 400)), "the second group holds the time");
+  for (const key of ["publishers", "cves"] as const) {
+    const exp = rowExpander(every, key);
+    assert.ok(exp, `every-part row has no ${key} trigger`);
+    const line = exp.panel.match(/<p class="md:hidden">([\s\S]*?)<\/p>/);
+    assert.ok(line, `the ${key} panel has no md:hidden details line`);
+    assert.ok(line[1]!.includes("Source type: ") && /<time\b/.test(line[1]!), `the ${key} details line lacks type or time`);
+  }
+});
+
 test("built feeds carry the story id as guid and id, and /feeds announces the change (DUP-05, D-07)", (t) => {
   if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
   const url = FIXTURE_CLUSTER_URLS[2];

@@ -293,7 +293,9 @@ test("every article card shows exactly one source-type label after the tier text
     "g"
   );
 
-  for (const card of cards) {
+  for (const rawCard of cards) {
+    // D-43: a row with an expander repeats its type and time as the first line of each panel; that line is not the strip's label.
+    const card = rawCard.replace(/<p class="md:hidden">[\s\S]*?<\/p>/g, "");
     const labels = [...card.matchAll(LABEL_RE)];
     assert.equal(labels.length, 1, `expected exactly one source-type label in a card, got ${labels.length}`);
     const label = labels[0];

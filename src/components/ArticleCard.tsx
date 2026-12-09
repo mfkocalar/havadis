@@ -82,6 +82,7 @@ export function ArticleCard({
   const cvePlan = planSignalTags(article.cves, byCve, signals);
   const mentionedCount = mentioned === null ? 0 : mentioned.shown.length + mentioned.more;
   const cveCount = cvePlan.others.length + cvePlan.overflow + mentionedCount;
+  const hasExpander = alsoReported !== null || cveCount > 0;
   const dot = (
     <span aria-hidden="true" className="text-ink-subtle">
       ·
@@ -124,6 +125,18 @@ export function ArticleCard({
          * sr-only twin. The tier has no breakpoint class: it shows at every width (D-14).
          */}
         <RowExpanders
+          // D-43: below 768 px a row with an expander moves its type and time into the panels.
+          details={
+            hasExpander ? (
+              <>
+                <SourceTypeLabel type={article.sourceType} />
+                {dot}
+                <span className="font-mono">
+                  <ArticleTime iso={article.publishedAt} />
+                </span>
+              </>
+            ) : null
+          }
           strip={
             <>
               {level !== null ? (
@@ -137,11 +150,15 @@ export function ArticleCard({
               <span className="sr-only">{article.source}</span>
               {dot}
               <SourceTierBadge tier={article.sourceTier} />
-              {dot}
-              <SourceTypeLabel type={article.sourceType} />
-              {dot}
-              <span className="font-mono">
-                <ArticleTime iso={article.publishedAt} />
+              <span className={clsx("contents", hasExpander && "max-md:hidden")}>
+                {dot}
+                <SourceTypeLabel type={article.sourceType} />
+              </span>
+              <span className={clsx("contents", hasExpander && "max-md:hidden")}>
+                {dot}
+                <span className="font-mono">
+                  <ArticleTime iso={article.publishedAt} />
+                </span>
               </span>
               {cvePlan.strongest !== null ? (
                 <>

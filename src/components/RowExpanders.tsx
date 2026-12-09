@@ -7,7 +7,9 @@ import { useId, useState, type ReactNode } from "react";
  * D-02, D-39). The meta strip's children and both panels are server-rendered by
  * `ArticleCard` and arrive as nodes, so the panels are in the initial HTML; this
  * island only toggles the plain `hidden` attribute, with no request. Props are
- * counts and server-rendered nodes, never feed text (T-01-07). The hook is `data-row-expander`: the section expander owns the
+ * counts and server-rendered nodes, never feed text (T-01-07). `details` (the
+ * source type and time) opens each panel below 768 px, where the strip drops them
+ * (D-43). The hook is `data-row-expander`: the section expander owns the
  * shorter attribute, and `TriageKeys` clicks only the card's own action buttons.
  */
 type Part = { count: number; panel: ReactNode } | null;
@@ -25,10 +27,12 @@ function Chevron({ open }: { open: boolean }) {
 
 export function RowExpanders({
   strip,
+  details,
   publishers,
   cves,
 }: {
   strip: ReactNode;
+  details: ReactNode | null;
   publishers: Part;
   cves: Part;
 }) {
@@ -67,6 +71,7 @@ export function RowExpanders({
             part === null ? null : (
               // No display class on the hidden wrapper, so `hidden` is never overridden.
               <div key={key} id={ids[key]} hidden={!parts[key]} className="mt-2 space-y-2">
+                {details !== null ? <p className="md:hidden">{details}</p> : null}
                 {part.panel}
               </div>
             ),
