@@ -459,7 +459,6 @@ export function ControlBar({
               </ul>
               <button
                 type="button"
-                aria-pressed={prefs.keyShortcuts}
                 onClick={() => readerActions.setPrefs({ keyShortcuts: !prefs.keyShortcuts })}
                 className={clsx(TEXT_BUTTON_CLASSES, CONTROL_FOCUS_CLASSES)}
               >
