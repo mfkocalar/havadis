@@ -7,7 +7,7 @@ import { formatUtcDateTime, formatUtcTime } from "@/lib/formatUtcTime";
 import { MUTED_CONTROL_TEXT_CLASSES } from "@/lib/filterControlStyles";
 
 /**
- * The snapshot freshness text at the sticky bar's trailing edge (D-12, D-13).
+ * The snapshot freshness text in the console header, before the source count (D-12, D-13).
  *
  * Server HTML and the hydration pass render the deterministic
  * `Updated HH:MM UTC` form, computed from `generatedAt` with no clock and no

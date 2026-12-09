@@ -12,11 +12,11 @@ Security practitioners (analysts, vulnerability managers, CERT/SOC staff, securi
 
 ## Product Purpose
 
-Havadis is a public, source-independent daily security newspaper. It aggregates 80 curated cybersecurity feeds, groups each story's copies into one card that lists the other outlets, sorts them into urgency-ordered sections, and scores each item's importance so a practitioner can triage the day's security news in one fast page. No accounts, no database. Success is a reader who finishes their triage pass quickly and is confident they did not miss something critical.
+Havadis is a public, source-independent daily security newspaper. It aggregates 80 curated cybersecurity feeds, groups each story's copies into one row that lists the other outlets when opened, sorts them into urgency-ordered sections, and scores each item's importance so a practitioner can triage the day's security news in one fast page. No accounts, no database. Success is a reader who finishes their triage pass quickly and is confident they did not miss something critical.
 
 ## Positioning
 
-Source-independent aggregation with deterministic, explained triage: every item carries its importance (Critical / High / Normal) with the reason, CVE chips linked to NVD, and exploitation signals (CISA KEV date, FIRST EPSS probability). The page never claims a CVE is safe or unexploited; unavailable data is shown as unavailable.
+Source-independent aggregation with deterministic, explained triage: every item carries its importance (Critical / High / Normal) with the reason, CVE IDs linked to NVD, and its strongest CVE's signals in their own columns (CISA KEV date, FIRST EPSS probability, CVSS score). The page never claims a CVE is safe or unexploited; unavailable data is shown as unavailable.
 
 Importance bands: Critical is known exploitation (a CISA KEV listing from the last 30 days, or an authority saying the flaw is exploited), High is a strong signal (an older KEV listing, a public proof of concept, an EPSS probability of 10% or more, or CVSS 9.0 or higher), Normal is everything else. Source health states on the sources page: Healthy, Quiet (nothing new for longer than the feed's own usual gap), Backing off (the last fetch failed or was refused), Degraded (three failures in a row, or no success for 72 hours) and Unknown (no health record). A source is never switched off automatically.
 
@@ -29,9 +29,9 @@ Importance bands: Critical is known exploitation (a CISA KEV listing from the la
 ## Capabilities and Constraints
 
 - Seven urgency-ordered sections: Vulnerabilities, Advisories, Ransomware, Breaches, Threat Intelligence, Tools/Techniques, Industry/Policy.
-- Source-type label per card (News, Research, Vendor, CERT, Government); per-type lookback (72h CERT/government/vendor, 24h news/research).
+- Source-type label per story (News, Research, Vendor, CERT, Government, Advisory); per-type lookback (72h CERT/government/vendor/advisory, 24h news/research).
 - Client-side section filter with per-section counts; reader triage (All / High+ / Critical, unread only, flagged only; flag, mark read, mark all shown read) stored in localStorage only.
-- Sections of 9+ articles show 6 then an expander.
+- Every story is one row in one table, sortable by importance, EPSS or CVSS, with no cap; a row opens in place to show its reason, summary, CVEs and other outlets.
 - Front page must stay a statically prerendered route with a 900-second ISR window: no request-time APIs. Client components receive only opaque ids, closed enums, counts and timestamps, never feed text.
 - Stack: Next.js 16 App Router, React 19, Tailwind CSS 4. Hosted on Vercel Hobby.
 

@@ -2,11 +2,10 @@ import type { ArticleMeta } from "./readerState.ts";
 import type { Section } from "./types.ts";
 
 /**
- * Pure filter logic for the front-page section pills (FILTER-01).
+ * Pure filter logic for the front-page topic rail (FILTER-01).
  *
  * D-09: selecting nothing means "no filter" -- every section is visible --
- * so deselecting the last pressed pill is the reset and an empty result is
- * unreachable. Copy strings follow the 04-UI-SPEC.md Copywriting Contract.
+ * so All stories is the reset and an empty result is unreachable. Copy strings follow the 04-UI-SPEC.md Copywriting Contract.
  *
  * This module has no runtime imports (the `Section` import is type-only), so
  * `node --test` can load it directly and it adds nothing but these functions
@@ -15,8 +14,8 @@ import type { Section } from "./types.ts";
  */
 
 /**
- * One filter pill: all props are closed-enum / constant / number / opaque id
- * (T-01-07). `count` is the section total; `articles` lets the pill show how
+ * One rail topic (the type keeps its FilterPill name): all props are closed-enum / constant / number / opaque id
+ * (T-01-07). `count` is the section total; `articles` lets the topic show how
  * many of them the reader's importance/unread/flagged filters leave.
  */
 export type FilterPill = {

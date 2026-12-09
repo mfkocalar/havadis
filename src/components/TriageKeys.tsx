@@ -35,7 +35,7 @@ function focusRow(row: HTMLElement | undefined) {
   const link = row?.querySelector<HTMLElement>("h2 a");
   if (!link) return;
   link.focus({ preventScroll: true });
-  // `scroll-padding-top` (globals.css) keeps the row clear of the sticky strip.
+  // `scroll-padding-top` (globals.css) keeps the focused row clear of the frame's 8 px gutter; nothing is pinned over main.
   link.scrollIntoView({ block: "nearest" });
 }
 
