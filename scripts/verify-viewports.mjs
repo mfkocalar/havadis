@@ -959,6 +959,61 @@ async function consoleInteractionChecks(page, cfg, press, net) {
     await reset();
     return bad.length ? bad.join("; ") : null;
   });
+
+  if (name === "mobile-360" || name === "desktop-1280") {
+    await check(name, "saved-search", async () => {
+      const { id, cve } = await everyPartStory(page);
+      if (id === null || cve === null) return "no fixture story with a CVE to save";
+      const input = page.getByRole("searchbox", { name: "Search stories" });
+      const saved = page.getByRole("list", { name: "Saved searches" });
+      const apply = saved.getByRole("button", { name: cve, exact: true });
+      const flag = page.locator(`${STORY_SEL}[data-story=${JSON.stringify(id)}] button[data-action=flag]`);
+      const flagged = (await flag.getAttribute("aria-pressed")) === "true";
+      const ids = async () => (await readRows(page)).map((row) => row.id).sort().join(",");
+      const url = page.url();
+      const bad = [];
+
+      net.reset();
+      if (!flagged) await press(flag);
+      await input.fill(`  ${cve}  `);
+      await settle();
+      const typedMatches = await ids();
+      if (!typedMatches) bad.push("typed test query found no stories");
+      const save = page.getByRole("button", { name: "Save search", exact: true });
+      if (cfg.hasTouch) await press(save);
+      else await save.press("Enter");
+      if ((await apply.count()) !== 1) bad.push("saved search was not shown");
+      await input.fill(cve.toLowerCase());
+      if (!(await page.getByRole("button", { name: "Saved", exact: true }).isDisabled())) {
+        bad.push("duplicate search was not blocked");
+      }
+      if (net.count()) bad.push(`${net.count()} network request(s) while saving`);
+
+      await page.reload({ waitUntil: "networkidle" });
+      await apply.waitFor({ timeout: 5000 });
+      if (await input.inputValue()) bad.push("saved search was applied automatically on reload");
+      net.reset();
+      await press(apply);
+      await settle();
+      if (await input.inputValue() !== cve || await ids() !== typedMatches) bad.push("saved search did not reproduce the typed results");
+      if (await apply.getAttribute("aria-pressed") !== "true") bad.push("applied saved search is not marked pressed");
+      await press(page.getByRole("button", { name: "Reset filters", exact: true }));
+      if (await input.inputValue() || await apply.count() !== 1) bad.push("reset removed a saved search or did not clear the input");
+      await press(apply);
+      await press(saved.getByRole("button", { name: `Remove saved search: ${cve}`, exact: true }));
+      if (await saved.count()) bad.push("saved search was not removed");
+      if (await input.inputValue() !== cve) bad.push("removing the saved search cleared the current filter");
+      if (await flag.getAttribute("aria-pressed") !== "true") bad.push("an unrelated flag was lost");
+      if (page.url() !== url) bad.push("the search changed the URL");
+      if (net.count()) bad.push(`${net.count()} network request(s) while applying or removing`);
+
+      if (!flagged) await press(flag);
+      await input.fill("");
+      await page.reload({ waitUntil: "networkidle" });
+      if (await saved.isVisible()) bad.push("the removed search returned on reload");
+      return bad.length ? bad.join("; ") : null;
+    });
+  }
 }
 
 async function runConfig(browser, cfg, ctxExtra = {}) {
