@@ -39,12 +39,12 @@ export type TriageArticle = ArticleMeta & { section: Section };
 
 /**
  * `marker` is the importance hue square before the word (D-09 amended): coral
- * filled for Critical, blue outlined for High+, so the shapes differ as well as
+ * filled for Critical, blue outlined for High, so the shapes differ as well as
  * the hues. The words stay in every state, so colour is never the only cue.
  */
 const LEVELS: { value: ImportanceFilter; label: string; marker?: "critical" | "high" }[] = [
   { value: "all", label: "All" },
-  { value: "high", label: "High+", marker: "high" },
+  { value: "high-only", label: "High", marker: "high" },
   { value: "critical", label: "Critical", marker: "critical" },
 ];
 
@@ -88,7 +88,7 @@ function segmentClasses(pressed: boolean) {
 function ImportanceGroup() {
   const { prefs } = useReaderState();
   return (
-    <div role="group" aria-label="Minimum importance" className={SEGMENT_GROUP_CLASSES}>
+    <div role="group" aria-label="Importance filter" className={SEGMENT_GROUP_CLASSES}>
       {LEVELS.map(({ value, label, marker }) => {
         const pressed = prefs.minImportance === value;
         return (

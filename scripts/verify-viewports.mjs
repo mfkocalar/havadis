@@ -758,6 +758,30 @@ async function consoleInteractionChecks(page, cfg, press, net) {
       document.activeElement?.blur();
     });
 
+  await check(name, "importance-filter", async () => {
+    await reset();
+    const group = page.getByRole("group", { name: "Importance filter" });
+    const start = await readRows(page);
+    const bad = [];
+    const ids = (rows) => rows.map((row) => row.id).join(",");
+    net.reset();
+
+    for (const [label, band] of [["High", "high"], ["Critical", "critical"], ["All", null]]) {
+      const expected = band === null ? start : start.filter((row) => row.importance === band);
+      if (expected.length === 0) bad.push(`fixture has no ${label} stories`);
+      const option = group.getByRole("button", { name: label, exact: true });
+      await press(option);
+      await settle();
+      if (ids(await readRows(page)) !== ids(expected)) bad.push(`${label} showed the wrong stories`);
+      if (await option.getAttribute("aria-pressed") !== "true" || await group.locator('[aria-pressed="true"]').count() !== 1) {
+        bad.push(`${label} was not the sole selected filter`);
+      }
+    }
+    if (net.count()) bad.push(`${net.count()} network request(s) while filtering by importance`);
+    await reset();
+    return bad.length ? bad.join("; ") : null;
+  });
+
   await check(name, "topic-rail", async () => {
     await reset();
     const r = await page.evaluate(async () => {

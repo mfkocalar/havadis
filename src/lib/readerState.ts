@@ -11,10 +11,11 @@ import type { Importance, Section } from "./types.ts";
  * and member ids (`memberIds`) from the edition, never a feed URL or title (T-01-07).
  */
 
-export type ImportanceFilter = "all" | "high" | "critical";
+export type ImportanceFilter = "all" | "high-only" | "critical";
 
 export type ReaderPrefs = {
   sections: readonly Section[];
+  /** Existing storage field. The `high-only` value matches one band, not a minimum. */
   minImportance: ImportanceFilter;
   unreadOnly: boolean;
   flaggedOnly: boolean;
@@ -96,7 +97,9 @@ const SECTIONS: ReadonlySet<string> = new Set<Section>([
   "Tools/Techniques",
   "Industry/Policy",
 ]);
-const IMPORTANCE_FILTERS: ReadonlySet<string> = new Set<ImportanceFilter>(["all", "high", "critical"]);
+// Old `high` meant High+. Fall back to All for those readers so Critical
+// stories do not silently disappear on their next visit.
+const IMPORTANCE_FILTERS: ReadonlySet<string> = new Set<ImportanceFilter>(["all", "high-only", "critical"]);
 
 /** Parses stored prefs, falling back field by field to defaults on anything unexpected. Never throws. */
 export function parsePrefs(raw: string | null): ReaderPrefs {
@@ -173,8 +176,13 @@ export function addMarks(marks: Marks, ids: readonly string[], now: number): Mar
 
 const RANK: Record<Importance, number> = { normal: 0, high: 1, critical: 2 };
 
-export function meetsImportance(importance: Importance, min: ImportanceFilter): boolean {
+/** Feed variants use an inclusive minimum; the on-page filter does not. */
+export function meetsImportance(importance: Importance, min: "all" | "high" | "critical"): boolean {
   return min === "all" || RANK[importance] >= RANK[min];
+}
+
+export function matchesImportanceFilter(importance: Importance, filter: ImportanceFilter): boolean {
+  return filter === "all" || importance === (filter === "high-only" ? "high" : filter);
 }
 
 /** True when any filter beyond section selection is narrowing individual cards. */
@@ -188,7 +196,7 @@ export function isArticleVisible(
   read: Marks,
   flags: Marks,
 ): boolean {
-  if (!meetsImportance(article.importance, prefs.minImportance)) return false;
+  if (!matchesImportanceFilter(article.importance, prefs.minImportance)) return false;
   if (prefs.unreadOnly && isMarked(read, article.ids)) return false;
   if (prefs.flaggedOnly && !isMarked(flags, article.ids)) return false;
   return true;

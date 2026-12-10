@@ -16,9 +16,15 @@ Havadis is a public, source-independent daily security newspaper. It aggregates 
 
 ## Positioning
 
-Source-independent aggregation with deterministic, explained triage: every item carries its importance (Critical / High / Normal) with the reason, CVE IDs linked to NVD, and its strongest CVE's signals in their own columns (CISA KEV date, FIRST EPSS probability, CVSS score). The page never claims a CVE is safe or unexploited; unavailable data is shown as unavailable.
+Source-independent aggregation with deterministic triage. High and Critical stories show why they were promoted. CVE IDs link to NVD, and the strongest subject CVE's signals have their own columns (CISA KEV date, FIRST EPSS probability, CVSS score). A CVE mentioned in passing cannot raise the story's rank.
 
-Importance bands: Critical is known exploitation (a CISA KEV listing from the last 30 days, or an authority saying the flaw is exploited), High is a strong signal (an older KEV listing, a public proof of concept, an EPSS probability of 10% or more, or CVSS 9.0 or higher), Normal is everything else. Source health states on the sources page: Healthy, Quiet (nothing new for longer than the feed's own usual gap), Backing off (the last fetch failed or was refused), Degraded (three failures in a row, or no success for 72 hours) and Unknown (no health record). A source is never switched off automatically.
+**Importance bands** (see the [rules](src/lib/importance/assess.ts) and [boundary tests](src/lib/importance/assess.test.ts)):
+
+- **Critical:** A subject CVE entered CISA KEV within the last 30 days, or SSVC reports active exploitation and KEV confirms that CVE is not listed. An authoritative report of exploitation can also make a story Critical when neither a KEV listing nor active SSVC already sets its band, and every subject CVE is confirmed absent from KEV (or there are no subject CVEs).
+- **High:** An older KEV listing, an SSVC proof of concept, active SSVC when KEV is unavailable, an EPSS probability of at least 10%, or a CVSS score of at least 9.0 from a version other than 2.0. An exploitation report that applies but does not meet the Critical conditions can also make a story High, as can an incident with no subject CVE reported by at least two independent publishers.
+- **Normal:** No promotion rule matched. This is not evidence that a CVE is safe or unexploited. Missing enrichment is shown as unavailable.
+
+Source health states on the sources page: Healthy, Quiet (nothing new for longer than the feed's own usual gap), Backing off (the last fetch failed or was refused), Degraded (three failures in a row, or no success for 72 hours) and Unknown (no health record). A source is never switched off automatically.
 
 ## Operating Context
 
@@ -30,7 +36,7 @@ Importance bands: Critical is known exploitation (a CISA KEV listing from the la
 
 - Seven urgency-ordered sections: Vulnerabilities, Advisories, Ransomware, Breaches, Threat Intelligence, Tools/Techniques, Industry/Policy.
 - Source-type label per story (News, Research, Vendor, CERT, Government, Advisory); per-type lookback (72h CERT/government/vendor/advisory, 24h news/research).
-- Client-side section filter with per-section counts; reader triage (All / High+ / Critical, unread only, flagged only; flag, mark read, mark all shown read) stored in localStorage only.
+- Client-side section filter with per-section counts. All shows every importance band; High and Critical each show only their own band. These filters, unread-only and flagged-only choices, flags, and read marks are stored in localStorage only.
 - Every story is one row in one table, sortable by importance, EPSS or CVSS, with no cap; a row opens in place to show its reason, summary, CVEs and other outlets.
 - Front page must stay a statically prerendered route with a 900-second ISR window: no request-time APIs. Client components receive only opaque ids, closed enums, counts and timestamps, never feed text.
 - Stack: Next.js 16 App Router, React 19, Tailwind CSS 4. Hosted on Vercel Hobby.

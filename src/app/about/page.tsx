@@ -37,19 +37,23 @@ export default function AboutPage() {
       </p>
       <ul className={`mt-4 list-disc space-y-2 pl-6 ${BODY}`}>
         <li>
-          Critical: known exploitation, such as a CVE added to CISA&apos;s Known Exploited
-          Vulnerabilities (KEV) catalog in the last 30 days, or an authority saying the flaw is
-          being exploited.
+          Critical: a CVE added to CISA&apos;s Known Exploited Vulnerabilities (KEV) catalog in the
+          last 30 days, or an active CISA SSVC exploitation signal for a CVE confirmed absent
+          from KEV. An authoritative exploitation report can also qualify when no KEV listing or
+          active SSVC signal takes precedence and all subject CVEs can be checked against KEV.
         </li>
         <li>
-          High: strong signals, such as an older KEV listing, a published proof of concept, an
-          EPSS exploitation probability of 10% or more, or a CVSS score of 9.0 or higher.
+          High: an older KEV listing, an SSVC proof of concept, an active SSVC signal when KEV is
+          unavailable, an EPSS probability of at least 10%, or a CVSS score of at least 9.0
+          (excluding CVSS v2.0). Exploitation reports can also qualify when they do not meet the
+          Critical rule and no KEV listing or active SSVC signal takes precedence. Incidents
+          without a subject CVE can qualify when two or more independent publishers report them.
         </li>
-        <li>Normal: everything else.</li>
+        <li>Normal: no rule raised the story. That does not mean the story is safe to ignore.</li>
       </ul>
       <p className={`mt-4 ${BODY}`}>
         Critical and High rows carry a one-sentence reason, shown when you open the row. When the data behind a signal is
-        unavailable, the page says so and never treats it as safe.
+        unavailable, the page says so. The High and Critical filters each show only their own band.
       </p>
 
       <h2 className={`${H2}`}>Source health</h2>
