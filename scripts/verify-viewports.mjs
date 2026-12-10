@@ -76,6 +76,7 @@ import {
   FIXTURE_CLUSTER_URLS,
   FIXTURE_CVSS_UNAVAILABLE_TITLE,
   FIXTURE_EVERY_PART_TITLE,
+  FIXTURE_MARKER_TITLE,
   FIXTURE_WORST_CASE_TITLE,
 } from "../src/lib/fixture/edition.ts";
 import { articleId } from "../src/lib/pipeline/storyId.ts";
@@ -1011,6 +1012,55 @@ async function consoleInteractionChecks(page, cfg, press, net) {
       await input.fill("");
       await page.reload({ waitUntil: "networkidle" });
       if (await saved.isVisible()) bad.push("the removed search returned on reload");
+      return bad.length ? bad.join("; ") : null;
+    });
+
+    await check(name, "publisher-search", async () => {
+      const source = "Fixture Vendor Blog";
+      const row = (title) => page.locator(STORY_SEL).filter({
+        has: page.locator("tr[data-story-row] h2 a", { hasText: title }),
+      });
+      const alternate = row(FIXTURE_CLUSTER_TITLES[2]);
+      const lead = row("Fixture Vendor Blog describes a vulnerability in a demo storage appliance");
+      const unrelated = row(FIXTURE_MARKER_TITLE);
+      if (await alternate.locator("[data-also-reported] a", { hasText: source }).count() !== 1 ||
+          (await alternate.locator("tr[data-story-row]").textContent()).includes(source) ||
+          await lead.count() !== 1 || await unrelated.count() !== 1) {
+        return "fixture does not provide both lead and alternate publisher matches and an unrelated story";
+      }
+
+      const input = page.getByRole("searchbox", { name: "Search stories" });
+      const saved = page.getByRole("list", { name: "Saved searches" });
+      const apply = saved.getByRole("button", { name: source.toLowerCase(), exact: true });
+      const bad = [];
+      const checkResults = async (step) => {
+        await settle();
+        if (!(await alternate.isVisible())) bad.push(`${step} missed the alternate publisher`);
+        if (!(await lead.isVisible())) bad.push(`${step} missed the lead publisher`);
+        if (await unrelated.isVisible()) bad.push(`${step} included an unrelated story`);
+        if (await alternate.locator("tr[data-story-detail]").isVisible()) bad.push(`${step} opened the story details`);
+      };
+
+      net.reset();
+      await input.fill("also reported by");
+      await settle();
+      if ((await readRows(page)).length) bad.push("the details label matched a search");
+      await input.fill(`  ${source.toLowerCase()}  `);
+      await checkResults("typed search");
+      await press(page.getByRole("button", { name: "Save search", exact: true }));
+      if (net.count()) bad.push(`${net.count()} network request(s) while searching or saving`);
+
+      await page.reload({ waitUntil: "networkidle" });
+      await apply.waitFor({ timeout: 5000 });
+      net.reset();
+      await press(apply);
+      await checkResults("saved search");
+      await press(saved.getByRole("button", { name: `Remove saved search: ${source.toLowerCase()}`, exact: true }));
+      await input.fill("");
+      await settle();
+      if (!(await unrelated.isVisible())) bad.push("clearing the query did not restore all stories");
+      if (net.count()) bad.push(`${net.count()} network request(s) while using the saved search`);
+      await reset();
       return bad.length ? bad.join("; ") : null;
     });
   }

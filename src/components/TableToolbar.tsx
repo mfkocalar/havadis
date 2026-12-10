@@ -120,9 +120,10 @@ function ImportanceGroup() {
 
 /**
  * Sets the search match set from the query: the ids of the story bodies whose
- * main-row text (every cell but the last, the actions) or detail-row CVE line
- * contains it, case-insensitive; empty clears it. The sweep reads only text the
- * server already rendered (T-01-07), without rewriting that content.
+ * main-row text (every cell but actions), subject-CVE line, or an alternate
+ * publisher name contains it, case-insensitive; empty clears it. Check the
+ * outlet links individually so detail labels and counts do not match queries.
+ * The sweep only reads text the server already rendered (T-01-07).
  */
 function sweep(query: string, setMatches: (matches: ReadonlySet<string> | null) => void) {
   const q = searchKey(query);
@@ -131,7 +132,10 @@ function sweep(query: string, setMatches: (matches: ReadonlySet<string> | null) 
   for (const body of document.querySelectorAll<HTMLElement>("main tbody[data-story]")) {
     const cells = [...(body.querySelector("tr[data-story-row]")?.children ?? [])].slice(0, -1);
     const text = [...cells.map((c) => c.textContent), body.querySelector("p[data-cve-line]")?.textContent].join(" ");
-    if (text.toLowerCase().includes(q)) ids.add(body.dataset.story as string);
+    if (
+      text.toLowerCase().includes(q) ||
+      [...body.querySelectorAll("[data-also-reported] a")].some((outlet) => searchKey(outlet.textContent ?? "").includes(q))
+    ) ids.add(body.dataset.story as string);
   }
   setMatches(ids);
 }

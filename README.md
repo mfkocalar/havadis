@@ -54,7 +54,7 @@ KEV (known exploitation), EPSS (exploitation probability) and CVSS (severity) ea
 <td valign="top">
 
 **⌨️ Fast morning triage**<br>
-Filter by topic or importance, then search, flag and mark stories read. Keyboard shortcuts: `j` `k` `f` `r` `/`. Flags and read marks are never sent to Havadis. Choose **Save search** to keep a query in your browser and reuse it on later editions.
+Filter by topic or importance, then search, flag and mark stories read. A source search matches both the lead outlet and outlets listed under **Also reported by**. Keyboard shortcuts: `j` `k` `f` `r` `/`. Flags and read marks are never sent to Havadis. Choose **Save search** to keep a query in your browser and reuse it on later editions.
 
 </td>
 <td valign="top">
