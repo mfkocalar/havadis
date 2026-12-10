@@ -1,6 +1,7 @@
 "use client";
 
 import clsx from "clsx";
+import { useRef } from "react";
 import { useConsole, useSectionFilter } from "@/components/FrontPageFilter";
 import { LastUpdated } from "@/components/LastUpdated";
 import { readerActions, useReaderState } from "@/components/useReaderState";
@@ -8,6 +9,9 @@ import {
   DEFAULT_PREFS,
   isArticleVisible,
   isMarked,
+  MAX_SAVED_SEARCHES,
+  MAX_SAVED_SEARCH_LENGTH,
+  searchKey,
   type ArticleMeta,
   type ImportanceFilter,
 } from "@/lib/readerState";
@@ -118,11 +122,10 @@ function ImportanceGroup() {
  * Sets the search match set from the query: the ids of the story bodies whose
  * main-row text (every cell but the last, the actions) or detail-row CVE line
  * contains it, case-insensitive; empty clears it. The sweep reads only text the
- * server already rendered (T-01-07), and the query is compared, never inserted
- * into the page.
+ * server already rendered (T-01-07), without rewriting that content.
  */
 function sweep(query: string, setMatches: (matches: ReadonlySet<string> | null) => void) {
-  const q = query.trim().toLowerCase();
+  const q = searchKey(query);
   if (q === "") return setMatches(null);
   const ids = new Set<string>();
   for (const body of document.querySelectorAll<HTMLElement>("main tbody[data-story]")) {
@@ -133,10 +136,21 @@ function sweep(query: string, setMatches: (matches: ReadonlySet<string> | null) 
   setMatches(ids);
 }
 
-/** The row above the table: the search box, then the snapshot's Updated text and the source count at the trailing edge. */
+/** Search, optional browser-local saved searches, and the snapshot timestamp. */
 export function ConsoleHeader({ generatedAt, sourceCount }: { generatedAt: string; sourceCount: number }) {
-  const { prefs } = useReaderState();
+  const { prefs, savedSearches } = useReaderState();
   const { query, setQuery, setMatches } = useConsole();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const key = searchKey(query);
+  const isSaved = savedSearches.some((term) => searchKey(term) === key);
+  const saveIssue = isSaved ? "Saved"
+    : savedSearches.length >= MAX_SAVED_SEARCHES ? "Saved searches full"
+    : query.trim().length > MAX_SAVED_SEARCH_LENGTH ? "Search too long to save"
+    : null;
+  const applySearch = (term: string) => {
+    setQuery(term);
+    sweep(term, setMatches);
+  };
   return (
     <div data-console-header="" className={ROW_CLASSES}>
       <label className="flex h-10 min-w-0 max-w-md flex-1 basis-64 items-center gap-2 rounded-control border border-edge bg-surface px-3 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-ink">
@@ -145,16 +159,14 @@ export function ConsoleHeader({ generatedAt, sourceCount }: { generatedAt: strin
           <path d="m10.5 10.5 3 3" />
         </svg>
         <input
+          ref={inputRef}
           type="search"
           data-search-input=""
           aria-label="Search stories"
           placeholder="Search titles, CVEs, sources"
           autoComplete="off"
           value={query}
-          onChange={(event) => {
-            setQuery(event.currentTarget.value);
-            sweep(event.currentTarget.value, setMatches);
-          }}
+          onChange={(event) => applySearch(event.currentTarget.value)}
           className="min-w-0 flex-1 bg-transparent text-body text-ink outline-none placeholder:text-ink-subtle"
         />
         {prefs.keyShortcuts ? (
@@ -163,10 +175,58 @@ export function ConsoleHeader({ generatedAt, sourceCount }: { generatedAt: strin
           </kbd>
         ) : null}
       </label>
+      {key ? (
+        <button
+          type="button"
+          aria-disabled={saveIssue !== null}
+          onClick={() => {
+            if (saveIssue === null) readerActions.saveSearch(query);
+          }}
+          className={clsx(TEXT_BUTTON_CLASSES, CONTROL_FOCUS_CLASSES, "text-meta aria-disabled:cursor-default aria-disabled:text-ink-subtle aria-disabled:no-underline")}
+        >
+          {saveIssue ?? "Save search"}
+        </button>
+      ) : null}
       <p className="ml-auto text-meta text-ink-subtle">
         <LastUpdated generatedAt={generatedAt} />
         <span data-source-count="">{` · ${sourceCount} sources`}</span>
       </p>
+      {savedSearches.length > 0 ? (
+        <ul aria-label="Saved searches" className="flex min-w-0 basis-full flex-wrap gap-2">
+          {savedSearches.map((term) => {
+            const active = searchKey(term) === key;
+            return (
+              <li key={term} className="flex min-w-0 max-w-full items-stretch rounded-control border border-edge bg-surface text-meta">
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => applySearch(active ? "" : term)}
+                  className={clsx(
+                    "min-h-8 min-w-0 rounded-s-control px-2 text-start font-semibold [overflow-wrap:anywhere]",
+                    CONTROL_FOCUS_CLASSES,
+                    active ? "bg-ink text-ground" : "text-ink hover:bg-raised",
+                  )}
+                >
+                  {term}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Remove saved search: ${term}`}
+                  onClick={() => {
+                    readerActions.removeSearch(term);
+                    inputRef.current?.focus();
+                  }}
+                  className={clsx("grid min-h-8 w-8 shrink-0 place-items-center rounded-e-control border-s border-edge text-ink-subtle hover:bg-raised hover:text-ink", CONTROL_FOCUS_CLASSES)}
+                >
+                  <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.5">
+                    <path d="m4 4 8 8m0-8-8 8" />
+                  </svg>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
     </div>
   );
 }

@@ -46,6 +46,47 @@ export const DEFAULT_PREFS: ReaderPrefs = {
  */
 export const MARK_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
+export const MAX_SAVED_SEARCHES = 5;
+export const MAX_SAVED_SEARCH_LENGTH = 120;
+
+/** Use the same literal, case-insensitive comparison for typed and saved searches. */
+export function searchKey(query: string): string {
+  return query.trim().toLowerCase();
+}
+
+/** Preserve the original spelling, and never replace or evict an existing search. */
+export function addSavedSearch(searches: readonly string[], query: string): readonly string[] {
+  const term = query.trim();
+  const key = searchKey(term);
+  if (
+    term === "" || term.length > MAX_SAVED_SEARCH_LENGTH || searches.length >= MAX_SAVED_SEARCHES ||
+    searches.some((search) => searchKey(search) === key)
+  ) return searches;
+  return [...searches, term];
+}
+
+/** Tolerates missing, edited, or corrupted browser storage. */
+export function parseSavedSearches(raw: string | null): readonly string[] {
+  let value: unknown;
+  try {
+    value = raw === null ? null : JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(value)) return [];
+  let searches: readonly string[] = [];
+  for (const term of value) {
+    if (typeof term === "string") searches = addSavedSearch(searches, term);
+    if (searches.length === MAX_SAVED_SEARCHES) break;
+  }
+  return searches;
+}
+
+export function removeSavedSearch(searches: readonly string[], query: string): readonly string[] {
+  const key = searchKey(query);
+  return searches.filter((search) => searchKey(search) !== key);
+}
+
 const SECTIONS: ReadonlySet<string> = new Set<Section>([
   "Vulnerabilities",
   "Advisories",

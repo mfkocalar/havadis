@@ -3,16 +3,19 @@
 import { useSyncExternalStore } from "react";
 import {
   addMarks,
+  addSavedSearch,
   DEFAULT_PREFS,
   parseMarks,
   parsePrefs,
+  parseSavedSearches,
+  removeSavedSearch,
   toggleMark,
   type Marks,
   type ReaderPrefs,
 } from "@/lib/readerState";
 
 /**
- * The reader's triage state (view prefs, read marks, flags), persisted in
+ * The reader's triage state (view prefs, read marks, flags, saved searches), persisted in
  * localStorage and shared by every client component on the page.
  *
  * One module-level snapshot object is replaced on every change, so
@@ -27,15 +30,16 @@ import {
  * Other tabs stay in sync through the `storage` event.
  */
 
-export type ReaderState = { prefs: ReaderPrefs; read: Marks; flags: Marks };
+export type ReaderState = { prefs: ReaderPrefs; read: Marks; flags: Marks; savedSearches: readonly string[] };
 
 const KEYS = {
   prefs: "havadis:prefs:v1",
   read: "havadis:read:v1",
   flags: "havadis:flags:v1",
+  savedSearches: "havadis:saved-searches:v1",
 } as const;
 
-const SERVER_STATE: ReaderState = { prefs: DEFAULT_PREFS, read: {}, flags: {} };
+const SERVER_STATE: ReaderState = { prefs: DEFAULT_PREFS, read: {}, flags: {}, savedSearches: [] };
 
 let state: ReaderState | null = null;
 const listeners = new Set<() => void>();
@@ -62,6 +66,7 @@ function load(): ReaderState {
     prefs: parsePrefs(readItem(KEYS.prefs)),
     read: parseMarks(readItem(KEYS.read), now),
     flags: parseMarks(readItem(KEYS.flags), now),
+    savedSearches: parseSavedSearches(readItem(KEYS.savedSearches)),
   };
 }
 
@@ -100,6 +105,7 @@ function update(next: Partial<ReaderState>) {
   if (next.prefs) writeItem(KEYS.prefs, next.prefs);
   if (next.read) writeItem(KEYS.read, next.read);
   if (next.flags) writeItem(KEYS.flags, next.flags);
+  if (next.savedSearches) writeItem(KEYS.savedSearches, next.savedSearches);
   emit();
 }
 
@@ -119,6 +125,14 @@ export const readerActions = {
   },
   markRead(ids: readonly string[]) {
     update({ read: addMarks(getSnapshot().read, ids, Date.now()) });
+  },
+  saveSearch(query: string) {
+    const saved = getSnapshot().savedSearches;
+    const next = addSavedSearch(saved, query);
+    if (next !== saved) update({ savedSearches: next });
+  },
+  removeSearch(query: string) {
+    update({ savedSearches: removeSavedSearch(getSnapshot().savedSearches, query) });
   },
   /** Resets the filters only; the reader's shortcut setting is not a filter. */
   resetFilters() {

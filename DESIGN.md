@@ -144,7 +144,7 @@ One console at every width; the masthead and footer share its width.
 - **Masthead.** 48 px, one line, scrolls away: the "Havadis" wordmark with the cyan mark, and the nav (Sources, Feeds, About). Masthead and footer use `max-w-7xl`, the same width as the console.
 - **Console.** `max-w-7xl`, opaque ground. From 1024 px it is two columns, a 13 rem rail and the main column; below that the rail sits above the main column.
 - **Topic rail.** From 1024 px a vertical list pinned at 8 px under the frame gutter. Below 1024 px it is one row that scrolls sideways on its own. It is the only pinned element on the page.
-- **Console header.** The search box (with the `/` hint) and, at the trailing edge, "Updated" and the source count.
+- **Console header.** The search box (with the `/` hint) and, at the trailing edge, "Updated" and the source count. A non-empty query can be saved. Saved searches are shown below the box when present, use the same search matching, and stay in the browser without automatically applying on load.
 - **Count strip.** Four tiles: Critical, High, New KEV entries (last 7 days) and Stories (last 24 hours). Two columns below 768 px, four from 768 px.
 - **Story table.** One table in a bordered Surface box. Columns by width: below 768 px Story and Actions; from 768 px Importance, KEV and EPSS join; from 1280 px Topic, CVSS and Age join. Columns hide by width, content never does.
 - **Spacing scale.** 4, 8, 16, 24, 32, 48, 64 px (Tailwind 1, 2, 4, 6, 8, 12, 16). Targets are at least 24 px at every width.

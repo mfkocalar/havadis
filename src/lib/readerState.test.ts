@@ -2,15 +2,21 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   addMarks,
+  addSavedSearch,
   countVisible,
   DEFAULT_PREFS,
   hasArticleFilters,
   isArticleVisible,
   isMarked,
   MARK_RETENTION_MS,
+  MAX_SAVED_SEARCHES,
+  MAX_SAVED_SEARCH_LENGTH,
   meetsImportance,
   parseMarks,
   parsePrefs,
+  parseSavedSearches,
+  removeSavedSearch,
+  searchKey,
   toggleMark,
   type ArticleMeta,
 } from "./readerState.ts";
@@ -27,6 +33,27 @@ test("parsePrefs returns defaults for missing, malformed or non-object input", (
   assert.deepEqual(parsePrefs(null), DEFAULT_PREFS);
   assert.deepEqual(parsePrefs("{not json"), DEFAULT_PREFS);
   assert.deepEqual(parsePrefs("42"), DEFAULT_PREFS);
+});
+
+test("saved searches preserve spelling and share the case-insensitive search key", () => {
+  const initial = ["Kubernetes"];
+  assert.equal(searchKey("  Kubernetes  "), "kubernetes");
+  assert.strictEqual(addSavedSearch(initial, "  KUBERNETES  "), initial);
+  assert.strictEqual(addSavedSearch(initial, "  "), initial);
+  assert.strictEqual(addSavedSearch(initial, "x".repeat(MAX_SAVED_SEARCH_LENGTH + 1)), initial);
+  assert.deepEqual(addSavedSearch(initial, "  Linux  "), ["Kubernetes", "Linux"]);
+  assert.deepEqual(removeSavedSearch(initial, " kubernetes "), []);
+  assert.deepEqual(initial, ["Kubernetes"]);
+});
+
+test("saved search parsing rejects invalid storage and keeps a bounded, ordered list", () => {
+  for (const raw of [null, "invalid JSON", '{"term":"Linux"}', "false"]) {
+    assert.deepEqual(parseSavedSearches(raw), []);
+  }
+  const full = Array.from({ length: MAX_SAVED_SEARCHES }, (_, index) => `Term ${index}`);
+  const raw = JSON.stringify([null, {}, 42, " ", "x".repeat(MAX_SAVED_SEARCH_LENGTH + 1), " Term 0 ", "term 0", ...full.slice(1), "extra"]);
+  assert.deepEqual(parseSavedSearches(raw), full);
+  assert.strictEqual(addSavedSearch(full, "extra"), full);
 });
 
 test("parsePrefs keeps keyboard shortcuts on unless explicitly turned off", () => {
