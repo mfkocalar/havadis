@@ -8,6 +8,7 @@ import {
   hasArticleFilters,
   isArticleVisible,
   isMarked,
+  matchesImportanceFilter,
   MARK_RETENTION_MS,
   MAX_SAVED_SEARCHES,
   MAX_SAVED_SEARCH_LENGTH,
@@ -76,6 +77,13 @@ test("parsePrefs keeps valid fields and drops unknown sections and values", () =
   assert.equal(parsePrefs(JSON.stringify({ minImportance: "urgent" })).minImportance, "all");
 });
 
+test("stored High+ falls back to All without clearing other preferences", () => {
+  const legacy = parsePrefs(JSON.stringify({ minImportance: "high", flaggedOnly: true }));
+  assert.equal(legacy.minImportance, "all");
+  assert.equal(legacy.flaggedOnly, true);
+  assert.equal(parsePrefs(JSON.stringify({ minImportance: "high-only" })).minImportance, "high-only");
+});
+
 test("parseMarks drops malformed and expired entries", () => {
   const raw = JSON.stringify({ a: NOW - 1000, b: NOW - MARK_RETENTION_MS, c: "x", d: null });
   assert.deepEqual(parseMarks(raw, NOW), { a: NOW - 1000 });
@@ -109,16 +117,22 @@ test("addMarks keeps existing timestamps", () => {
   assert.deepEqual(addMarks({ a: 1 }, ["a", "b"], NOW), { a: 1, b: NOW });
 });
 
-test("meetsImportance orders critical > high > normal", () => {
-  assert.equal(meetsImportance("normal", "all"), true);
+test("High and Critical are exact, and All allows every band", () => {
+  const bands = ["normal", "high", "critical"] as const;
+  assert.deepEqual(bands.filter((band) => matchesImportanceFilter(band, "all")), bands);
+  assert.deepEqual(bands.filter((band) => matchesImportanceFilter(band, "high-only")), ["high"]);
+  assert.deepEqual(bands.filter((band) => matchesImportanceFilter(band, "critical")), ["critical"]);
+});
+
+test("the High feed still includes Critical", () => {
   assert.equal(meetsImportance("normal", "high"), false);
+  assert.equal(meetsImportance("high", "high"), true);
   assert.equal(meetsImportance("critical", "high"), true);
-  assert.equal(meetsImportance("high", "critical"), false);
 });
 
 test("visibility ANDs importance, unread-only and flagged-only", () => {
   const a: ArticleMeta = { id: "a", ids: ["a"], importance: "critical" };
-  const prefs = { ...DEFAULT_PREFS, minImportance: "high" as const, unreadOnly: true, flaggedOnly: true };
+  const prefs = { ...DEFAULT_PREFS, minImportance: "critical" as const, unreadOnly: true, flaggedOnly: true };
   assert.equal(isArticleVisible(a, prefs, {}, { a: NOW }), true);
   assert.equal(isArticleVisible(a, prefs, { a: NOW }, { a: NOW }), false, "read is hidden by unread-only");
   assert.equal(isArticleVisible(a, prefs, {}, {}), false, "unflagged is hidden by flagged-only");
@@ -142,7 +156,7 @@ test("countVisible and hasArticleFilters", () => {
     { id: "c", ids: ["c"], importance: "normal" },
   ];
   assert.equal(countVisible(list, DEFAULT_PREFS, {}, {}), 3);
-  assert.equal(countVisible(list, { ...DEFAULT_PREFS, minImportance: "high" }, {}, {}), 2);
+  assert.equal(countVisible(list, { ...DEFAULT_PREFS, minImportance: "high-only" }, {}, {}), 1);
   assert.equal(hasArticleFilters(DEFAULT_PREFS), false);
   assert.equal(hasArticleFilters({ ...DEFAULT_PREFS, sections: ["Breaches"] }), false, "sections alone are not article filters");
   assert.equal(hasArticleFilters({ ...DEFAULT_PREFS, unreadOnly: true }), true);

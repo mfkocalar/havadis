@@ -106,7 +106,7 @@ The palette is 16 roles, defined once in `src/app/globals.css` as custom propert
 - **Edge** (`#737d8f`, `#64748b`): the 1 px border of every control, the CVSS tag, the unknown-signal dashes, kbd keys.
 - **Identity** (`#06B6D4`, `#0e7490`): cyan, identity only: the frame hairline and its glow, the corner ticks, the wordmark mark, text-link underlines at rest and the left edge of a pressed topic.
 - **Crit, Crit-text, Crit-fill** (`#F43F5E` / `#fb7185` / `#331e2f` dark): coral. The Critical tag keyline, its word and its fill, the Critical marker in the importance selector, the Critical count value and the left edge of a Critical row.
-- **High, High-text, High-fill** (`#3B82F6` / `#60a5fa` / `#172846` dark): blue. The High tag keyline, its word and its fill, the High+ marker in the importance selector, the High count value and the left edge of a High row.
+- **High, High-text, High-fill** (`#3B82F6` / `#60a5fa` / `#172846` dark): blue. The High tag keyline, its word and its fill, the High marker in the importance selector, the High count value and the left edge of a High row.
 
 ### Named rules
 
@@ -192,7 +192,7 @@ A `nav` of `aria-pressed` buttons: "All stories" and the seven topics, each with
 
 ### The table bar and keys line
 
-Above the table: the importance selector (All, High+, Critical, with a filled coral and an outlined blue marker), a "Sort by" group (Importance, EPSS, CVSS) below 1280 px, the "Showing n of m stories" summary, "Mark shown as read" and "Reset filters". Below the table, the keys line lists `/ search`, `j`, `k`, `f`, `r` and the "Turn shortcuts off" toggle.
+Above the table: the importance selector (All, High, Critical), a "Sort by" group (Importance, EPSS, CVSS) below 1280 px, the "Showing n of m stories" summary, "Mark shown as read" and "Reset filters". High and Critical each filter to exactly their own band, with an outlined blue marker for High and a filled coral marker for Critical. Below the table, the keys line lists `/ search`, `j`, `k`, `f`, `r` and the "Turn shortcuts off" toggle.
 
 ### The count strip
 
