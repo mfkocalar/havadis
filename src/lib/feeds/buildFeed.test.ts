@@ -154,6 +154,8 @@ test("FRESH-04: /feed.json carries _havadis.generated_at and refresh_seconds for
   assert.equal(typeof feed._havadis.generated_at, "string");
   assert.equal(feed._havadis.refresh_seconds, 900);
   assert.equal(extractEditionTimestamp("json", json), "2026-10-22T09:30:00.000Z");
+  const rssStamp = extractEditionTimestamp("rss", toRss(ctx("all", [CRIT, NORMAL])));
+  assert.equal(Date.parse(rssStamp ?? ""), Date.parse("2026-10-22T09:30:00.000Z"));
 });
 
 test("JSON Feed is valid 1.1 shape with the _havadis extension", () => {

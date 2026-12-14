@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import * as freshness from "./freshness.ts"; // RED: constants not exported yet
 import {
   checkFreshness,
   editionVerdict,
@@ -107,4 +108,103 @@ test("checkFreshness: a body without a timestamp is unknown with reason 'no time
   const rows = await checkFreshness("https://site.example", deps([new Response("{}", { status: 200 })]));
   assert.equal(rows[0].verdict, "unknown");
   assert.equal(rows[0].reason, "no timestamp");
+});
+
+test("extractEditionTimestamp rss: the trimmed lastBuildDate text, null when absent", () => {
+  const xml = "<rss><channel><title>t</title><lastBuildDate> Mon, 14 Dec 2026 15:31:40 GMT </lastBuildDate></channel></rss>";
+  assert.equal(extractEditionTimestamp("rss", xml), "Mon, 14 Dec 2026 15:31:40 GMT");
+  assert.equal(extractEditionTimestamp("rss", "<rss><channel></channel></rss>"), null);
+});
+
+test("extractEditionTimestamp html: the dateTime of the time tag carrying data-last-updated", () => {
+  const want = "2026-12-14T15:26:37.495Z";
+  const cases = [
+    `<time data-last-updated="" dateTime="${want}" title="x">Updated 15:26 UTC</time>`,
+    `<time data-last-updated="" datetime="${want}">Updated</time>`,
+    `<time datetime="${want}" class="a" data-last-updated="">Updated</time>`,
+  ];
+  for (const html of cases) assert.equal(extractEditionTimestamp("html", `<main>${html}</main>`), want, html);
+  assert.equal(extractEditionTimestamp("html", `<time dateTime="${want}">x</time>`), null, "no data-last-updated");
+  assert.equal(extractEditionTimestamp("html", "<main>empty state</main>"), null, "no time tag");
+});
+
+/** A fake fetch answering per path: each path takes its responses in order, the last repeating. */
+function byPath(table: Record<string, Response[]>, sleeps: number[] = []): CheckDeps & { calls: string[] } {
+  const calls: string[] = [];
+  const seen: Record<string, number> = {};
+  return {
+    calls,
+    fetch: async (url) => {
+      const path = new URL(url).pathname;
+      calls.push(path);
+      const list = table[path];
+      const n = seen[path] ?? 0;
+      seen[path] = n + 1;
+      return list[Math.min(n, list.length - 1)].clone();
+    },
+    sleep: async (ms) => {
+      sleeps.push(ms);
+    },
+    now: () => NOW,
+  };
+}
+
+const rssBody = (ageMs: number) => `<rss><channel><lastBuildDate>${new Date(NOW - ageMs).toUTCString()}</lastBuildDate></channel></rss>`;
+const htmlBody = (ageMs: number) => `<main><time data-last-updated="" dateTime="${iso(ageMs)}">u</time></main>`;
+const ok = (body: string) => new Response(body, { status: 200 });
+
+test("checkFreshness: a stale target is re-read once after RETRY_DELAY_MS and the retry is final", async () => {
+  assert.equal((freshness as Record<string, unknown>).RETRY_DELAY_MS, 60_000);
+  const sleeps: number[] = [];
+  const d = byPath(
+    {
+      "/feed.json": [ok(jsonBody(0))],
+      "/feed.xml": [ok(rssBody(2 * 3_600_000)), ok(rssBody(1_000))],
+      "/": [ok(htmlBody(0))],
+    },
+    sleeps,
+  );
+  const rows = await checkFreshness("https://site.example", d);
+  assert.deepEqual(
+    rows.map((r) => [r.path, r.attempt, r.verdict]),
+    [
+      ["/feed.json", 1, "fresh"],
+      ["/feed.xml", 1, "stale"],
+      ["/feed.xml", 2, "fresh"],
+      ["/", 1, "fresh"],
+    ],
+  );
+  assert.deepEqual(sleeps, [60_000]);
+  assert.equal(d.calls.filter((p) => p === "/feed.json").length, 1, "a fresh target is fetched exactly once");
+});
+
+test("checkFreshness: stale then stale is final stale after exactly one retry", async () => {
+  const d = byPath({
+    "/feed.json": [ok(jsonBody(0))],
+    "/feed.xml": [ok(rssBody(2 * 3_600_000))],
+    "/": [ok(htmlBody(0))],
+  });
+  const rows = await checkFreshness("https://site.example", d);
+  const xml = rows.filter((r) => r.path === "/feed.xml");
+  assert.deepEqual(xml.map((r) => [r.attempt, r.verdict]), [[1, "stale"], [2, "stale"]]);
+});
+
+test("checkFreshness: an unknown first reading is retried too, and never becomes fresh by itself", async () => {
+  const d = byPath({
+    "/feed.json": [new Response("x", { status: 503 })],
+    "/feed.xml": [ok(rssBody(0))],
+    "/": [ok(htmlBody(0))],
+  });
+  const rows = await checkFreshness("https://site.example", d);
+  assert.deepEqual(rows.filter((r) => r.path === "/feed.json").map((r) => [r.verdict, r.reason]), [
+    ["unknown", "http 503"],
+    ["unknown", "http 503"],
+  ]);
+});
+
+test("checkFreshness: a body over MAX_BODY_CHARS is unknown with reason 'body too large'", async () => {
+  const big = "x".repeat(5_000_001);
+  const d = byPath({ "/feed.json": [ok(big)], "/feed.xml": [ok(rssBody(0))], "/": [ok(htmlBody(0))] });
+  const rows = await checkFreshness("https://site.example", d);
+  assert.deepEqual([rows[0].verdict, rows[0].reason], ["unknown", "body too large"]);
 });
