@@ -75,3 +75,43 @@ The monitor is a manual dependency outside this repository: keep it enabled, or 
 Feed health (poll state, validators, backoff and each source's last good items) lives in Upstash Redis from the Vercel Marketplace (`KV_REST_API_URL`, `KV_REST_API_TOKEN`). Only production reads and writes it, under `prod:v1:` keys, in at most four commands per regeneration. Previews, CI and local runs have no health store: they fetch every source on every regeneration and show every status as Unknown on `/sources`. If the store is down or unconfigured, production does the same. To read production health locally without writing, set `HAVADIS_KV_READ=1`, `KV_REST_API_URL` and `KV_REST_API_READ_ONLY_TOKEN` in `.env.local`.
 
 Set `SITE_URL=https://havadis-news.vercel.app` in the Vercel project's environment variables for Production and Preview; without it a production build fails (`siteUrl()` refuses to emit localhost URLs), and a preview falls back to `http://localhost:4000` links. The warm-up workflow's `SITE_URL`, the job-level `SITE_URL` in `.github/workflows/ci.yml`, the crawler's contact URL (`src/lib/config/crawler.ts`) and the host line baked into `src/app/opengraph-image.png` (re-render with `node scripts/render-brand-art.mjs og`) name the same host, and `npm test` checks that the workflow and the contact URL match, so update all of them if the domain changes.
+
+## Freshness check
+
+`.github/workflows/check-freshness.yml` runs `scripts/check-freshness.mjs`, which reads the edition timestamp of `/feed.json` (`_havadis.generated_at`), `/feed.xml` (`lastBuildDate`) and `/` (the Updated time element) and compares it with the time of the check.
+
+Thresholds are the constants in `src/lib/freshness.ts`:
+
+- fresh: at most `FRESH_MAX_AGE_MS` (1 hour);
+- stale: up to `STALE_MAX_AGE_MS` (3 hours);
+- failed: older than that;
+- unknown: a missing, unreadable or future-dated timestamp, an HTTP error or an oversized body. Unknown is never fresh.
+
+A URL that is not fresh is read once more after 60 seconds, and that second read decides.
+
+**Alert channel.** Any final verdict other than fresh fails the job, and GitHub's failed-workflow email is the alert. For a run started by the Worker the email goes to the token's owner; for a scheduled run it goes to the account that last edited the cron line. Turn on email for failed workflows once under GitHub Settings, Notifications, Actions. No issue or chat message is created. Unlike the warm workflow, the check has no hour-window limiter, so an outage can send about two emails an hour.
+
+**Trigger chain.** The Cloudflare Worker `havadis-freshness-trigger` (source in `ops/freshness-trigger/`, cron `7 * * * *` UTC) calls `workflow_dispatch` for `check-freshness.yml` on `main`. The workflow's own `17 * * * *` schedule is a best-effort backup. The Worker holds no check logic. The check reads only public URLs, so a host move does not change it.
+
+**Testing the alert.** Dispatch the workflow with `alert_test` set to true (the Actions tab "Run workflow" checkbox, or the API with the Worker's token). The run fails on purpose and should send the email.
+
+**When it fires,** open the failed run's step summary (verdict, edition age, `x-vercel-cache` and `age` per URL):
+
+- stale or failed on `/` too: the edition refresh is failing and the last good edition is being served. Check the Vercel function logs for `getFrontPage` failures and budget lines, the UptimeRobot `/` monitor, and upstream status;
+- only a feed is stale while `/` is fresh: that feed is not being warmed. Check the UptimeRobot feed monitors and the warm workflow;
+- unknown: the URL errored or the markup changed. A changed producer should already have failed the contract tests in `src/lib/feeds/buildFeed.test.ts` and the production page test. Fix the producer or the extractor in `src/lib/freshness.ts`;
+- a single failure that clears on the next run needs no action.
+
+**When the Worker stops triggering.** The symptom is no `workflow_dispatch` runs of Check freshness for more than two hours. Look at the Worker's cron events and errors in the Cloudflare dashboard; the error text carries only the HTTP status:
+
+- 401 means the token expired or was revoked. Create a new one and run `npx wrangler@{pinned version} secret put GITHUB_TOKEN`;
+- 404 or 422 means the workflow was renamed or disabled. GitHub disables scheduled workflows in a public repository after 60 days without repository activity; re-enable it on the Actions tab, or update `WORKFLOW_FILE` and redeploy.
+
+**Manual setup,** done by the maintainer only:
+
+- create a free Cloudflare account;
+- create a fine-grained GitHub token with resource owner `mfkocalar`, access to only the `mfkocalar/havadis` repository and repository permission Actions: write. Nothing else is granted; GitHub adds Metadata read automatically. Set an expiry and note the date for rotation;
+- from `ops/freshness-trigger/`, run `npx wrangler@{pinned version} login`, then `npx wrangler@{pinned version} deploy`, then `npx wrangler@{pinned version} secret put GITHUB_TOKEN`, and paste the token at the prompt. The token is never written to a file. `.dev.vars` and `.wrangler/` are gitignored. wrangler is never added to `package.json`, and the pinned version is the one verified on npm at go-live;
+- add UptimeRobot monitors for `/feed.xml` and `/feed.json` at 5 minutes, the same as `/`. These monitors are required for the feeds to stay fresh: without them only the best-effort GitHub schedule requests the feeds.
+
+**Removing it.** Delete the Worker in Cloudflare and revoke the token. The workflow keeps its best-effort hourly schedule.
