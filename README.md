@@ -109,6 +109,10 @@ The build fetches live feeds, so it needs network access. In production, set `SI
 
 **Stack:** Next.js 16 · React 19 · TypeScript · Tailwind CSS 4 · Upstash Redis · Vercel. Design tokens are in [DESIGN.md](DESIGN.md), and product principles in [PRODUCT.md](PRODUCT.md).
 
+## Roadmap
+
+See the [public roadmap](ROADMAP.md) for current priorities, planned technology tracking and changes, and the conditions for a future team edition.
+
 ## Contributing
 
 Bug reports and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first. To suggest a feed, open a [source request](https://github.com/mfkocalar/havadis/issues/new?template=source_request.yml). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
