@@ -114,14 +114,14 @@ A URL that is not fresh is read once more after 60 seconds, and that second read
 
 **When the Worker stops triggering.** The symptom is no `workflow_dispatch` runs of Check freshness for more than two hours. Look at the Worker's cron events and errors in the Cloudflare dashboard; the error text carries only the HTTP status:
 
-- 401 means the token expired or was revoked. Create a new one and run `npx wrangler@{pinned version} secret put GITHUB_TOKEN`;
+- 401 means the token expired or was revoked. Create a new one and run `npx wrangler@4.173.1 secret put GITHUB_TOKEN`;
 - 404 or 422 means the workflow was renamed or disabled. GitHub disables scheduled workflows in a public repository after 60 days without repository activity; re-enable it on the Actions tab, or update `WORKFLOW_FILE` and redeploy.
 
 **Manual setup,** done by the maintainer only:
 
 - create a free Cloudflare account;
 - create a fine-grained GitHub token with resource owner `mfkocalar`, access to only the `mfkocalar/havadis` repository and repository permission Actions: write. Nothing else is granted; GitHub adds Metadata read automatically. Set an expiry and note the date for rotation;
-- from `ops/freshness-trigger/`, run `npx wrangler@{pinned version} login`, then `npx wrangler@{pinned version} deploy`, then `npx wrangler@{pinned version} secret put GITHUB_TOKEN`, and paste the token at the prompt. The token is never written to a file. `.dev.vars` and `.wrangler/` are gitignored. wrangler is never added to `package.json`, and the pinned version is the one verified on npm at go-live;
+- from `ops/freshness-trigger/`, run `npx wrangler@4.173.1 login`, then `npx wrangler@4.173.1 deploy`, then `npx wrangler@4.173.1 secret put GITHUB_TOKEN`, and paste the token at the prompt. The token is never written to a file. `.dev.vars` and `.wrangler/` are gitignored. wrangler is never added to `package.json`, and the pinned version is the one verified on npm at go-live;
 - add UptimeRobot monitors for `/feed.xml` and `/feed.json` at 5 minutes, the same as `/`. These monitors are required for the feeds to stay fresh: without them only the best-effort GitHub schedule requests the feeds.
 
 **Removing it.** Delete the Worker in Cloudflare and revoke the token. The workflow keeps its best-effort hourly schedule.
