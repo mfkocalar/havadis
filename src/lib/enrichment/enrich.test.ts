@@ -204,3 +204,73 @@ test("enrichmentNoticeLines is fixed vocabulary for every status combination, ne
     }
   }
 });
+
+/** SSVC health with an explicit requested/unavailable pair, KEV and EPSS ok. */
+function ssvcHealthOf(status: "partial" | "unavailable", requested: number, unavailable: number): EnrichmentHealth {
+  const h = healthOf("ok", "ok");
+  h.ssvc = { status, requested, unavailable };
+  return h;
+}
+const capLine = (n: number, total: number): string =>
+  `${n} of ${total} CVEs were not looked up because of the lookup limit; SSVC and CVSS are unavailable for them.`;
+
+test("ENR-17: every CVE past the lookup limit failing yields the exact-count line and no generic SSVC or CVSS line", () => {
+  assert.deepStrictEqual(enrichmentNoticeLines(ssvcHealthOf("partial", 137, 37), 37, 137), [capLine(37, 137)]);
+});
+
+test("ENR-17: failures beyond the cap add the generic lines after the cap line", () => {
+  assert.deepStrictEqual(enrichmentNoticeLines(ssvcHealthOf("partial", 137, 40), 40, 137), [
+    capLine(37, 137),
+    L.ssvcPartial,
+    L.cvssPartial,
+  ]);
+});
+
+test("ENR-17: a CVSS-only miss beyond the cap adds only the CVSS partial line", () => {
+  assert.deepStrictEqual(enrichmentNoticeLines(ssvcHealthOf("partial", 137, 37), 39, 137), [
+    capLine(37, 137),
+    L.cvssPartial,
+  ]);
+});
+
+test("ENR-17: 100 CVEs show no lookup-limit line, 101 name exactly one", () => {
+  assert.deepStrictEqual(enrichmentNoticeLines(healthOf("ok", "ok"), 0, 100), []);
+  assert.deepStrictEqual(enrichmentNoticeLines(healthOf("ok", "ok"), 0, 0), []);
+  assert.deepStrictEqual(enrichmentNoticeLines(ssvcHealthOf("partial", 101, 1), 1, 101), [capLine(1, 101)]);
+  assert.equal(
+    capLine(1, 101),
+    "1 of 101 CVEs were not looked up because of the lookup limit; SSVC and CVSS are unavailable for them."
+  );
+});
+
+test("ENR-17: a wholly unavailable SSVC keeps its two lines and gains the cap line only past the limit", () => {
+  assert.deepStrictEqual(enrichmentNoticeLines(ssvcHealthOf("unavailable", 137, 137), 137, 137), [
+    capLine(37, 137),
+    L.ssvcUnavailable,
+    L.cvssUnavailable,
+  ]);
+  assert.deepStrictEqual(enrichmentNoticeLines(ssvcHealthOf("unavailable", 100, 100), 100, 100), [
+    L.ssvcUnavailable,
+    L.cvssUnavailable,
+  ]);
+});
+
+test("ENR-17: the cap line follows KEV and EPSS and precedes the SSVC lines", () => {
+  const h = ssvcHealthOf("partial", 137, 40);
+  h.kev = { status: "unavailable", fetchedAt: null };
+  h.epss = { status: "partial", requested: 137, unavailable: 2 };
+  assert.deepStrictEqual(enrichmentNoticeLines(h, 40, 137), [
+    L.kevUnavailable,
+    L.epssPartial,
+    capLine(37, 137),
+    L.ssvcPartial,
+    L.cvssPartial,
+  ]);
+});
+
+test("ENR-17: the cap line passes the false-assurance check and is the only line mentioning the limit", () => {
+  const lines = enrichmentNoticeLines(ssvcHealthOf("partial", 137, 37), 37, 137);
+  for (const line of lines) assert.doesNotMatch(line, FALSE_ASSURANCE);
+  assert.equal(lines.filter((l) => l.startsWith("CVSS ")).length <= 1, true);
+  assert.doesNotMatch(capLine(37, 137), /\b(?:low|none|safe)\b/i);
+});

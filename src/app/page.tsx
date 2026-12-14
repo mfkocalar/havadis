@@ -90,6 +90,7 @@ export default async function Home() {
       result.sections.flatMap((s) => s.articles),
       enrichment.byCve,
     ),
+    Object.keys(enrichment.byCve).length,
   );
 
   return (

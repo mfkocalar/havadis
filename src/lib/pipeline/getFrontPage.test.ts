@@ -10,8 +10,9 @@ import { whyText } from "../importance/why.ts";
 import { findFeedVariant, toJsonFeed } from "../feeds/buildFeed.ts";
 import { NULL_STORE, type Store } from "../state/store.ts";
 import { kvCveKey } from "../state/kv.ts";
-import { SSVC_MAX_LOOKUPS } from "../enrichment/config.ts";
-import { uniqueCves } from "../enrichment/enrich.ts";
+import { SSVC_MAX_LOOKUPS, SSVC_RECORD_URL_BASE } from "../enrichment/config.ts";
+import { cvssUnavailableCount, enrichmentNoticeLines, uniqueCves } from "../enrichment/enrich.ts";
+import { cvssMetric, ssvcRecord } from "../../../test/fixtures/enrichmentServer.ts";
 import { detectClaim } from "../importance/claims.ts";
 import { extractCves } from "./extractCves.ts";
 import type { EnrichmentSnapshot } from "../types.ts";
@@ -418,4 +419,31 @@ test("ENR-15 boundary: exactly 100 distinct CVEs are all looked up; with 101 onl
     assert.equal(calls[0].length, 5 + SSVC_MAX_LOOKUPS);
     for (const id of ids) assert.equal(calls[0].includes(kvCveKey(id)), id !== absent, id);
   }
+});
+
+test("ENR-17: a 150-CVE edition keeps the 50 past the cap unavailable and the notice states the exact count", async () => {
+  const ids = cveRange(20000, 150);
+  const recordFetcher = (async (url: string) =>
+    url.startsWith(`${SSVC_RECORD_URL_BASE}/`)
+      ? new Response(
+          JSON.stringify(ssvcRecord(url.slice(SSVC_RECORD_URL_BASE.length + 1), "poc", { cna: [cvssMetric("cvssV3_1", "3.1", 7.5)] })),
+          { status: 200, headers: { "content-type": "application/json" } }
+        )
+      : new Response("nope", { status: 500 })) as never;
+  const built = await buildEdition([roundup(ids)], NOW, NULL_STORE, { fetcher: recordFetcher });
+  const { byCve, health } = built.enrichment;
+  assert.equal(Object.keys(byCve).length, 150);
+  assert.equal(ids.filter((id) => byCve[id].ssvc.state !== "unavailable").length, SSVC_MAX_LOOKUPS);
+  for (const id of ids.slice(SSVC_MAX_LOOKUPS)) {
+    assert.equal(byCve[id].ssvc.state, "unavailable", id);
+    assert.equal(byCve[id].cvss.state, "unavailable", id);
+  }
+  const lines = enrichmentNoticeLines(health, cvssUnavailableCount(built.articles, byCve), Object.keys(byCve).length);
+  assert.ok(
+    lines.includes(
+      "50 of 150 CVEs were not looked up because of the lookup limit; SSVC and CVSS are unavailable for them."
+    ),
+    lines.join(" | ")
+  );
+  assert.equal(lines.filter((l) => l.startsWith("CISA SSVC unavailable for some") || l.startsWith("CVSS unavailable for some")).length, 0);
 });
