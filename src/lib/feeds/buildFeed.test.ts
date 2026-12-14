@@ -11,6 +11,7 @@ import {
   type FeedContext,
 } from "./buildFeed.ts";
 import { unavailableSnapshot } from "../enrichment/enrich.ts";
+import { extractEditionTimestamp } from "../freshness.ts";
 import Parser from "rss-parser";
 import { fixtureArticles, FIXTURE_EVERY_PART_TITLE } from "../fixture/edition.ts";
 import { fixtureSignals } from "../fixture/enrichment.ts";
@@ -145,6 +146,16 @@ test("RSS omits an empty description and falls back to havadis:source for an unk
   assert.ok(!item.includes("<description>"));
   assert.ok(item.includes("<havadis:source>Not A Configured Source</havadis:source>"));
   assert.ok(!item.includes("<havadis:reason>"));
+});
+
+test("FRESH-04: /feed.json carries _havadis.generated_at and refresh_seconds for the freshness check", () => {
+  const json = toJsonFeed(ctx("all", [CRIT, NORMAL]));
+  const feed = JSON.parse(json);
+  assert.equal(typeof feed._havadis.generated_at, "string");
+  assert.equal(feed._havadis.refresh_seconds, 900);
+  assert.equal(extractEditionTimestamp("json", json), "2026-10-22T09:30:00.000Z");
+  const rssStamp = extractEditionTimestamp("rss", toRss(ctx("all", [CRIT, NORMAL])));
+  assert.equal(Date.parse(rssStamp ?? ""), Date.parse("2026-10-22T09:30:00.000Z"));
 });
 
 test("JSON Feed is valid 1.1 shape with the _havadis extension", () => {

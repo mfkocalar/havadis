@@ -1,0 +1,11 @@
+{
+  "name": "havadis-freshness-trigger",
+  "main": "src/index.mjs",
+  "compatibility_date": "2026-12-14",
+  "workers_dev": false,
+  // Hourly at minute 7 UTC, away from the workflow's own :17 backup schedule.
+  "triggers": { "crons": ["7 * * * *"] },
+  // The GITHUB_TOKEN secret is set only with the pinned `wrangler secret put` command
+  // (docs/operations.md, Freshness check). Never write it in this file or a committed .dev.vars.
+  "vars": { "GITHUB_REPO": "mfkocalar/havadis", "WORKFLOW_FILE": "check-freshness.yml" }
+}

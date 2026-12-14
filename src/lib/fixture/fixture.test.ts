@@ -6,7 +6,7 @@ import { planCveChips } from "../cveChips.ts";
 import { SOURCES } from "../config/sources.ts";
 import { fixtureSourceViews } from "./health.ts";
 import { fixtureEpssStates, fixtureKevMap, fixtureSignals, fixtureSsvcState } from "./enrichment.ts";
-import { uniqueCves } from "../enrichment/enrich.ts";
+import { cvssUnavailableCount, enrichmentNoticeLines, uniqueCves } from "../enrichment/enrich.ts";
 import { extractCves } from "../pipeline/extractCves.ts";
 import { kevRecentDate, whyText } from "../importance/why.ts";
 import {
@@ -325,6 +325,15 @@ test("fixtureSignals outage: listed CVEs stay listed, others read kev unavailabl
   assert.deepEqual(byCve["CVE-2099-10301"].epss, { state: "unavailable" });
   assert.deepEqual(byCve["CVE-2099-10004"].ssvc, { state: "unavailable" });
   assert.deepEqual(byCve["CVE-2099-10004"].cvss, { state: "unavailable" });
+});
+
+test("fixtureSignals outage: the notice has no lookup-limit line and keeps the SSVC partial and CVSS lines", () => {
+  const { health, byCve } = fixtureSignals(OUTAGE_IDS, NOW, "outage");
+  const lines = enrichmentNoticeLines(health, cvssUnavailableCount([{ cves: OUTAGE_IDS }], byCve), OUTAGE_IDS.length);
+  assert.equal(lines.some((l) => l.includes("lookup limit")), false);
+  assert.ok(lines.some((l) => l.startsWith("CISA SSVC unavailable for some CVEs")));
+  assert.equal(lines.filter((l) => l.startsWith("CVSS unavailable for some CVEs")).length, 1);
+  assert.deepEqual(lines, enrichmentNoticeLines(health, cvssUnavailableCount([{ cves: OUTAGE_IDS }], byCve)));
 });
 
 test("fixtureSignals outage: with neither down CVE present, EPSS and SSVC stay ok", () => {

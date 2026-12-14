@@ -88,9 +88,11 @@ test("no repository text file names the old host outside the HAVADIS_NS line", (
   assert.deepStrictEqual(offenders.sort(), []);
 });
 
-test("the warm-up workflow requests the crawler contact URL's origin", () => {
-  const workflow = readFileSync(path.join(ROOT, ".github/workflows/warm-front-page.yml"), "utf8");
-  const match = /^\s*SITE_URL:\s*(\S+)\s*$/m.exec(workflow);
-  assert.ok(match, "warm-front-page.yml must set SITE_URL");
-  assert.equal(match[1], new URL(CRAWLER_CONTACT_URL).origin);
+test("the warm-up and freshness workflows request the crawler contact URL's origin", () => {
+  for (const file of ["warm-front-page.yml", "check-freshness.yml"]) {
+    const workflow = readFileSync(path.join(ROOT, ".github/workflows", file), "utf8");
+    const match = /^\s*SITE_URL:\s*(\S+)\s*$/m.exec(workflow);
+    assert.ok(match, `${file} must set SITE_URL`);
+    assert.equal(match[1], new URL(CRAWLER_CONTACT_URL).origin, file);
+  }
 });

@@ -7,6 +7,7 @@ import { SECTION_DISPLAY_ORDER } from "../src/lib/config/sections.ts";
 import { SOURCE_TYPE_LABEL } from "../src/lib/config/sourceTypes.ts";
 import { CRAWLER_CONTACT_CHANNEL_URL, USER_AGENT } from "../src/lib/config/crawler.ts";
 import { FEED_VARIANTS, feedPath } from "../src/lib/feeds/buildFeed.ts";
+import { extractEditionTimestamp } from "../src/lib/freshness.ts";
 import {
   BUILD_INPUT_ROOT_FILES,
   assertStaticRoute,
@@ -439,6 +440,7 @@ test("the console header's Updated text is the snapshot's deterministic UTC time
 
   if (rows.length === 0) {
     assert.ok(!body.includes("data-last-updated"), "the empty state must render no Updated text");
+    assert.equal(extractEditionTimestamp("html", body), null, "the freshness extractor reads nothing on the empty state");
     return;
   }
 
@@ -462,6 +464,7 @@ test("the console header's Updated text is the snapshot's deterministic UTC time
   const iso = attrValue(tag, "datetime") ?? attrValue(tag, "dateTime");
   assert.ok(iso, "expected a dateTime attribute");
   assert.equal(new Date(iso!).toISOString(), iso, "dateTime must be a canonical ISO string");
+  assert.equal(extractEditionTimestamp("html", body), iso, "the freshness extractor reads the served dateTime");
   assert.equal(text, `Updated ${iso!.slice(11, 16)} UTC`, "text HH:MM must equal the ISO value's HH:MM");
   assert.equal(
     attrValue(tag, "title"),

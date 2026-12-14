@@ -1,7 +1,7 @@
 import { CVE_ID_SHAPE } from "../cveChips.ts";
 import { kevRecentDate } from "../importance/why.ts";
 import type { CveEnrichment, EnrichmentHealth, EnrichmentSnapshot, KevRead } from "../types.ts";
-import { KEV_MAX_AGE_HOURS } from "./config.ts";
+import { KEV_MAX_AGE_HOURS, SSVC_MAX_LOOKUPS } from "./config.ts";
 
 /**
  * Pure helpers shared by the signal loader and the page: CVE de-duplication,
@@ -98,9 +98,19 @@ export function cvssUnavailableCount(
  * not listed (D-03). Pure and clock-free. CVSS and SSVC come from the same CVE
  * record, so the CVSS line follows `health.ssvc`; `cvssUnavailable` adds the
  * per-CVE misses that `health.ssvc` does not count. At most one CVSS line.
+ *
+ * `cveTotal` is the edition's distinct subject CVE count (ENR-17, D-13). Past
+ * `SSVC_MAX_LOOKUPS` the surplus is never looked up and reads unavailable, so
+ * one exact-count line names them and the generic SSVC and CVSS partial lines
+ * show only when more CVEs than that failed for another reason.
  */
-export function enrichmentNoticeLines(health: EnrichmentHealth, cvssUnavailable: number): string[] {
+export function enrichmentNoticeLines(
+  health: EnrichmentHealth,
+  cvssUnavailable: number,
+  cveTotal = 0
+): string[] {
   const lines: string[] = [];
+  const notLookedUp = Math.max(0, cveTotal - SSVC_MAX_LOOKUPS);
   const kevUnavailable = "KEV data unavailable. Exploitation status may be missing.";
 
   if (health.kev.status === "unavailable") {
@@ -125,16 +135,23 @@ export function enrichmentNoticeLines(health: EnrichmentHealth, cvssUnavailable:
     lines.push("EPSS unavailable for some CVEs. Those show EPSS ?, not a low probability.");
   }
 
+  if (notLookedUp > 0) {
+    lines.push(
+      `${notLookedUp} of ${cveTotal} CVEs were not looked up because of the lookup limit; SSVC and CVSS are unavailable for them.`
+    );
+  }
+
   if (health.ssvc.status === "unavailable") {
     lines.push("CISA SSVC data unavailable. CISA exploitation assessments may be missing.");
     lines.push("CVSS data unavailable. Severity scores may be missing.");
   } else {
-    if (health.ssvc.status === "partial") {
+    const ssvcPartial = health.ssvc.status === "partial" && health.ssvc.unavailable > notLookedUp;
+    if (ssvcPartial) {
       lines.push(
         "CISA SSVC unavailable for some CVEs. Their assessment is missing from the rows, not a finding of none."
       );
     }
-    if (health.ssvc.status === "partial" || cvssUnavailable > 0) {
+    if (ssvcPartial || cvssUnavailable > notLookedUp) {
       lines.push(
         "CVSS unavailable for some CVEs. Their severity score is missing from the rows, not a low score."
       );

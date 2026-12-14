@@ -209,7 +209,7 @@ const DOWN = (): { ssvc: SsvcState; cvss: CvssState } => ({
 });
 
 /**
- * SSVC and CVSS for `ids` (unique, in first-appearance order) from their
+ * SSVC and CVSS for `ids` (unique, in lookup-priority order from `orderCvesForLookup`) from their
  * stored records and, where one is missing or older than `CVE_RECORD_TTL_MS`,
  * one record request each (ENR-12, ENR-13). `stored.records[i]` is the raw KV
  * value of `ids[i]`'s key. Only the first `SSVC_MAX_LOOKUPS` ids are served;
