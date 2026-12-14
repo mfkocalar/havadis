@@ -43,7 +43,10 @@ export function extractEditionTimestamp(kind: TimestampSource, body: string): st
       return null;
     }
   }
-  return null;
+  if (kind === "rss") return /<lastBuildDate>([^<]*)<\/lastBuildDate>/.exec(body)?.[1].trim() || null;
+  // The time tag first, in any attribute order; React emits `dateTime`, so the name is matched case-insensitively.
+  const tag = /<time\b[^>]*\bdata-last-updated\b[^>]*>/i.exec(body)?.[0];
+  return (tag && /\bdatetime="([^"]*)"/i.exec(tag)?.[1]) || null;
 }
 
 export type CheckRow = {
@@ -65,8 +68,16 @@ export type CheckDeps = {
   now: () => number;
 };
 
-export const TARGETS: readonly { path: string; kind: TimestampSource }[] = [{ path: "/feed.json", kind: "json" }];
+export const TARGETS: readonly { path: string; kind: TimestampSource }[] = [
+  { path: "/feed.json", kind: "json" },
+  { path: "/feed.xml", kind: "rss" },
+  { path: "/", kind: "html" },
+];
 
+/** Wait before the one re-read of a non-fresh URL, so a background regeneration can land (A4). */
+export const RETRY_DELAY_MS = 60_000;
+/** A body longer than this is unknown, not parsed (T-28-02). */
+export const MAX_BODY_CHARS = 5_000_000;
 export const FETCH_TIMEOUT_MS = 30_000;
 export const USER_AGENT = "HavadisFreshness/1.0 (freshness check)";
 
@@ -112,6 +123,10 @@ async function readOnce(
     row.reason = "fetch failed";
     return row;
   }
+  if (body.length > MAX_BODY_CHARS) {
+    row.reason = "body too large";
+    return row;
+  }
   const edition = extractEditionTimestamp(target.kind, body);
   if (edition === null) {
     row.reason = "no timestamp";
@@ -127,8 +142,15 @@ async function readOnce(
   return row;
 }
 
+/** Each target is read once; a non-fresh one is re-read exactly once after RETRY_DELAY_MS, and that reading is final (D-03). */
 export async function checkFreshness(siteUrl: string, deps: CheckDeps): Promise<CheckRow[]> {
-  const rows: CheckRow[] = [];
-  for (const target of TARGETS) rows.push(await readOnce(siteUrl, target, 1, deps));
-  return rows;
+  const perTarget = await Promise.all(
+    TARGETS.map(async (target) => {
+      const first = await readOnce(siteUrl, target, 1, deps);
+      if (first.verdict === "fresh") return [first];
+      await deps.sleep(RETRY_DELAY_MS);
+      return [first, await readOnce(siteUrl, target, 2, deps)];
+    }),
+  );
+  return perTarget.flat();
 }

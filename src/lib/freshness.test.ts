@@ -1,11 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import * as freshness from "./freshness.ts"; // RED: constants not exported yet
 import {
   checkFreshness,
   editionVerdict,
   extractEditionTimestamp,
   FRESH_MAX_AGE_MS,
+  MAX_BODY_CHARS,
+  RETRY_DELAY_MS,
   STALE_MAX_AGE_MS,
   type CheckDeps,
 } from "./freshness.ts";
@@ -67,9 +68,12 @@ function deps(responses: Response[], sleeps: number[] = []): CheckDeps & { urls:
 const jsonBody = (ageMs: number) => JSON.stringify({ _havadis: { generated_at: iso(ageMs) } });
 
 test("checkFreshness: a fresh /feed.json yields one fresh row with the response headers", async () => {
-  const d = deps([new Response(jsonBody(600_000), { status: 200, headers: { "x-vercel-cache": "HIT", age: "42" } })]);
+  const d = byPath({
+    "/feed.json": [new Response(jsonBody(600_000), { status: 200, headers: { "x-vercel-cache": "HIT", age: "42" } })],
+    "/feed.xml": [ok(rssBody(0))],
+    "/": [ok(htmlBody(0))],
+  });
   const rows = await checkFreshness("https://site.example/", d);
-  assert.equal(rows.length, 1);
   assert.deepEqual(rows[0], {
     path: "/feed.json",
     attempt: 1,
@@ -82,7 +86,7 @@ test("checkFreshness: a fresh /feed.json yields one fresh row with the response 
     reason: null,
     at: new Date(NOW).toISOString(),
   });
-  assert.deepEqual(d.urls, ["https://site.example/feed.json"]);
+  assert.equal(d.calls.filter((p) => p === "/feed.json").length, 1);
 });
 
 test("checkFreshness: a rejecting fetch is unknown with reason 'fetch failed'", async () => {
@@ -154,7 +158,7 @@ const htmlBody = (ageMs: number) => `<main><time data-last-updated="" dateTime="
 const ok = (body: string) => new Response(body, { status: 200 });
 
 test("checkFreshness: a stale target is re-read once after RETRY_DELAY_MS and the retry is final", async () => {
-  assert.equal((freshness as Record<string, unknown>).RETRY_DELAY_MS, 60_000);
+  assert.equal(RETRY_DELAY_MS, 60_000);
   const sleeps: number[] = [];
   const d = byPath(
     {
@@ -203,7 +207,7 @@ test("checkFreshness: an unknown first reading is retried too, and never becomes
 });
 
 test("checkFreshness: a body over MAX_BODY_CHARS is unknown with reason 'body too large'", async () => {
-  const big = "x".repeat(5_000_001);
+  const big = "x".repeat(MAX_BODY_CHARS + 1);
   const d = byPath({ "/feed.json": [ok(big)], "/feed.xml": [ok(rssBody(0))], "/": [ok(htmlBody(0))] });
   const rows = await checkFreshness("https://site.example", d);
   assert.deepEqual([rows[0].verdict, rows[0].reason], ["unknown", "body too large"]);
