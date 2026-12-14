@@ -1,0 +1,59 @@
+# Alerts the maintainer when readers are being served an old edition.
+#
+# Checked: the edition timestamp of /feed.json, /feed.xml and / on the public
+# site (scripts/check-freshness.mjs, verdict in src/lib/freshness.ts). Edition
+# age at most 1 h is fresh, up to 3 h is stale, above that is failed, and a
+# missing, unreadable or future-dated timestamp is unknown, never fresh. A URL
+# that is not fresh is re-read once after 60 s before the verdict is final.
+#
+# Trigger chain: a Cloudflare Worker cron at minute 7 dispatches this workflow
+# (D-05); the schedule below at minute 17 is a best-effort backup, because
+# GitHub schedules can run late or be skipped.
+#
+# Failure policy: any non-fresh final verdict fails the job, and GitHub's job
+# failure email is the alert (D-02, D-04). Unlike warm-front-page.yml there is
+# no hour-window limiter (D-04 amendment), so an outage sends up to about two
+# emails an hour. The job only sends GET requests and changes no state.
+#
+# A manual dispatch with alert_test set fails on purpose before any request, to
+# test that the failure email arrives.
+name: Check freshness
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      alert_test:
+        description: Fail this run on purpose to test the failure email
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-freshness
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.repository == 'mfkocalar/havadis'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SITE_URL: https://havadis-news.vercel.app
+    steps:
+      - name: Fail on purpose (alert test)
+        if: inputs.alert_test
+        run: |
+          echo "::error::alert_test is set: this run fails on purpose to test the failure email"
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Check edition freshness
+        run: node --experimental-strip-types scripts/check-freshness.mjs
