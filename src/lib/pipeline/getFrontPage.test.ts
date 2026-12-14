@@ -408,3 +408,14 @@ test("ENR-18: ten outlets on one subject CVE through buildEdition log the cluste
   const capLines = warn.mock.calls.filter((c) => String(c.arguments[0]).startsWith("cluster "));
   assert.equal(capLines.length, 2);
 });
+
+test("ENR-15 boundary: exactly 100 distinct CVEs are all looked up; with 101 only the one ranked last is not", async () => {
+  for (const [count, absent] of [[100, null], [101, "CVE-2026-20100"]] as const) {
+    const ids = cveRange(20000, count);
+    const { store, calls } = spyStore();
+    await buildEdition([roundup(ids)], NOW, store, { fetcher: fetcher500 });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].length, 5 + SSVC_MAX_LOOKUPS);
+    for (const id of ids) assert.equal(calls[0].includes(kvCveKey(id)), id !== absent, id);
+  }
+});
