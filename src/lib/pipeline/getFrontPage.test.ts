@@ -8,7 +8,12 @@ import { buildEdition, composeFrontPage } from "./getFrontPage.ts";
 import { unavailableSnapshot } from "../enrichment/enrich.ts";
 import { whyText } from "../importance/why.ts";
 import { findFeedVariant, toJsonFeed } from "../feeds/buildFeed.ts";
-import { NULL_STORE } from "../state/store.ts";
+import { NULL_STORE, type Store } from "../state/store.ts";
+import { kvCveKey } from "../state/kv.ts";
+import { SSVC_MAX_LOOKUPS } from "../enrichment/config.ts";
+import { uniqueCves } from "../enrichment/enrich.ts";
+import { detectClaim } from "../importance/claims.ts";
+import { extractCves } from "./extractCves.ts";
 import type { EnrichmentSnapshot } from "../types.ts";
 
 /**
@@ -343,4 +348,63 @@ test("D-34: the same authority claim with KEV unavailable is High, never Critica
     story.importanceReason,
     "Microsoft reports exploitation · CVSS not yet scored · 2 independent publishers · KEV data unavailable"
   );
+});
+
+/** A store whose one getMany records its keys; the 500 fetcher keeps every network lookup unavailable. */
+function spyStore(): { store: Store; calls: string[][] } {
+  const calls: string[][] = [];
+  const store: Store = {
+    ...NULL_STORE,
+    getMany: async (keys: string[]) => {
+      calls.push(keys);
+      return null;
+    },
+  };
+  return { store, calls };
+}
+const fetcher500 = (async () => new Response("nope", { status: 500 })) as never;
+
+/** One news roundup naming `ids` in its title. */
+const roundup = (ids: string[]): Article =>
+  article({ title: `Patch roundup: ${ids.join(" ")}`, url: "https://f.test/roundup", source: "Roundup Daily", sourceType: "news" });
+
+const cveRange = (from: number, count: number): string[] =>
+  Array.from({ length: count }, (_, i) => `CVE-2026-${from + i}`);
+
+test("ENR-16: a 150-CVE roundup first no longer starves five claim stories of their lookups; article order would", async () => {
+  const roundupIds = cveRange(20000, 150);
+  const claimIds = cveRange(30000, 5);
+  const claims = claimIds.map((id, i) =>
+    article({
+      title: `Security advisory for ${id}: exploited in attacks`,
+      url: `https://vendor-${i}.test/advisory-${id}`,
+      source: `Vendor ${i}`,
+      sourceType: "vendor",
+    })
+  );
+  for (const c of claims) assert.notEqual(detectClaim(c), null, c.title);
+  const articles = [roundup(roundupIds), ...claims];
+  const articleOrder = uniqueCves(articles.map((a) => ({ cves: extractCves(a) }))).slice(0, SSVC_MAX_LOOKUPS);
+  assert.equal(articleOrder.filter((id) => claimIds.includes(id)).length, 0);
+
+  const { store, calls } = spyStore();
+  await buildEdition(articles, NOW, store, { fetcher: fetcher500 });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].length, 5 + SSVC_MAX_LOOKUPS);
+  for (const id of claimIds) assert.ok(calls[0].includes(kvCveKey(id)), id);
+});
+
+test("ENR-18: ten outlets on one subject CVE through buildEdition log the cluster cap lines once", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const outlets = Array.from({ length: 10 }, (_, i) =>
+    article({
+      title: "Nexora relay flaw CVE-2026-48888 exploited",
+      url: `https://cap-outlet-${i}.test/nexora-relay-flaw`,
+      source: `Cap Outlet ${i}`,
+      publishedAt: new Date(NOW - (20 - i) * 60_000).toISOString(),
+    })
+  );
+  await buildEdition(outlets, NOW, NULL_STORE, { fetcher: fetcher500 });
+  const capLines = warn.mock.calls.filter((c) => String(c.arguments[0]).startsWith("cluster "));
+  assert.equal(capLines.length, 2);
 });
