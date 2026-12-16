@@ -535,7 +535,7 @@ const CSP_HEADER = CSP_MODE === "enforce" ? "content-security-policy" : "content
 const OTHER_CSP_HEADER = CSP_MODE === "enforce" ? "content-security-policy-report-only" : "content-security-policy";
 
 test("every response carries the static security headers and no nonce (SEC-06, SEC-10)", async () => {
-  for (const route of ["/", "/about", "/feed.xml", "/no-such-page-22"]) {
+  for (const route of ["/", "/about", "/feed.xml", "/no-such-page-22", "/.well-known/security.txt"]) {
     const res = await fetch(`${BASE_URL}${route}`);
     // A duplicated header would arrive comma-joined and fail the equalities.
     assert.equal(res.headers.get(CSP_HEADER), buildCsp(), `${route}: CSP`);
@@ -555,6 +555,22 @@ test("every response carries the static security headers and no nonce (SEC-06, S
       assert.ok(!/<script\b[^>]*\snonce=/.test(body), "a nonce on / would make it dynamic");
     }
   }
+});
+
+test("security.txt points to private vulnerability reporting (SEC-09)", async () => {
+  const res = await fetch(`${BASE_URL}/.well-known/security.txt`);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "text/plain; charset=utf-8");
+  const lines = (await res.text()).split("\n");
+  assert.ok(lines.includes("Contact: https://github.com/mfkocalar/havadis/security/advisories/new"));
+  assert.ok(lines.includes("Preferred-Languages: en"));
+  assert.ok(lines.includes("Policy: https://github.com/mfkocalar/havadis/blob/main/SECURITY.md"));
+  assert.ok(lines.some((l) => /^Canonical: \S+\/\.well-known\/security\.txt$/.test(l)), "Canonical line");
+  // Format and the one-year ceiling only: an absolute date would fail unrelated PRs later.
+  const expires = lines.find((l) => l.startsWith("Expires: "))?.slice("Expires: ".length);
+  assert.ok(expires && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/.test(expires), `Expires format: ${expires}`);
+  const ahead = Date.parse(expires) - Date.now();
+  assert.ok(ahead > 0 && ahead <= 365 * 24 * 60 * 60 * 1000, `Expires must be within one year ahead, got ${expires}`);
 });
 
 test("the build's routes manifest applies the security headers to every path (SEC-06)", () => {

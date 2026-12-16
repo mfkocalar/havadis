@@ -32,4 +32,5 @@ export const ROUTE_TABLE: Readonly<Record<string, RouteExpectation>> = {
   "/manifest.webmanifest": false,
   "/sitemap.xml": false,
   "/robots.txt": false,
+  "/.well-known/security.txt": false,
 };
