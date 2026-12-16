@@ -86,6 +86,32 @@ Feed health (poll state, validators, backoff and each source's last good items) 
 
 Set `SITE_URL=https://havadis-news.vercel.app` in the Vercel project's environment variables for Production and Preview; without it a production build fails (`siteUrl()` refuses to emit localhost URLs), and a preview falls back to `http://localhost:4000` links. The warm-up workflow's `SITE_URL`, the job-level `SITE_URL` in `.github/workflows/ci.yml`, the crawler's contact URL (`src/lib/config/crawler.ts`) and the host line baked into `src/app/opengraph-image.png` (re-render with `node scripts/render-brand-art.mjs og`) name the same host, and `npm test` checks that the workflow and the contact URL match, so update all of them if the domain changes.
 
+## Security headers
+
+The headers come from `src/lib/config/securityHeaders.ts` through `headers()` in `next.config.ts`. They are sent in production builds only; `next dev` sends none. Every response carries the same set: the Content-Security-Policy (enforcing since Phase 29), X-Content-Type-Options, Referrer-Policy, Permissions-Policy, X-Frame-Options and Cross-Origin-Opener-Policy. The app sets no Cache-Control, which would change the ISR caching, and no HSTS, which Vercel sends itself.
+
+The policy is one fixed string:
+
+```
+default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+```
+
+Analytics (`/_vercel/insights`) and `next/font` files are same-origin, so `'self'` covers them.
+
+**Why `script-src` keeps `'unsafe-inline'`.** Next's inline bootstrap script and the `self.__next_f.push` payloads cannot carry a nonce on a static page: a nonce would make `/` dynamic. A hash does not work either, because the payload changes every time ISR regenerates the page. So there is no nonce and no hash.
+
+**No new inline styles.** `style-src 'self'` has no `'unsafe-inline'` and there is no `style-src-attr` allowance. Use classes instead of a `style` attribute, as the EPSS bar does with `w-[N%]`. `npm test` fails if a built page carries an inline style.
+
+**Error-fallback exception.** Two root-error pages need inline styles: `src/app/global-error.tsx` (a style element) and Next's own `/_global-error` page (style attributes). Both are blocked, so they render unstyled; the text and the "Try again" button still work. They show only when the root layout itself fails.
+
+**No reporting endpoint.** There is no `report-uri` or `report-to`, and no third-party collector. Violations are found by the viewport check, which fails on any `securitypolicyviolation` (look for `PASS all csp-violations` in its log, one line per fixture build), and by the browser console. On Vercel previews the toolbar loads from `vercel.live` and is reported or blocked. That is expected, and `vercel.live` is never added to the policy.
+
+**To roll back,** set `CSP_MODE` in `securityHeaders.ts` to `"report-only"` and update the two tests that pin it.
+
+**security.txt.** `/.well-known/security.txt` has `Expires` set to the build time plus 330 days. Every deploy renews it, so redeploy at least every 330 days or it lapses.
+
+**Required CI jobs.** The `main` ruleset requires the jobs `Lint, build and test` and `Viewport check at six widths (fixture edition)` by exact name. Renaming either job, or adding a `paths` filter to `ci.yml`, blocks every PR until the ruleset is changed. `test/workflows.test.ts` pins the names. CodeQL and dependency review are deliberately not required.
+
 ## Freshness check
 
 `.github/workflows/check-freshness.yml` runs `scripts/check-freshness.mjs`, which reads the edition timestamp of `/feed.json` (`_havadis.generated_at`), `/feed.xml` (`lastBuildDate`) and `/` (the Updated time element) and compares it with the time of the check.

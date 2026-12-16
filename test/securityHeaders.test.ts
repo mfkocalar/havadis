@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildCsp, securityHeaders } from "../src/lib/config/securityHeaders.ts";
+import { CSP_MODE, buildCsp, securityHeaders } from "../src/lib/config/securityHeaders.ts";
 import nextConfig from "../next.config.ts";
 
 /**
@@ -44,6 +44,11 @@ test("securityHeaders holds one CSP header, Report-Only or enforcing by mode", (
     assert.equal(csp.length, 1, `${mode} must carry exactly one CSP header`);
     assert.equal(csp[0].value, buildCsp());
   }
+});
+
+test("the shipped mode is enforce and the CSP header leads the set (SEC-08, D-01)", () => {
+  assert.equal(CSP_MODE, "enforce");
+  assert.equal(securityHeaders()[0].key, "Content-Security-Policy");
 });
 
 test("securityHeaders is exactly the six header names, with no Cache-Control or HSTS", () => {

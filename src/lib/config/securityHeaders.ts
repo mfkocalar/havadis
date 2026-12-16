@@ -12,6 +12,12 @@
  * - D-02: there is no reporting endpoint, so no `report-uri` or `report-to`.
  *   Violations are found by the Playwright pass and the browser console only.
  *
+ * Error-fallback exception (D-03, maintainer choice): `style-src 'self'` stays
+ * strict everywhere, so the style element in `src/app/global-error.tsx` and the
+ * inline style attributes in Next's own `/_global-error` page are blocked. Those
+ * two pages render unstyled once the CSP enforces, but their text and the
+ * "Try again" button still work. They appear only when the root layout fails.
+ *
  * Vercel sends HSTS itself, so none is set here, and this module sets no
  * Cache-Control, which would change the ISR caching of the pages.
  *
@@ -21,8 +27,8 @@
 
 export type CspMode = "report-only" | "enforce";
 
-/** Plan 29-04 switches this to "enforce" after the zero-violation pass and the preview check (D-01). */
-export const CSP_MODE: CspMode = "report-only";
+/** Switched to "enforce" after the zero-violation pass and the preview check (D-01). */
+export const CSP_MODE: CspMode = "enforce";
 
 /**
  * The Content-Security-Policy value. Analytics (`/_vercel/insights`) and

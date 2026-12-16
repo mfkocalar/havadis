@@ -19,7 +19,7 @@ import {
   type SourceStamp,
 } from "./fixtures/staticRouteGate.ts";
 import { ROUTE_TABLE } from "./fixtures/routeTable.ts";
-import { CSP_MODE, buildCsp, securityHeaders } from "../src/lib/config/securityHeaders.ts";
+import { buildCsp, securityHeaders } from "../src/lib/config/securityHeaders.ts";
 
 /**
  * Drives a real `next start` production server and asserts the public
@@ -531,15 +531,12 @@ test("the front page is still statically prerendered with the 900-second revalid
   assertStaticRoute(manifest, "/", 900);
 });
 
-const CSP_HEADER = CSP_MODE === "enforce" ? "content-security-policy" : "content-security-policy-report-only";
-const OTHER_CSP_HEADER = CSP_MODE === "enforce" ? "content-security-policy-report-only" : "content-security-policy";
-
 test("every response carries the static security headers and no nonce (SEC-06, SEC-10)", async () => {
   for (const route of ["/", "/about", "/feed.xml", "/no-such-page-22", "/.well-known/security.txt"]) {
     const res = await fetch(`${BASE_URL}${route}`);
     // A duplicated header would arrive comma-joined and fail the equalities.
-    assert.equal(res.headers.get(CSP_HEADER), buildCsp(), `${route}: CSP`);
-    assert.equal(res.headers.get(OTHER_CSP_HEADER), null, `${route}: only one CSP header`);
+    assert.equal(res.headers.get("content-security-policy"), buildCsp(), `${route}: CSP`);
+    assert.equal(res.headers.get("content-security-policy-report-only"), null, `${route}: no report-only header`);
     assert.equal(res.headers.get("x-content-type-options"), "nosniff", `${route}: nosniff`);
     assert.equal(res.headers.get("referrer-policy"), "strict-origin-when-cross-origin", `${route}: referrer`);
     assert.equal(
@@ -579,7 +576,7 @@ test("the build's routes manifest applies the security headers to every path (SE
   ) as { headers: Array<{ source: string; headers: Array<{ key: string; value: string }> }> };
   assert.equal(manifest.headers.length, 1, "exactly one headers rule");
   assert.equal(manifest.headers[0].source, "/:path*");
-  assert.deepStrictEqual(manifest.headers[0].headers, securityHeaders(CSP_MODE));
+  assert.deepStrictEqual(manifest.headers[0].headers, securityHeaders("enforce"));
 });
 
 test("every route in the app has a row in the gate table and matches it (UX-07)", () => {
