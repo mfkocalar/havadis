@@ -19,6 +19,7 @@ import {
   type SourceStamp,
 } from "./fixtures/staticRouteGate.ts";
 import { ROUTE_TABLE } from "./fixtures/routeTable.ts";
+import { buildCsp, securityHeaders } from "../src/lib/config/securityHeaders.ts";
 
 /**
  * Drives a real `next start` production server and asserts the public
@@ -528,6 +529,54 @@ test("the front page is still statically prerendered with the 900-second revalid
   const manifestPath = path.join(process.cwd(), ".next", "prerender-manifest.json");
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as PrerenderManifest;
   assertStaticRoute(manifest, "/", 900);
+});
+
+test("every response carries the static security headers and no nonce (SEC-06, SEC-10)", async () => {
+  for (const route of ["/", "/about", "/feed.xml", "/no-such-page-22", "/.well-known/security.txt"]) {
+    const res = await fetch(`${BASE_URL}${route}`);
+    // A duplicated header would arrive comma-joined and fail the equalities.
+    assert.equal(res.headers.get("content-security-policy"), buildCsp(), `${route}: CSP`);
+    assert.equal(res.headers.get("content-security-policy-report-only"), null, `${route}: no report-only header`);
+    assert.equal(res.headers.get("x-content-type-options"), "nosniff", `${route}: nosniff`);
+    assert.equal(res.headers.get("referrer-policy"), "strict-origin-when-cross-origin", `${route}: referrer`);
+    assert.equal(
+      res.headers.get("permissions-policy"),
+      "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+      `${route}: permissions`
+    );
+    assert.equal(res.headers.get("x-frame-options"), "DENY", `${route}: x-frame-options`);
+    assert.equal(res.headers.get("cross-origin-opener-policy"), "same-origin", `${route}: COOP`);
+    assert.equal(res.headers.get("strict-transport-security"), null, `${route}: HSTS is Vercel's`);
+    const body = await res.text();
+    if (route === "/") {
+      assert.ok(!/<script\b[^>]*\snonce=/.test(body), "a nonce on / would make it dynamic");
+    }
+  }
+});
+
+test("security.txt points to private vulnerability reporting (SEC-09)", async () => {
+  const res = await fetch(`${BASE_URL}/.well-known/security.txt`);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "text/plain; charset=utf-8");
+  const lines = (await res.text()).split("\n");
+  assert.ok(lines.includes("Contact: https://github.com/mfkocalar/havadis/security/advisories/new"));
+  assert.ok(lines.includes("Preferred-Languages: en"));
+  assert.ok(lines.includes("Policy: https://github.com/mfkocalar/havadis/blob/main/SECURITY.md"));
+  assert.ok(lines.some((l) => /^Canonical: \S+\/\.well-known\/security\.txt$/.test(l)), "Canonical line");
+  // Format and the one-year ceiling only: an absolute date would fail unrelated PRs later.
+  const expires = lines.find((l) => l.startsWith("Expires: "))?.slice("Expires: ".length);
+  assert.ok(expires && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/.test(expires), `Expires format: ${expires}`);
+  const ahead = Date.parse(expires) - Date.now();
+  assert.ok(ahead > 0 && ahead <= 365 * 24 * 60 * 60 * 1000, `Expires must be within one year ahead, got ${expires}`);
+});
+
+test("the build's routes manifest applies the security headers to every path (SEC-06)", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(process.cwd(), ".next", "routes-manifest.json"), "utf8")
+  ) as { headers: Array<{ source: string; headers: Array<{ key: string; value: string }> }> };
+  assert.equal(manifest.headers.length, 1, "exactly one headers rule");
+  assert.equal(manifest.headers[0].source, "/:path*");
+  assert.deepStrictEqual(manifest.headers[0].headers, securityHeaders("enforce"));
 });
 
 test("every route in the app has a row in the gate table and matches it (UX-07)", () => {

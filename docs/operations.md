@@ -86,6 +86,32 @@ Feed health (poll state, validators, backoff and each source's last good items) 
 
 Set `SITE_URL=https://havadis-news.vercel.app` in the Vercel project's environment variables for Production and Preview; without it a production build fails (`siteUrl()` refuses to emit localhost URLs), and a preview falls back to `http://localhost:4000` links. The warm-up workflow's `SITE_URL`, the job-level `SITE_URL` in `.github/workflows/ci.yml`, the crawler's contact URL (`src/lib/config/crawler.ts`) and the host line baked into `src/app/opengraph-image.png` (re-render with `node scripts/render-brand-art.mjs og`) name the same host, and `npm test` checks that the workflow and the contact URL match, so update all of them if the domain changes.
 
+## Security headers
+
+The headers come from `src/lib/config/securityHeaders.ts` through `headers()` in `next.config.ts`. They are sent in production builds only; `next dev` sends none. Every response carries the same set: the Content-Security-Policy (enforcing since Phase 29), X-Content-Type-Options, Referrer-Policy, Permissions-Policy, X-Frame-Options and Cross-Origin-Opener-Policy. The app sets no Cache-Control, which would change the ISR caching, and no HSTS, which Vercel sends itself.
+
+The policy is one fixed string:
+
+```
+default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+```
+
+Analytics (`/_vercel/insights`) and `next/font` files are same-origin, so `'self'` covers them.
+
+**Why `script-src` keeps `'unsafe-inline'`.** Next's inline bootstrap script and the `self.__next_f.push` payloads cannot carry a nonce on a static page: a nonce would make `/` dynamic. A hash does not work either, because the payload changes every time ISR regenerates the page. So there is no nonce and no hash.
+
+**No new inline styles.** `style-src 'self'` has no `'unsafe-inline'` and there is no `style-src-attr` allowance. Use classes instead of a `style` attribute, as the EPSS bar does with `w-[N%]`. `npm test` fails if a built page carries an inline style.
+
+**Error-fallback exception.** Two root-error pages need inline styles: `src/app/global-error.tsx` (a style element) and Next's own `/_global-error` page (style attributes). Both are blocked, so they render unstyled; the text and the "Try again" button still work. They show only when the root layout itself fails.
+
+**No reporting endpoint.** There is no `report-uri` or `report-to`, and no third-party collector. Violations are found by the viewport check, which fails on any `securitypolicyviolation` (look for `PASS all csp-violations` in its log, one line per fixture build), and by the browser console. On Vercel previews the toolbar loads from `vercel.live` and is reported or blocked. That is expected, and `vercel.live` is never added to the policy.
+
+**To roll back,** set `CSP_MODE` in `securityHeaders.ts` to `"report-only"` and update the two tests that pin it.
+
+**security.txt.** `/.well-known/security.txt` has `Expires` set to the build time plus 330 days. Every deploy renews it, so redeploy at least every 330 days or it lapses.
+
+**Required CI jobs.** The `main` ruleset requires the jobs `Lint, build and test` and `Viewport check at six widths (fixture edition)` by exact name. Renaming either job, or adding a `paths` filter to `ci.yml`, blocks every PR until the ruleset is changed. `test/workflows.test.ts` pins the names. CodeQL and dependency review are deliberately not required.
+
 ## Freshness check
 
 `.github/workflows/check-freshness.yml` runs `scripts/check-freshness.mjs`, which reads the edition timestamp of `/feed.json` (`_havadis.generated_at`), `/feed.xml` (`lastBuildDate`) and `/` (the Updated time element) and compares it with the time of the check.
@@ -125,3 +151,38 @@ A URL that is not fresh is read once more after 60 seconds, and that second read
 - add UptimeRobot monitors for `/feed.xml` and `/feed.json` at 5 minutes, the same as `/`. These monitors are required for the feeds to stay fresh: without them only the best-effort GitHub schedule requests the feeds.
 
 **Removing it.** Delete the Worker in Cloudflare and revoke the token. The workflow keeps its best-effort hourly schedule.
+
+## Releases
+
+The version rule (major, minor, patch) is at the top of `CHANGELOG.md`. `npm test` fails if the first released heading in `CHANGELOG.md` differs from the version in `package.json` and `package-lock.json`.
+
+**Cutting a release.**
+
+1. Open a PR that runs `npm version X.Y.Z --no-git-tag-version`, moves the `[Unreleased]` entries under `## [X.Y.Z] - date` and leaves `[Unreleased]` empty. Never run plain `npm version`: it creates a tag.
+2. After the merge, tag the merge commit and push the tag: `git tag -a vX.Y.Z -m vX.Y.Z <merge commit>`, then `git push origin vX.Y.Z`.
+
+**Tag rule.** From v2.1.0 on, tags have three parts (`vMAJOR.MINOR.PATCH`) and must equal `v` plus the `package.json` version. `v1.0` and `v2.0` have two parts, so they never trigger the workflow. The v2.0 release is created by hand from its existing tag with `gh release create v2.0 --verify-tag`.
+
+**What `release.yml` does,** in step order:
+
+1. Version guard: on a tag, fails before anything is built if the tag is not `v` plus the `package.json` version.
+2. Builds `havadis-X.Y.Z.tar.gz` with `git archive`, a CycloneDX SBOM of all lockfile packages (`npm sbom --package-lock-only`, build tooling included), and the release notes from the matching `CHANGELOG.md` section. It fails if the SBOM format or version is wrong or the notes are empty.
+3. Attests the archive with `actions/attest`.
+4. Saves the attestation bundle and verifies it twice with `gh attestation verify`, online and through the saved bundle.
+5. Tag push only: creates a draft release with `--verify-tag`, uploads the archive, the SBOM and the bundle, publishes it with `gh release edit --draft=false`, then runs `gh release verify`. Publishing is the last write.
+
+A second run for the same ref waits for the first; it never cancels a half-published release.
+
+**Immutable releases** (enabled in this phase). A published release's tag and assets cannot change, its tag name cannot be reused, and the tag cannot be deleted while the release exists. Never push a test tag: its name is lost for good.
+
+**If a run fails.**
+
+- Before publishing: delete the draft release and the unpublished tag, fix by PR, and tag again. This relies on a deleted draft leaving its tag name reusable, which has not been confirmed.
+- Only `gh release verify` fails: the release is already published. Rerun `gh release verify vX.Y.Z` by hand.
+
+**Dry run.** `gh workflow run release.yml --ref main`, or the Actions tab. Every step runs except the tag-only publish step, and the files are named `havadis-X.Y.Z-dryrun`. The attestation step does run, so each dry run leaves one permanent public attestation record for the `-dryrun` archive. It is not a release asset.
+
+**Verifying a release.**
+
+- `gh release verify vX.Y.Z --repo mfkocalar/havadis`
+- `gh attestation verify havadis-X.Y.Z.tar.gz --repo mfkocalar/havadis`, optionally with `--bundle havadis-X.Y.Z.attestation.jsonl`

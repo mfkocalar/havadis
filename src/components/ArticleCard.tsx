@@ -85,18 +85,16 @@ const dot = (
 
 /**
  * One signal column cell: the tag, or a dash when there is no strongest CVE or nothing to say.
- * A scored EPSS tag gets a bar whose width is the floored percent (aria-hidden; the text carries the value).
+ * A scored EPSS tag gets a bar whose width class is the floored percent (aria-hidden; the text carries the value).
  */
 function cell(tag: SignalTag | null, epssScore: number | null = null): ReactNode {
   if (tag === null || tag.kind === "none") return dash;
   if (tag.signal !== "epss" || tag.kind !== "probability" || epssScore === null) return <SignalTagView tag={tag} />;
+  const percent = Math.min(100, Math.max(0, epssPercent(epssScore)));
   return (
     <span className="inline-flex items-center gap-2">
       <span aria-hidden="true" data-epss-bar className="inline-block h-2 w-14 shrink-0 rounded-control border border-edge align-middle">
-        <span
-          className={clsx("block h-full", tag.strong ? "bg-ink" : "bg-ink-muted")}
-          style={{ width: `${Math.min(100, Math.max(0, epssPercent(epssScore)))}%` }}
-        />
+        <span className={clsx("block h-full", tag.strong ? "bg-ink" : "bg-ink-muted", `w-[${percent}%]`)} />
       </span>
       <SignalTagView tag={tag} />
     </span>

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import {
   FIXTURE_CLUSTER_TITLES,
@@ -333,11 +333,11 @@ test("every detail row carries a source line with the type, a time and a safe Op
   }
 });
 
-test("a scored EPSS cell holds a bar whose width is the floored percent shown beside it", (t) => {
+test("a scored EPSS cell holds a bar whose width class is the floored percent shown beside it", (t) => {
   if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
   let bars = 0;
   for (const chunk of storyChunks(mainHtml(html))) {
-    for (const m of chunk.matchAll(/data-epss-bar[^>]*><span\b[^>]*style="width:(\d+)%"/g)) {
+    for (const m of chunk.matchAll(/data-epss-bar[^>]*><span\b[^>]*\sclass="[^"]*\bw-\[(\d+)%\][^"]*"/g)) {
       bars++;
       const text = chunkText(chunk.slice(m.index! + m[0].length, m.index! + m[0].length + 700));
       const shown = text.match(/EPSS (<1|\d{1,3})%/);
@@ -346,6 +346,28 @@ test("a scored EPSS cell holds a bar whose width is the floored percent shown be
     }
   }
   assert.ok(bars > 0, "no EPSS bar renders");
+});
+
+test("the built stylesheet holds the w-[N%] width rules the EPSS bar relies on (SEC-07)", () => {
+  const dir = path.join(process.cwd(), ".next", "static", "chunks");
+  const css = readdirSync(dir)
+    .filter((f) => f.endsWith(".css"))
+    .map((f) => readFileSync(path.join(dir, f), "utf8"))
+    .join("\n");
+  assert.ok(css.length > 0, "no built stylesheet: run npm run build first");
+  for (const n of [0, 37, 100]) {
+    assert.ok(css.includes(`.w-\\[${n}\\%\\]`), `built CSS lacks the w-[${n}%] rule`);
+  }
+});
+
+test("built pages carry no inline style attribute and no style element (SEC-07, D-03)", () => {
+  // _global-error.html is left out: its inline styles are the error-fallback exception decided before enforcement (plan 29-04).
+  for (const name of ["index.html", "about.html", "feeds.html", "sources.html", "_not-found.html"]) {
+    const page = readBuilt(name);
+    assert.ok(page.includes("<html"), `${name} is missing or empty: run npm run build first`);
+    assert.ok(!/\sstyle="/.test(page), `${name} carries a style attribute`);
+    assert.ok(!/<style[\s>]/.test(page), `${name} carries a style element`);
+  }
 });
 
 test("built feeds carry the story id as guid and id, and /feeds announces the change (DUP-05, D-07)", (t) => {

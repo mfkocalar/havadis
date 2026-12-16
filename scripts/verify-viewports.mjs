@@ -65,6 +65,11 @@
  * focus-not-obscured moves focus with the j key, the shortcut a reader uses.
  *
  * A failing check is a defect in the page: fix the page, never the check.
+ *
+ * Every page the check opens with JavaScript enabled also records securitypolicyviolation events;
+ * any CSP violation, in the report or the enforce disposition, fails the csp-violations check, which
+ * is how the Report-Only phase is judged (SEC-08, D-01, D-02). The no-js pass runs with scripts off,
+ * so the recorder never runs there and that page is not covered.
  */
 
 import { spawn } from "node:child_process";
@@ -112,6 +117,8 @@ const SCREENSHOT_CONFIGS = new Set(["mobile-360", "desktop-1024", "desktop-1280"
 const VARIANT = process.env.HAVADIS_FIXTURE_VARIANT ?? "";
 
 let failures = 0;
+/** Every CSP violation seen on any page of any context, as "directive blocked=uri (disposition) at path". */
+const cspViolations = new Set();
 const pass = (cfg, check) => console.log(`PASS ${cfg} ${check}`);
 const skip = (cfg, check, why) => console.log(`SKIP ${cfg} ${check}: ${why}`);
 const fail = (cfg, check, detail) => {
@@ -1621,6 +1628,20 @@ let exitCode = 0;
 try {
   await startServer();
   const browser = await chromium.launch();
+  // Wrap newContext once so every context, whatever opens it, reports CSP violations.
+  const newContext = browser.newContext.bind(browser);
+  browser.newContext = async (...args) => {
+    const context = await newContext(...args);
+    await context.exposeBinding("__cspViolation", (_source, text) => cspViolations.add(text));
+    await context.addInitScript(() => {
+      document.addEventListener("securitypolicyviolation", (e) => {
+        window.__cspViolation(
+          `${e.effectiveDirective} blocked=${e.blockedURI || "inline"} (${e.disposition}) at ${location.pathname}`
+        );
+      });
+    });
+    return context;
+  };
   try {
     for (const cfg of CONFIGS) {
       console.log(`--- ${cfg.name} (${cfg.width}x${cfg.height}) ---`);
@@ -1645,6 +1666,8 @@ try {
     const dir = await mkdtemp(path.join(tmpdir(), "havadis-viewports-"));
     await screenshots(browser, dir);
     console.log(`SCREENSHOTS ${dir}`);
+    if (cspViolations.size > 0) fail("all", "csp-violations", [...cspViolations].join(" | "));
+    else pass("all", "csp-violations");
   } finally {
     await browser.close();
   }
