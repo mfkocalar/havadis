@@ -25,6 +25,8 @@ From v2.1.0 on, releases are tagged vMAJOR.MINOR.PATCH and carry a CycloneDX SBO
 
 ## [2.0.0] - 2026-12-09
 
+### Added
+
 - 80 first-party sources, with a /sources page that shows the health of each feed.
 - Stories reported by several outlets are clustered into one, with an "also reported by" line.
 - Importance bands (Critical, High, normal) built from KEV, EPSS, SSVC and CVSS, with a one-line "why it matters".
