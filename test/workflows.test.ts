@@ -91,18 +91,24 @@ function scanWorkflow(file: string, text: string): string[] {
   return problems;
 }
 
-const declaredName = (line: string) => /^name:\s*(["']?)(.*)\1\s*$/.exec(line.trim())?.[2];
+// shortcut: a trailing comment is cut at the first " #", so a quoted name that itself contains " #" is misread; upgrade to a YAML parser if one is ever needed.
+const declaredName = (line: string) =>
+  /^name:\s*(["']?)(.*)\1\s*$/.exec(line.trim().replace(/\s+#.*$/, ""))?.[2];
+// A block-scalar name (name: | or name: >-) hides the real name on the next line.
+const blockScalarName = (line: string) => /^name:\s*[|>][+-]?\d?\s*(#.*)?$/.test(line.trim());
 
 /** The ruleset (plan 29-05) requires exactly the two ci.yml job names; no other file may declare them. */
 function jobNameProblems(files: Record<string, string>): string[] {
   const problems: string[] = [];
   const ci = (files["ci.yml"] ?? "").split("\n");
   for (const name of REQUIRED_JOBS) {
-    if (ci.filter((line) => /^\s{4}name:/.test(line) && declaredName(line) === name).length !== 1) problems.push(`ci.yml: missing the job line "    name: ${name}"`);
+    const declared = ci.filter((line) => /^ {4}name:/.test(line) && declaredName(line) === name).length;
+    if (declared !== 1) problems.push(`ci.yml: needs exactly one job line "    name: ${name}", found ${declared}`);
   }
   for (const [file, text] of Object.entries(files)) {
-    if (file === "ci.yml") continue;
     text.split("\n").forEach((line, i) => {
+      if (blockScalarName(line)) problems.push(`${file}:${i + 1}: a block-scalar name hides the job name`);
+      if (file === "ci.yml") return;
       const name = declaredName(line);
       if (name !== undefined && REQUIRED_JOBS.includes(name)) {
         problems.push(`${file}:${i + 1}: declares the required job name "${name}"`);
@@ -210,6 +216,21 @@ test("the job-name pin fails on a renamed ci.yml job and on a duplicate in anoth
   const dup = jobNameProblems({ "ci.yml": ci, "x.yml": "jobs:\n  a:\n    name: \"Lint, build and test\"\n" });
   assert.deepStrictEqual(dup, ['x.yml:3: declares the required job name "Lint, build and test"']);
   assert.equal(jobNameProblems({}).length, 2);
+});
+
+test("the job-name pin catches a trailing comment, a block-scalar name and a duplicate inside ci.yml", () => {
+  const ci = "jobs:\n  check:\n    name: Lint, build and test\n  viewports:\n    name: Viewport check at six widths (fixture edition)\n";
+  const commented = jobNameProblems({
+    "ci.yml": ci,
+    "x.yml": 'jobs:\n  a:\n    name: Lint, build and test # looks harmless\n  b:\n    name: "Viewport check at six widths (fixture edition)" # x\n',
+  });
+  assert.equal(commented.length, 2);
+  assert.match(commented[0], /^x\.yml:3: declares the required job name/);
+  const block = jobNameProblems({ "ci.yml": ci, "x.yml": "jobs:\n  a:\n    name: >-\n      Lint, build and test\n" });
+  assert.deepStrictEqual(block, ["x.yml:3: a block-scalar name hides the job name"]);
+  const twice = jobNameProblems({ "ci.yml": ci + "  again:\n    name: Lint, build and test\n" });
+  assert.equal(twice.length, 1);
+  assert.match(twice[0], /^ci\.yml: needs exactly one job line .*found 2$/);
 });
 
 test("dependency review runs on pull_request only and fails on high severity", () => {

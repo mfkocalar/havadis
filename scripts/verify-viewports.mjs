@@ -66,9 +66,10 @@
  *
  * A failing check is a defect in the page: fix the page, never the check.
  *
- * Every page the check opens also records securitypolicyviolation events; any CSP violation, in the
- * report or the enforce disposition, fails the csp-violations check, which is how the Report-Only
- * phase is judged (SEC-08, D-01, D-02).
+ * Every page the check opens with JavaScript enabled also records securitypolicyviolation events;
+ * any CSP violation, in the report or the enforce disposition, fails the csp-violations check, which
+ * is how the Report-Only phase is judged (SEC-08, D-01, D-02). The no-js pass runs with scripts off,
+ * so the recorder never runs there and that page is not covered.
  */
 
 import { spawn } from "node:child_process";

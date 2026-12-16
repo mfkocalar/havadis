@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import {
   FIXTURE_CLUSTER_TITLES,
@@ -346,6 +346,18 @@ test("a scored EPSS cell holds a bar whose width class is the floored percent sh
     }
   }
   assert.ok(bars > 0, "no EPSS bar renders");
+});
+
+test("the built stylesheet holds the w-[N%] width rules the EPSS bar relies on (SEC-07)", () => {
+  const dir = path.join(process.cwd(), ".next", "static", "chunks");
+  const css = readdirSync(dir)
+    .filter((f) => f.endsWith(".css"))
+    .map((f) => readFileSync(path.join(dir, f), "utf8"))
+    .join("\n");
+  assert.ok(css.length > 0, "no built stylesheet: run npm run build first");
+  for (const n of [0, 37, 100]) {
+    assert.ok(css.includes(`.w-\\[${n}\\%\\]`), `built CSS lacks the w-[${n}%] rule`);
+  }
 });
 
 test("built pages carry no inline style attribute and no style element (SEC-07, D-03)", () => {

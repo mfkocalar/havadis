@@ -36,6 +36,8 @@ From v2.1.0 on, releases are tagged vMAJOR.MINOR.PATCH and carry a CycloneDX SBO
 
 ## [1.0.0] - 2026-10-01
 
+### Added
+
 - First public release: a daily security newspaper built from 13 RSS feeds, sorted into urgency-ordered sections.
 
 [Unreleased]: https://github.com/mfkocalar/havadis/compare/v2.0...HEAD
