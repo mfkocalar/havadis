@@ -33,8 +33,8 @@ import type { AddressInfo } from "node:net";
  *
  * Plan 02-03 adds three more routes to prove `fanOut`'s failure-isolation
  * and concurrency claims against real sockets:
- * - /delayed-feed: a healthy, tagged feed that completes after an
- *   arbitrary (capped) delay — the positive control used to prove
+ * - /delayed-feed: a healthy, tagged feed that completes after a
+ *   short fixed delay — the positive control used to prove
  *   concurrency (N sources in flight at once) and to build a "healthy
  *   source among broken ones" mix.
  * - /status-500: the HTTP-error failure mode — `fetchSource` must reject
@@ -203,23 +203,17 @@ export async function startHostileServer(): Promise<HostileServer> {
       }
 
       case "/delayed-feed": {
-        // A healthy, tagged feed that completes after an arbitrary delay —
+        // A healthy, tagged feed that completes after a short fixed delay —
         // the positive control for both concurrency (N sources in flight
-        // at once) and "healthy source among broken ones" mixes. `ms` is
-        // clamped to a 10s ceiling so a mistyped param can never outlive
-        // the suite; `ms=0` responds immediately with no timer armed at
-        // all.
-        const rawMs = Number(url.searchParams.get("ms") ?? "0");
-        const ms = Number.isFinite(rawMs) ? Math.min(Math.max(rawMs, 0), 10_000) : 0;
+        // at once) and "healthy source among broken ones" mixes.
+        // Keep delay internal (not request-controlled) to avoid creating
+        // timers with attacker-influenced lifetimes.
+        const ms = 100;
         const tag = url.searchParams.get("tag") ?? "X";
         const send = () => {
           res.writeHead(200, { "Content-Type": "application/rss+xml" });
           res.end(taggedRss(tag));
         };
-        if (ms === 0) {
-          send();
-          return;
-        }
         // Same lifecycle treatment as /drip-then-complete's interval:
         // unref()'d, tracked in activeTimers, cleared from the response's
         // own close event. This is a setTimeout, not a setInterval, but
