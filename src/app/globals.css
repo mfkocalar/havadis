@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* Generates w-[0%] to w-[100%] so the EPSS bar needs no style attribute (SEC-07). */
+@source inline("w-[{0..100}%]");
 
 /*
  * Obsidian-bulletin roles (Phase 27 UI-SPEC). Dark is the default theme and
