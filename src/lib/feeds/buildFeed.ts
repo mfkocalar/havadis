@@ -91,7 +91,7 @@ const SOURCE_FEED_URL = new Map(SOURCES.map((source) => [source.name, source.url
 
 // XML 1.0 Char production; anything else (NUL, most C0 controls, lone
 // surrogates, U+FFFE/FFFF) makes a document ill-formed, so it is dropped.
-const XML_INVALID = /[^\t\n\r -퟿-�\u{10000}-\u{10FFFF}]/gu;
+const XML_INVALID = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/gu;
 
 export function escapeXml(value: string): string {
   return value
