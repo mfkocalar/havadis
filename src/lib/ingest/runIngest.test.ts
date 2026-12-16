@@ -604,8 +604,8 @@ test(
   { timeout: 20_000 },
   async () => {
     const sources = [
-      fixtureSource("delayed-a", "/delayed-feed?ms=50&tag=A"),
-      fixtureSource("delayed-b", "/delayed-feed?ms=50&tag=B", serverB.baseUrl),
+      fixtureSource("delayed-a", "/delayed-feed?tag=A"),
+      fixtureSource("delayed-b", "/delayed-feed?tag=B", serverB.baseUrl),
       // /hang withholds headers entirely, so the per-source budget governs it (about 8 s by design).
       fixtureSource("stalled", "/hang", serverC.baseUrl),
     ];
