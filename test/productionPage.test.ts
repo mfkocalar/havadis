@@ -715,9 +715,10 @@ const noticeRank = (line: string): number => {
  * writes (chips, titles, notice, labels) is held to the no-false-assurance rule.
  */
 function ownMarkup(body: string): string {
-  const doc = new DOMParser().parseFromString(body, "text/html");
-  doc.querySelectorAll("script, h2, p[data-summary]").forEach((el) => el.remove());
-  return doc.documentElement.outerHTML;
+  return body
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, "")
+    .replace(/<h2\b[^>]*>[\s\S]*?<\/h2\s*>/gi, "")
+    .replace(/<p\b[^>]*\bdata-summary(?:\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]*))?[^>]*>[\s\S]*?<\/p\s*>/gi, "");
 }
 
 test("the page's own markup never says a CVE is not in KEV or not exploited", async (t) => {
