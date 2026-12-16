@@ -19,6 +19,7 @@ import {
   type SourceStamp,
 } from "./fixtures/staticRouteGate.ts";
 import { ROUTE_TABLE } from "./fixtures/routeTable.ts";
+import { CSP_MODE, buildCsp, securityHeaders } from "../src/lib/config/securityHeaders.ts";
 
 /**
  * Drives a real `next start` production server and asserts the public
@@ -528,6 +529,41 @@ test("the front page is still statically prerendered with the 900-second revalid
   const manifestPath = path.join(process.cwd(), ".next", "prerender-manifest.json");
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as PrerenderManifest;
   assertStaticRoute(manifest, "/", 900);
+});
+
+const CSP_HEADER = CSP_MODE === "enforce" ? "content-security-policy" : "content-security-policy-report-only";
+const OTHER_CSP_HEADER = CSP_MODE === "enforce" ? "content-security-policy-report-only" : "content-security-policy";
+
+test("every response carries the static security headers and no nonce (SEC-06, SEC-10)", async () => {
+  for (const route of ["/", "/about", "/feed.xml", "/no-such-page-22"]) {
+    const res = await fetch(`${BASE_URL}${route}`);
+    // A duplicated header would arrive comma-joined and fail the equalities.
+    assert.equal(res.headers.get(CSP_HEADER), buildCsp(), `${route}: CSP`);
+    assert.equal(res.headers.get(OTHER_CSP_HEADER), null, `${route}: only one CSP header`);
+    assert.equal(res.headers.get("x-content-type-options"), "nosniff", `${route}: nosniff`);
+    assert.equal(res.headers.get("referrer-policy"), "strict-origin-when-cross-origin", `${route}: referrer`);
+    assert.equal(
+      res.headers.get("permissions-policy"),
+      "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+      `${route}: permissions`
+    );
+    assert.equal(res.headers.get("x-frame-options"), "DENY", `${route}: x-frame-options`);
+    assert.equal(res.headers.get("cross-origin-opener-policy"), "same-origin", `${route}: COOP`);
+    assert.equal(res.headers.get("strict-transport-security"), null, `${route}: HSTS is Vercel's`);
+    const body = await res.text();
+    if (route === "/") {
+      assert.ok(!/<script\b[^>]*\snonce=/.test(body), "a nonce on / would make it dynamic");
+    }
+  }
+});
+
+test("the build's routes manifest applies the security headers to every path (SEC-06)", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(process.cwd(), ".next", "routes-manifest.json"), "utf8")
+  ) as { headers: Array<{ source: string; headers: Array<{ key: string; value: string }> }> };
+  assert.equal(manifest.headers.length, 1, "exactly one headers rule");
+  assert.equal(manifest.headers[0].source, "/:path*");
+  assert.deepStrictEqual(manifest.headers[0].headers, securityHeaders(CSP_MODE));
 });
 
 test("every route in the app has a row in the gate table and matches it (UX-07)", () => {
