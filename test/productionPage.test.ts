@@ -715,10 +715,16 @@ const noticeRank = (line: string): number => {
  * writes (chips, titles, notice, labels) is held to the no-false-assurance rule.
  */
 function ownMarkup(body: string): string {
-  return body
-    .replace(/<script\b[\s\S]*?<\/script>/g, "")
-    .replace(/<h2\b[\s\S]*?<\/h2>/g, "")
-    .replace(/<p\b[^>]*\sdata-summary[^>]*>[\s\S]*?<\/p>/g, "");
+  let current = body;
+  let previous: string;
+  do {
+    previous = current;
+    current = current
+      .replace(/<script\b[\s\S]*?<\/script>/g, "")
+      .replace(/<h2\b[\s\S]*?<\/h2>/g, "")
+      .replace(/<p\b[^>]*\sdata-summary[^>]*>[\s\S]*?<\/p>/g, "");
+  } while (current !== previous);
+  return current;
 }
 
 test("the page's own markup never says a CVE is not in KEV or not exploited", async (t) => {
