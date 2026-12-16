@@ -720,9 +720,8 @@ function ownMarkup(body: string): string {
   do {
     previous = current;
     current = current
-      .replace(/<script\b[^>]*>[\s\S]*?<\/script(?:\s+[^>]*)?>/gi, "")
-      .replace(/<h2\b[^>]*>[\s\S]*?<\/h2\s*>/gi, "")
-      .replace(/<p\b[^>]*\bdata-summary(?:\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]*))?[^>]*>[\s\S]*?<\/p\s*>/gi, "");
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, "")
+      .replace(/<[^>]*>/g, "");
   } while (current !== previous);
   return current;
 }
