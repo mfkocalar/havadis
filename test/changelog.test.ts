@@ -58,6 +58,6 @@ test("## Versioning comes before [Unreleased] and states the SemVer rule", () =>
 });
 
 test("the changelog carries no internal phase, decision or requirement code", () => {
-  const internal = /\bPhase \d|\bD-\d{2}\b|\bG-\d+-\d+\b|\b[A-Z]{2,6}-\d{2}\b/;
+  const internal = /\bPhase \d|\bD-\d{2}\b|\bG-\d+-\d+\b|\bT-\d+-\d+\b|\b[A-Z]{2,6}-\d{2}\b/;
   assert.doesNotMatch(changelog, internal);
 });
