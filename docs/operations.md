@@ -125,3 +125,38 @@ A URL that is not fresh is read once more after 60 seconds, and that second read
 - add UptimeRobot monitors for `/feed.xml` and `/feed.json` at 5 minutes, the same as `/`. These monitors are required for the feeds to stay fresh: without them only the best-effort GitHub schedule requests the feeds.
 
 **Removing it.** Delete the Worker in Cloudflare and revoke the token. The workflow keeps its best-effort hourly schedule.
+
+## Releases
+
+The version rule (major, minor, patch) is at the top of `CHANGELOG.md`. `npm test` fails if the first released heading in `CHANGELOG.md` differs from the version in `package.json` and `package-lock.json`.
+
+**Cutting a release.**
+
+1. Open a PR that runs `npm version X.Y.Z --no-git-tag-version`, moves the `[Unreleased]` entries under `## [X.Y.Z] - date` and leaves `[Unreleased]` empty. Never run plain `npm version`: it creates a tag.
+2. After the merge, tag the merge commit and push the tag: `git tag -a vX.Y.Z -m vX.Y.Z <merge commit>`, then `git push origin vX.Y.Z`.
+
+**Tag rule.** From v2.1.0 on, tags have three parts (`vMAJOR.MINOR.PATCH`) and must equal `v` plus the `package.json` version. `v1.0` and `v2.0` have two parts, so they never trigger the workflow. The v2.0 release is created by hand from its existing tag with `gh release create v2.0 --verify-tag`.
+
+**What `release.yml` does,** in step order:
+
+1. Version guard: on a tag, fails before anything is built if the tag is not `v` plus the `package.json` version.
+2. Builds `havadis-X.Y.Z.tar.gz` with `git archive`, a CycloneDX SBOM of all lockfile packages (`npm sbom --package-lock-only`, build tooling included), and the release notes from the matching `CHANGELOG.md` section. It fails if the SBOM format or version is wrong or the notes are empty.
+3. Attests the archive with `actions/attest`.
+4. Saves the attestation bundle and verifies it twice with `gh attestation verify`, online and through the saved bundle.
+5. Tag push only: creates a draft release with `--verify-tag`, uploads the archive, the SBOM and the bundle, publishes it with `gh release edit --draft=false`, then runs `gh release verify`. Publishing is the last write.
+
+A second run for the same ref waits for the first; it never cancels a half-published release.
+
+**Immutable releases** (enabled in this phase). A published release's tag and assets cannot change, its tag name cannot be reused, and the tag cannot be deleted while the release exists. Never push a test tag: its name is lost for good.
+
+**If a run fails.**
+
+- Before publishing: delete the draft release and the unpublished tag, fix by PR, and tag again. This relies on a deleted draft leaving its tag name reusable, which has not been confirmed.
+- Only `gh release verify` fails: the release is already published. Rerun `gh release verify vX.Y.Z` by hand.
+
+**Dry run.** `gh workflow run release.yml --ref main`, or the Actions tab. Every step runs except the tag-only publish step, and the files are named `havadis-X.Y.Z-dryrun`. The attestation step does run, so each dry run leaves one permanent public attestation record for the `-dryrun` archive. It is not a release asset.
+
+**Verifying a release.**
+
+- `gh release verify vX.Y.Z --repo mfkocalar/havadis`
+- `gh attestation verify havadis-X.Y.Z.tar.gz --repo mfkocalar/havadis`, optionally with `--bundle havadis-X.Y.Z.attestation.jsonl`

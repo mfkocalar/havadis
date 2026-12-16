@@ -230,3 +230,34 @@ test("dependabot keeps github-actions weekly and adds a grouped weekly npm entry
   assert.match(npm, /npm-minor-and-patch:\n\s+update-types: \[minor, patch\]/);
   assert.doesNotMatch(text, /auto-?merge/i, "no auto-merge of dependency updates");
 });
+
+test("release.yml triggers on v*.*.* tags and dispatch only, never cancels, and orders its steps", () => {
+  const text = readFileSync(path.join(WORKFLOWS_DIR, "release.yml"), "utf8");
+  assert.match(text, /^on:\n {2}push:\n {4}tags: \["v\*\.\*\.\*"\]\n {2}workflow_dispatch:\n(?! {2}\S)/m, "tag push and workflow_dispatch are the only triggers");
+  assert.match(text, /^concurrency:\n {2}group: release-\$\{\{ github\.ref \}\}\n {2}cancel-in-progress: false$/m);
+  const order = [
+    "name: Version guard",
+    "name: Build source archive, SBOM and notes",
+    "uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2",
+    "name: Keep and verify the attestation",
+    "name: Create draft release, upload, publish, verify",
+  ].map((s) => {
+    const at = text.indexOf(s);
+    assert.ok(at >= 0, `release.yml lacks "${s}"`);
+    return at;
+  });
+  assert.deepStrictEqual(order, [...order].sort((a, b) => a - b), "steps are out of order");
+});
+
+test("release.yml publishes only on a tag push, draft first, publish, then verify", () => {
+  const text = readFileSync(path.join(WORKFLOWS_DIR, "release.yml"), "utf8");
+  const step = text.slice(text.indexOf("name: Create draft release, upload, publish, verify"));
+  assert.match(step, /^\s+if: github\.ref_type == 'tag'$/m);
+  const create = step.indexOf("gh release create");
+  const publish = step.indexOf("gh release edit");
+  const verify = step.indexOf("gh release verify");
+  assert.ok(create >= 0 && create < publish && publish < verify, "create, then edit, then verify");
+  assert.match(step.slice(create, publish), /--draft\b(?!=)/);
+  assert.match(step.slice(create, publish), /--verify-tag/);
+  assert.match(step.slice(publish, verify), /--draft=false/);
+});
