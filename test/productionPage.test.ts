@@ -719,9 +719,7 @@ function ownMarkup(body: string): string {
   let previous: string;
   do {
     previous = current;
-    current = current
-      .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, "")
-      .replace(/<[^>]*>/g, "");
+    current = current.replace(/[<>]/g, "");
   } while (current !== previous);
   return current;
 }
