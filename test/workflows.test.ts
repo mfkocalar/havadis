@@ -211,3 +211,22 @@ test("the job-name pin fails on a renamed ci.yml job and on a duplicate in anoth
   assert.deepStrictEqual(dup, ['x.yml:3: declares the required job name "Lint, build and test"']);
   assert.equal(jobNameProblems({}).length, 2);
 });
+
+test("dependency review runs on pull_request only and fails on high severity", () => {
+  const text = readFileSync(path.join(WORKFLOWS_DIR, "dependency-review.yml"), "utf8");
+  assert.match(text, /^on:\n {2}pull_request:\n(?! {2}\S)/m, "pull_request must be the only trigger");
+  assert.match(text, /^\s+fail-on-severity: high\s*$/m);
+});
+
+test("dependabot keeps github-actions weekly and adds a grouped weekly npm entry capped at 3 PRs", () => {
+  const text = readFileSync(path.join(process.cwd(), ".github/dependabot.yml"), "utf8");
+  const entries = text.split(/^ {2}- package-ecosystem: /m).slice(1);
+  const byName = Object.fromEntries(entries.map((e) => [e.split("\n")[0].trim(), e]));
+  assert.match(byName["github-actions"] ?? "", /interval: weekly/);
+  const npm = byName["npm"] ?? "";
+  assert.match(npm, /^ {4}directory: \/$/m);
+  assert.match(npm, /interval: weekly/);
+  assert.match(npm, /^ {4}open-pull-requests-limit: 3$/m);
+  assert.match(npm, /npm-minor-and-patch:\n\s+update-types: \[minor, patch\]/);
+  assert.doesNotMatch(text, /auto-?merge/i, "no auto-merge of dependency updates");
+});
