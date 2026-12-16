@@ -98,7 +98,7 @@ function jobNameProblems(files: Record<string, string>): string[] {
   const problems: string[] = [];
   const ci = (files["ci.yml"] ?? "").split("\n");
   for (const name of REQUIRED_JOBS) {
-    if (!ci.includes(`    name: ${name}`)) problems.push(`ci.yml: missing the job line "    name: ${name}"`);
+    if (ci.filter((line) => /^\s{4}name:/.test(line) && declaredName(line) === name).length !== 1) problems.push(`ci.yml: missing the job line "    name: ${name}"`);
   }
   for (const [file, text] of Object.entries(files)) {
     if (file === "ci.yml") continue;
