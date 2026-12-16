@@ -203,14 +203,12 @@ export async function startHostileServer(): Promise<HostileServer> {
       }
 
       case "/delayed-feed": {
-        // A healthy, tagged feed that completes after an arbitrary delay —
+        // A healthy, tagged feed that completes after a short fixed delay —
         // the positive control for both concurrency (N sources in flight
-        // at once) and "healthy source among broken ones" mixes. `ms` is
-        // clamped to a 10s ceiling so a mistyped param can never outlive
-        // the suite; `ms=0` responds immediately with no timer armed at
-        // all.
-        const rawMs = Number(url.searchParams.get("ms") ?? "0");
-        const ms = Number.isFinite(rawMs) ? Math.min(Math.max(rawMs, 0), 10_000) : 0;
+        // at once) and "healthy source among broken ones" mixes.
+        // Keep delay internal (not request-controlled) to avoid creating
+        // timers with attacker-influenced lifetimes.
+        const ms = 100;
         const tag = url.searchParams.get("tag") ?? "X";
         const send = () => {
           res.writeHead(200, { "Content-Type": "application/rss+xml" });
