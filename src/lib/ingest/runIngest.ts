@@ -208,7 +208,8 @@ export async function runIngest(
 export function sourceWindows(input: Article[], source: SourceConfig, now: number) {
   const articles = applySourceWindow(input, source, now);
   const current = new Set(articles.map(a => a.url));
-  const archive = applySourceWindow(input, source, now, 168)
-    .filter(a => !current.has(a.url)).map(a => ({ ...a, summary: "", mentionedCves: [] }));
+  const archiveCurrent = new Set([...current, ...applySourceWindow(input, { ...source, maxItems: undefined }, now).map(a => a.url)]);
+  const archive = applySourceWindow(input.filter(a => !archiveCurrent.has(a.url)), source, now, 168)
+    .map(a => ({ ...a, summary: "", mentionedCves: [] }));
   return { articles, archive };
 }
