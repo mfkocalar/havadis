@@ -18,8 +18,8 @@ import type { Section } from "@/lib/types";
  * `flex flex-col` column and `main` relies on `flex-1`, so a wrapping element
  * would break the layout). It only provides the list of sections on today's
  * page (closed enum values, T-01-07) and the console state (`useConsole`): the
- * sort column, the search query and its match set. Only the query is per visit: it
- * is not persisted, not put in the URL and never sent anywhere (D-06, T-01-07).
+ * sort column is persisted. The search query, its match set and the time range are per visit:
+ * they are not persisted and never sent anywhere (D-06, T-01-07).
  *
  * `CardShell` hides each story tbody for the same state. It never unmounts
  * (D-07 principle): all rows stay in the server HTML.
