@@ -41,7 +41,7 @@ export function SignalTagView({ tag }: { tag: SignalTag }) {
     >
       {tag.kind === "unknown" ? (
         <>
-          <span>{tag.label}</span>
+          <span aria-hidden="true">{tag.label}</span>
           <span className="sr-only">{tag.srText}</span>
         </>
       ) : (
