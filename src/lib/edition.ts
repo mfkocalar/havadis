@@ -29,6 +29,7 @@ export const EDITION_SCHEMA_KEY = "havadis-snapshot-v8";
  * `local` when it is unset.
  */
 export function editionCacheKey(env: Record<string, string | undefined>): string {
+  // Collector pilot previews use a fixed key without the VERCEL_ENV suffix; keep this in sync with the JSDoc above.
   if (collectorEnabled(env)) return EDITION_SCHEMA_KEY + "-preview-collector-v2";
   return env.VERCEL_ENV === "production"
     ? EDITION_SCHEMA_KEY
