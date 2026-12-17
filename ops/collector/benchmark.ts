@@ -1,7 +1,7 @@
 import { SOURCES } from "../../src/lib/config/sources.ts";
 import { collect } from "./src/index.ts";
 
-// Temporary, private Cron probe. The expiry and maximum number of ticks bound
+// Temporary, private Cron probe. The START window and the eight-slot limit bound the workload; remove the Cron trigger to stop it.
 // the workload even if the client loses its connection during the experiment.
 const sample = ["krebs", "cert-eu", "cisa", "hacker-news", "aws-security-bulletins", "sentinellabs", "cloudflare-security", "sans-isc"];
 const probe = {
