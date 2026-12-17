@@ -1,3 +1,4 @@
+import { collectorEnabled } from "./ingest/collectorReader.ts";
 import { withBudgetLine } from "./budgetLine.ts";
 import { fixtureVariant } from "./config/fixtureMode.ts";
 import { getFrontPage } from "./pipeline/getFrontPage.ts";
@@ -15,9 +16,9 @@ import type { SectionedFrontPageResult } from "./types.ts";
  * `snapshot.ts`, so hermetic tests can import it (`snapshot.ts` cannot load
  * under `node --test`). v4 (Phase 25) adds the story fields `members`,
  * `independentPublishers` and `memberIds` to every article. v5 (Phase 26)
- * adds `why` to every article and `enrichment` to the edition.
+ * adds `why` to every article and `enrichment` to the edition. v6 retains vendor bulletins. v7 adds the available seven-day archive. v8 excludes future timestamps.
  */
-export const EDITION_SCHEMA_KEY = "havadis-snapshot-v5";
+export const EDITION_SCHEMA_KEY = "havadis-snapshot-v8";
 
 /**
  * The environment-scoped cache key (D-09). Deployments with the same key and
@@ -28,6 +29,8 @@ export const EDITION_SCHEMA_KEY = "havadis-snapshot-v5";
  * `local` when it is unset.
  */
 export function editionCacheKey(env: Record<string, string | undefined>): string {
+  // Collector pilot previews use a fixed key without the VERCEL_ENV suffix; keep this in sync with the JSDoc above.
+  if (collectorEnabled(env)) return EDITION_SCHEMA_KEY + "-preview-collector-v2";
   return env.VERCEL_ENV === "production"
     ? EDITION_SCHEMA_KEY
     : `${EDITION_SCHEMA_KEY}-${env.VERCEL_ENV ?? "local"}`;

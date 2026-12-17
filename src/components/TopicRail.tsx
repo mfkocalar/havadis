@@ -77,8 +77,8 @@ const FLAG_ICON = <path d="M4.5 17.5V3.5m0 0h9.25l-2 3.5 2 3.5H4.5" />;
 const UNREAD_ICON = <circle cx="12" cy="12" r="8" />;
 
 const BUTTON_CLASSES =
-  "flex min-h-10 shrink-0 items-center gap-2 rounded-control border-l-2 px-2 text-left text-meta whitespace-nowrap md:min-h-8";
-const LABEL_CLASSES = "px-2 text-meta font-semibold text-ink-subtle max-lg:sr-only";
+  "flex min-h-10 shrink-0 items-center gap-3 rounded-control border-l-2 px-3 text-left text-meta whitespace-nowrap md:min-h-10";
+const LABEL_CLASSES = "px-3 pb-2 text-meta font-semibold text-ink max-lg:sr-only";
 const GROUP_CLASSES = "flex shrink-0 items-center gap-1 lg:flex-col lg:items-stretch";
 
 function RailButton({
@@ -120,10 +120,10 @@ function RailButton({
       <svg
         aria-hidden="true"
         viewBox={viewBox}
-        className="size-4 shrink-0"
+        className="size-[17px] shrink-0"
         fill="none"
         stroke="currentColor"
-        strokeWidth={2}
+        strokeWidth={1.7}
         strokeLinecap="round"
         strokeLinejoin="round"
       >
@@ -172,7 +172,7 @@ export function TopicRail({
     <nav
       data-topic-rail=""
       aria-label="Topics"
-      className="relative flex min-w-0 items-stretch gap-1 overflow-x-auto rounded-control border border-rule bg-surface p-2 pointer-coarse:[scrollbar-width:none] lg:sticky lg:top-2 lg:max-h-[calc(100dvh-1rem)] lg:flex-col lg:self-start lg:overflow-y-auto lg:[scrollbar-width:none]"
+      className="relative flex min-w-0 items-stretch gap-1 overflow-x-auto py-1 lg:border-r lg:border-rule lg:pr-4 pointer-coarse:[scrollbar-width:none] lg:sticky lg:top-2 lg:max-h-[calc(100dvh-1rem)] lg:flex-col lg:self-start lg:overflow-y-auto lg:[scrollbar-width:none]"
     >
       <div role="group" aria-labelledby={topicsId} className={GROUP_CLASSES}>
         <p id={topicsId} className={LABEL_CLASSES}>
@@ -200,7 +200,7 @@ export function TopicRail({
         ))}
       </div>
 
-      <div aria-hidden="true" className="w-px shrink-0 self-stretch bg-rule lg:my-2 lg:h-px lg:w-auto" />
+      <div aria-hidden="true" className="w-px shrink-0 self-stretch bg-rule lg:my-4 lg:h-px lg:w-auto" />
 
       <div role="group" aria-labelledby={readingId} className={GROUP_CLASSES}>
         <p id={readingId} className={LABEL_CLASSES}>

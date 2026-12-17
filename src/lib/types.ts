@@ -271,6 +271,13 @@ export type SectionedFrontPageResult =
       status: "ok";
       /** The edition's stories (the lead article of each cluster), flattened from `sections`. */
       articles: Story[];
+      /**
+       * Older articles outside the edition for the /archive pages. Entries are stripped in `sourceWindows`:
+       * `summary` is "" and `mentionedCves` is [], so CVEs found only in a summary are not recovered.
+       */
+      archive?: Article[];
+      /** Original vendor notices before news clustering. */
+      bulletins: (Pick<Article, "title" | "url" | "publishedAt"> & { vendorId: string })[];
       sections: SectionGroup[];
       generatedAt: string;
       /** The exploitation signals the bands were assessed from, for every subject CVE of the edition (D-03). */

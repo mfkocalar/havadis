@@ -10,8 +10,8 @@ import { siteUrl } from "./config/site.ts";
 
 type Env = Record<string, string | undefined>;
 
-/** The four public pages, in sitemap order. */
-export const SITEMAP_PATHS = ["/", "/sources", "/about", "/feeds"] as const;
+/** The public pages, in sitemap order. */
+export const SITEMAP_PATHS = ["/", "/sources", "/about", "/feeds", "/advisories"] as const;
 
 /**
  * Empty when SITE_URL is blank outside production: the only fallback origin is
@@ -72,7 +72,7 @@ export function builtSeoProblems(robots: string, sitemap: string, env: Env = pro
       problems.push("production robots.txt must hold exactly one Sitemap line for the SITE_URL origin");
     }
     if (locs.join("\n") !== SITEMAP_PATHS.map((p) => base + p).join("\n")) {
-      problems.push("production sitemap.xml must list the four pages on the SITE_URL origin, in order");
+      problems.push("production sitemap.xml must list the public pages on the SITE_URL origin, in order");
     }
   } else {
     if (!lines.includes("Disallow: /")) problems.push("non-production robots.txt lacks the line Disallow: /");

@@ -67,9 +67,8 @@ test("globals.css keeps the forced-colors, print, narrow-width and reduced-motio
     throw new Error(`unterminated ${head}`);
   };
   const forced = block(/@media \(forced-colors: active\)/);
-  assert.match(forced, /\[data-frame-line\]/);
-  assert.match(forced, /\[data-mark\]/);
-  assert.match(block(/@media print/), /\[data-frame\]\s*\{\s*display:\s*none/);
-  assert.match(block(/@media \(width < 40rem\)/), /body\s*\{\s*background-image:\s*none/);
+  assert.match(forced, /\.wordmark[^{]*\{[^}]*CanvasText/);
+  assert.match(block(/@media print/), /header nav[^{}]*\{\s*display:\s*none/);
+  assert.match(block(/@media \(width < 40rem\)/), /\.wordmark\s*\{\s*width:/);
   assert.match(block(/@media \(prefers-reduced-motion: reduce\)/), /transition:\s*none/);
 });

@@ -1,3 +1,4 @@
+import { PageIntro } from "@/components/PageIntro";
 import type { Metadata } from "next";
 import { COVERAGE_GAPS, REMOVED_SOURCES } from "@/lib/config/sourceLog";
 import { SOURCES } from "@/lib/config/sources";
@@ -89,22 +90,22 @@ export default async function SourcesPage() {
   });
 
   return (
-    <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-12 sm:px-6 sm:py-16">
-      <h1 className="text-display font-semibold text-balance text-ink">Sources</h1>
-      <p className="mt-4 max-w-prose text-body text-pretty text-ink-muted">{view.intro}</p>
-      {view.asOf ? <p className="mt-4 font-mono text-meta text-ink-subtle">{`Status as of ${view.asOf}.`}</p> : null}
+    <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
+      <PageIntro title="Sources" updated={view.asOf ? `Status as of ${view.asOf}` : undefined}>
+        {view.intro}
+      </PageIntro>
 
-      <div className="mt-8 rounded-panel bg-surface p-4">
+      <div className="mt-6 rounded-2xl border border-rule p-5 sm:p-6">
         {view.allUnknown ? (
           <p className="mb-4 max-w-prose text-body font-semibold text-pretty text-ink">{ALL_UNKNOWN_SENTENCE}</p>
         ) : null}
         <h2 className="text-heading font-semibold text-balance text-ink">Status key</h2>
-        <dl className="mt-4 flex flex-col gap-y-4 md:grid md:grid-cols-2 md:gap-x-6">
+        <dl className="mt-4 flex flex-col gap-y-4 md:grid md:grid-cols-2 md:gap-x-6 lg:grid-cols-5">
           {STATUS_ORDER.map((status) => (
             <div key={status}>
               <dt className="flex items-center">
                 <StatusBadge status={status} />
-                <span data-status-count={status} className="ml-auto font-mono text-meta text-ink-subtle">
+                <span data-status-count={status} className="ml-auto text-heading font-semibold text-ink">
                   {view.counts[status]}
                 </span>
               </dt>
@@ -114,8 +115,15 @@ export default async function SourcesPage() {
         </dl>
       </div>
 
+      <nav aria-label="Source categories" className="mt-6 flex flex-wrap gap-2">
+        {view.sections.map((section) => (
+          <a key={section.slug} href={`#${section.slug}`} className={`inline-flex min-h-9 items-center rounded-control bg-surface px-3 text-meta font-medium hover:bg-raised ${FOCUS}`}>
+            {section.tier}
+          </a>
+        ))}
+      </nav>
       {view.sections.map((section) => (
-        <section key={section.slug} aria-labelledby={section.slug} className="mt-12">
+        <section key={section.slug} aria-labelledby={section.slug} className="mt-9">
           <div className="flex flex-wrap items-baseline gap-x-2">
             <h2 id={section.slug} className="text-heading font-semibold text-balance text-ink">
               {section.tier}
@@ -126,7 +134,7 @@ export default async function SourcesPage() {
             {section.rows.map((row) => (
               <li
                 key={row.id}
-                className="border-t border-rule py-4 lg:grid lg:grid-cols-[minmax(0,1fr)_8rem_10rem_10rem_10rem] lg:items-start lg:gap-x-4 lg:py-2"
+                className="border-t border-rule py-4 lg:grid lg:grid-cols-[minmax(0,1fr)_8rem_10rem_10rem_10rem] lg:items-start lg:gap-x-4 lg:py-3"
               >
                 <div>
                   <a href={row.href} target="_blank" rel="noopener noreferrer" className={NAME_LINK}>
@@ -166,7 +174,7 @@ export default async function SourcesPage() {
         </section>
       ))}
 
-      <section aria-labelledby="removed-and-gaps" className="mt-12">
+      <section aria-labelledby="removed-and-gaps" className="mt-9">
         <h2 id="removed-and-gaps" className="sr-only">
           Removed sources and coverage gaps
         </h2>

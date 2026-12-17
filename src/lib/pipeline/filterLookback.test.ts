@@ -76,3 +76,10 @@ test("returns an empty array when given zero articles", () => {
 test("an article with an unparseable publishedAt is dropped", () => {
   assert.deepEqual(filterLookback([article("not a date")], 24, NOW), []);
 });
+
+test("future publication dates cannot lead Latest, both endpoints are inclusive", () => {
+  const start = article(hoursAgo(24));
+  const end = article(hoursAgo(0));
+  const scheduled = article(new Date(NOW + 1).toISOString());
+  assert.deepEqual(filterLookback([scheduled, end, start], 24, NOW), [end, start]);
+});

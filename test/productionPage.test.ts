@@ -431,7 +431,11 @@ test("the table bar sits in main above the story table, the keys line below it, 
   assert.ok(!body.includes("data-filter-pill"), "no section pills");
   assert.ok(!body.includes("data-triage-toolbar"), "no toolbar above the stories");
   const outsideStories = body.replace(/<tbody\b[\s\S]*?<\/tbody>/g, "");
-  assert.ok(!outsideStories.includes("aria-expanded"), "no disclosure outside the story rows");
+  const disclosures = openingTags(outsideStories, "button").filter(tag => tag.includes("aria-expanded"));
+  assert.equal(disclosures.length, 2, "only the two daily briefing controls expand outside the rows");
+  for (const tag of disclosures) {
+    assert.ok(tag.includes('aria-controls="briefing-content"') && tag.includes('aria-expanded="false"'));
+  }
 });
 
 test("the console header's Updated text is the snapshot's deterministic UTC time in the served HTML", async () => {
@@ -791,7 +795,7 @@ test("every signal tag in a detail CVE line follows its own NVD anchor, from the
 // Column of each td in a main row (1-based, after the opening tr): 4 KEV, 5 EPSS, 6 CVSS; td 2 is the story cell.
 const SIGNAL_COLUMN: Record<number, string> = { 4: "kev", 5: "epss", 6: "cvss" };
 
-test("in main rows every signal tag sits in a KEV, EPSS or CVSS cell or the phone signal line and is never a link", async (t) => {
+test("in main rows every signal tag sits in a KEV, EPSS or CVSS cell or the inline signal group and is never a link", async (t) => {
   const res = await fetch(BASE_URL);
   const body = await res.text();
 
@@ -808,9 +812,9 @@ test("in main rows every signal tag sits in a KEV, EPSS or CVSS cell or the phon
           `a signal tag in a main row is never inside a link: ${s.text}`
         );
         if (i === 2) {
-          const phoneLine = cellHtml.search(/<div class="[^"]*md:hidden"/);
-          assert.ok(phoneLine !== -1 && s.start > phoneLine, `a tag in the story cell sits in the phone signal line: ${s.text}`);
-          assert.ok(["kev", "epss"].includes(s.tag), `the phone signal line holds only KEV and EPSS: ${s.tag}`);
+          const inlineStart = cellHtml.indexOf('<div data-inline-signals=""');
+          assert.ok(inlineStart !== -1 && s.start > inlineStart && s.start < cellHtml.indexOf("</div>", inlineStart), `a tag in the story cell sits in the inline signal group: ${s.text}`);
+          assert.ok(["kev", "epss"].includes(s.tag), `the inline signal group holds only KEV and EPSS: ${s.tag}`);
         } else {
           assert.equal(SIGNAL_COLUMN[i], s.tag, `a ${s.tag} tag sits in td ${i}, which is not its column`);
         }

@@ -1,3 +1,5 @@
+import { lookbackSentence } from "@/lib/lookback";
+import { PageIntro } from "@/components/PageIntro";
 import type { Metadata } from "next";
 import { siteUrl } from "@/lib/config/site";
 import { FEED_VARIANTS, feedPath } from "@/lib/feeds/buildFeed";
@@ -9,8 +11,6 @@ export const metadata: Metadata = {
 
 const CODE_CLASSES =
   "rounded-control bg-surface px-1.5 py-0.5 font-mono text-[0.85em] text-ink";
-
-const H1_CLASSES = "text-display font-semibold text-ink";
 
 const H2_CLASSES = "border-b border-rule pb-2 text-heading font-semibold text-ink";
 
@@ -42,38 +42,42 @@ const REASON_NOTICE =
 export default function FeedsPage() {
   const origin = siteUrl();
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-10 px-4 py-10 sm:px-6 sm:py-14">
-      <div className="flex flex-col gap-3">
-        <h1 className={H1_CLASSES}>Feeds</h1>
-        <p className={MUTED}>
-          Every story on the front page is published as <strong>RSS 2.0</strong> for feed readers and
-          as <strong>JSON Feed 1.1</strong> for services and agents. Feeds cover the last 24 hours,
-          newest first, sections by band first, refresh every 15 minutes, need no key and allow cross-origin requests.
-        </p>
-      </div>
+    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-8 px-4 py-6 sm:px-6 sm:py-8">
+      <PageIntro title="Feeds">
+        <p>Subscribe in a reader with RSS 2.0 or use JSON Feed 1.1 in an integration. No API key is required.</p>
+        <div className="mt-4 flex flex-wrap gap-3">
+          <a href="/feed.xml" className="inline-flex min-h-10 items-center rounded-control bg-ink px-4 text-meta font-semibold text-ground">All stories · RSS</a>
+          <a href="/feed.json" className="inline-flex min-h-10 items-center rounded-control border border-edge px-4 text-meta font-semibold text-ink hover:bg-raised">All stories · JSON</a>
+        </div>
+      </PageIntro>
 
       <section aria-labelledby="endpoints" className="flex flex-col gap-4">
         <h2 id="endpoints" className={H2_CLASSES}>Endpoints</h2>
-        <div className="overflow-x-auto rounded-control border border-rule">
-          <table className="w-full text-left text-meta">
+        <p className="max-w-prose text-body text-ink-muted">
+          {lookbackSentence()} Section feeds put higher priority stories first. The other feeds show the newest stories first.
+          Feeds support cross-origin requests and refresh every 15 minutes.
+        </p>
+        <div className="overflow-x-auto rounded-xl border border-rule">
+          <table className="w-full table-fixed text-left text-meta wrap-anywhere">
             <thead className="bg-surface text-meta font-semibold text-ink">
               <tr>
-                <th scope="col" className="px-4 py-2.5 font-semibold">Feed</th>
-                <th scope="col" className="px-4 py-2.5 font-semibold">RSS</th>
-                <th scope="col" className="px-4 py-2.5 font-semibold">JSON</th>
+                <th scope="col" className="px-2 py-3 sm:px-4 font-semibold">Feed</th>
+                <th scope="col" className="px-2 py-3 sm:px-4 font-semibold">RSS</th>
+                <th scope="col" className="px-2 py-3 sm:px-4 font-semibold">JSON</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-rule">
               {FEED_VARIANTS.map((variant) => (
                 <tr key={variant.slug}>
-                  <th scope="row" className="px-4 py-2.5 font-semibold">{variant.title}</th>
+                  <th scope="row" className="px-2 py-3 sm:px-4 font-semibold">{variant.title}</th>
                   {(["xml", "json"] as const).map((format) => (
-                    <td key={format} className="px-4 py-2.5">
+                    <td key={format} className="px-2 py-3 sm:px-4">
                       <a
                         href={feedPath(variant, format)}
-                        className="inline-flex min-h-6 items-center rounded-control font-mono text-[0.85em] text-ink underline decoration-identity underline-offset-4 hover:decoration-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+                        className="inline-flex min-h-9 min-w-10 max-w-full items-center rounded-control font-mono text-[0.85em] text-ink underline decoration-identity underline-offset-4 hover:decoration-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                       >
-                        {feedPath(variant, format)}
+                        <span className="hidden sm:inline">{feedPath(variant, format)}</span>
+                        <span className="sm:hidden"><span className="sr-only">{variant.title} </span>{format === "xml" ? "RSS" : "JSON"}</span>
                       </a>
                     </td>
                   ))}
@@ -112,7 +116,7 @@ export default function FeedsPage() {
         </p>
       </section>
 
-      <section aria-labelledby="changes" className="flex flex-col gap-4">
+      <section aria-labelledby="changes" className="flex max-w-prose flex-col gap-4">
         <h2 id="changes" className={H2_CLASSES}>Changes</h2>
         <p className={MUTED}>
           <time dateTime={NOTICE_DATE}>{NOTICE_DATE}</time>: {NOTICE}

@@ -1,6 +1,7 @@
 "use client";
 
 import clsx from "clsx";
+import { useRouter, usePathname } from "next/navigation";
 import { useRef } from "react";
 import { useConsole, useSectionFilter } from "@/components/FrontPageFilter";
 import { LastUpdated } from "@/components/LastUpdated";
@@ -35,7 +36,7 @@ import type { Section } from "@/lib/types";
  * (T-01-07).
  */
 
-export type TriageArticle = ArticleMeta & { section: Section };
+export type TriageArticle = ArticleMeta & { section: Section; published: number };
 
 /**
  * `marker` is the importance hue square before the word (D-09 amended): coral
@@ -56,10 +57,10 @@ const ROW_CLASSES = "flex flex-wrap items-center gap-x-4 gap-y-2";
 function useShown(articles: readonly TriageArticle[]) {
   const { prefs, read, flags } = useReaderState();
   const { selected } = useSectionFilter();
-  const { matches } = useConsole();
+  const { matches, cutoff } = useConsole();
   const shown = articles.filter(
     (a) =>
-      isSectionVisible(selected, a.section) &&
+      a.published >= cutoff && isSectionVisible(selected, a.section) &&
       isArticleVisible(a, prefs, read, flags) &&
       (matches === null || matches.has(a.id)),
   );
@@ -68,20 +69,21 @@ function useShown(articles: readonly TriageArticle[]) {
 }
 
 const SORT_KEYS: { value: SortKey; label: string }[] = [
-  { value: "importance", label: "Importance" },
+  { value: "latest", label: "Latest" },
+  { value: "importance", label: "Priority" },
   { value: "epss", label: "EPSS" },
   { value: "cvss", label: "CVSS" },
 ];
 
-const SEGMENT_GROUP_CLASSES = "inline-flex shrink-0 self-start rounded-control border border-edge";
+const SEGMENT_GROUP_CLASSES = "inline-flex shrink-0 self-start rounded-control bg-surface p-1";
 
 /** The segmented-button classes shared by the importance selector and the Sort by group. */
 function segmentClasses(pressed: boolean) {
   return clsx(
     "inline-flex h-8 items-center gap-2 px-3 text-meta font-semibold whitespace-nowrap",
     CONTROL_FOCUS_CLASSES,
-    "first:rounded-s-[inherit] last:rounded-e-[inherit]",
-    pressed ? "bg-ink text-ground" : "text-ink hover:bg-raised",
+    "rounded-md",
+    pressed ? "bg-raised font-semibold text-ink outline outline-1 -outline-offset-1 outline-edge" : "text-ink-muted hover:text-ink",
   );
 }
 
@@ -97,7 +99,7 @@ function ImportanceGroup() {
             type="button"
             aria-pressed={pressed}
             onClick={() => readerActions.setPrefs({ minImportance: value })}
-            className={segmentClasses(pressed)}
+            className={clsx(segmentClasses(pressed), "max-sm:gap-1 max-sm:px-2")}
           >
             {marker ? (
               <span
@@ -157,7 +159,7 @@ export function ConsoleHeader({ generatedAt, sourceCount }: { generatedAt: strin
   };
   return (
     <div data-console-header="" className={ROW_CLASSES}>
-      <label className="flex h-10 min-w-0 max-w-md flex-1 basis-64 items-center gap-2 rounded-control border border-edge bg-surface px-3 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-ink">
+      <label className="flex h-11 min-w-0 max-w-lg flex-1 basis-64 items-center gap-2 rounded-control border border-rule bg-surface px-3 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-ink">
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="shrink-0 text-ink-subtle">
           <circle cx="7" cy="7" r="4.5" />
           <path d="m10.5 10.5 3 3" />
@@ -174,7 +176,7 @@ export function ConsoleHeader({ generatedAt, sourceCount }: { generatedAt: strin
           className="min-w-0 flex-1 bg-transparent text-body text-ink outline-none placeholder:text-ink-subtle"
         />
         {prefs.keyShortcuts ? (
-          <kbd aria-hidden="true" data-search-hint="" className="rounded-control border border-edge px-1 font-mono text-meta text-ink-subtle">
+          <kbd aria-hidden="true" data-search-hint="" className="rounded border border-rule bg-ground px-2 font-mono text-meta text-ink-subtle">
             /
           </kbd>
         ) : null}
@@ -191,7 +193,7 @@ export function ConsoleHeader({ generatedAt, sourceCount }: { generatedAt: strin
           {saveIssue ?? "Save search"}
         </button>
       ) : null}
-      <p className="ml-auto text-meta text-ink-subtle">
+      <p className="ml-auto text-meta text-ink-muted">
         <LastUpdated generatedAt={generatedAt} />
         <span data-source-count="">{` · ${sourceCount} sources`}</span>
       </p>
@@ -237,19 +239,22 @@ export function ConsoleHeader({ generatedAt, sourceCount }: { generatedAt: strin
 
 export function TableBar({ articles }: { articles: readonly TriageArticle[] }) {
   const { prefs, read, selected, shown } = useShown(articles);
-  const { sort, setSort, matches, setQuery, setMatches } = useConsole();
+  const { sort, setSort, range, setRange, matches, setQuery, setMatches } = useConsole();
+  const { tableView } = useReaderState();
+  const router = useRouter();
+  const path = usePathname();
   const shownUnread = shown.filter((a) => !isMarked(read, a.ids));
   const isDefault =
     prefs.minImportance === DEFAULT_PREFS.minImportance &&
     !prefs.unreadOnly &&
     !prefs.flaggedOnly &&
     selected.size === 0 &&
-    matches === null;
+    range === (path.startsWith("/archive/") ? parseInt(path.slice("/archive/".length), 10) * 24 : 0) && matches === null;
 
   return (
     <div data-table-bar="" className={ROW_CLASSES}>
       <ImportanceGroup />
-      <div role="group" aria-label="Sort by" data-sort-group="" className={clsx(SEGMENT_GROUP_CLASSES, "xl:hidden")}>
+      <div role="group" aria-label="Sort by" data-sort-group="" className={clsx(SEGMENT_GROUP_CLASSES, "max-sm:[&>button]:px-2")}>
         {SORT_KEYS.map(({ value, label }) => (
           <button
             key={value}
@@ -262,15 +267,47 @@ export function TableBar({ articles }: { articles: readonly TriageArticle[] }) {
           </button>
         ))}
       </div>
-      <div role="status" className="text-meta text-ink-muted">
-        Showing {shown.length} of {articles.length} stories
-        {shown.length > 0 ? ` · ${shownUnread.length} unread` : null}
+      <label className="inline-flex min-h-10 items-center gap-2 text-meta text-ink-muted">
+        Time range
+        <select className={clsx("min-h-10 rounded-control bg-surface px-2 font-semibold text-ink", CONTROL_FOCUS_CLASSES)} value={range}
+          onChange={event => {
+            const hours = Number(event.target.value);
+            if (hours > 24 && path !== `/archive/${hours / 24}d`) router.push(`/archive/${hours / 24}d`);
+            else if (!hours && path.startsWith("/archive/")) router.push("/#stories");
+            else setRange(hours);
+          }}>
+          <option value={0}>Current edition</option>
+          {[1, 6, 12, 24, 72, 168].map(hours => (
+            <option key={hours} value={hours}>{hours > 24 ? `${hours / 24}d` : `${hours}h`}</option>
+          ))}
+        </select>
+      </label>
+      <div role="group" aria-label="Story layout" className={clsx(SEGMENT_GROUP_CLASSES, "ml-auto sm:ml-0")}>
+        {["News", "Table"].map((label) => {
+          const active = tableView === (label === "Table");
+          return (
+            <button type="button" key={label} aria-pressed={active}
+              onClick={() => readerActions.setTableView(label === "Table")}
+              className={clsx(segmentClasses(active), "max-sm:px-2")}>
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4" className="max-lg:hidden">
+                {label === "Table" ? (
+                  <><rect x="1.5" y="2" width="13" height="12" rx="2" /><path d="M2 6h12M6 6v8M2 10h12" /></>
+                ) : <path strokeLinecap="round" d="M2 3h12M2 6h8M2 10h12M2 13h8" />}
+              </svg>
+              {label}
+            </button>
+          );
+        })}
+      </div>
+      <div role="status" className="text-meta text-ink-muted sm:ml-auto">
+        <span className="max-sm:sr-only">Showing {shown.length} of {articles.length} stories</span>
+        {shown.length > 0 ? <><span className="max-sm:sr-only"> · </span>{shownUnread.length} unread</> : null}
       </div>
       <button
         type="button"
         disabled={shownUnread.length === 0}
         onClick={() => readerActions.markRead(shownUnread.map((a) => a.id))}
-        className={clsx(TEXT_BUTTON_CLASSES, CONTROL_FOCUS_CLASSES)}
+        className={clsx(TEXT_BUTTON_CLASSES, CONTROL_FOCUS_CLASSES, "text-meta max-sm:ml-auto")}
       >
         Mark {shownUnread.length > 0 ? `${shownUnread.length} ` : ""}shown as read
       </button>
@@ -279,6 +316,8 @@ export function TableBar({ articles }: { articles: readonly TriageArticle[] }) {
           type="button"
           onClick={() => {
             readerActions.resetFilters();
+            if (path.startsWith("/archive/")) router.push("/#stories");
+            else setRange(0);
             setQuery("");
             setMatches(null);
           }}
@@ -303,7 +342,7 @@ export function KeysLine() {
       >
         {TRIAGE_KEYS.map(({ key, label }) => (
           <li key={key} className="flex items-center gap-1">
-            <kbd className="rounded-control border border-edge px-1 font-mono">{key}</kbd>
+            <kbd className="rounded border border-rule bg-ground px-2 font-mono">{key}</kbd>
             {label}
           </li>
         ))}

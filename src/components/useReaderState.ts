@@ -1,5 +1,6 @@
 "use client";
 
+import type { SortKey } from "@/lib/storyTable";
 import { useSyncExternalStore } from "react";
 import {
   addMarks,
@@ -30,16 +31,19 @@ import {
  * Other tabs stay in sync through the `storage` event.
  */
 
-export type ReaderState = { prefs: ReaderPrefs; read: Marks; flags: Marks; savedSearches: readonly string[] };
+export type ReaderState = { sort: SortKey; prefs: ReaderPrefs; read: Marks; flags: Marks; tableView: boolean; vendors: string[]; savedSearches: readonly string[] };
 
 const KEYS = {
+  sort: "havadis:sort:v1",
+  tableView: "havadis:table-view:v1",
+  vendors: "havadis:vendors:v1",
   prefs: "havadis:prefs:v1",
   read: "havadis:read:v1",
   flags: "havadis:flags:v1",
   savedSearches: "havadis:saved-searches:v1",
 } as const;
 
-const SERVER_STATE: ReaderState = { prefs: DEFAULT_PREFS, read: {}, flags: {}, savedSearches: [] };
+const SERVER_STATE: ReaderState = { sort: "latest", prefs: DEFAULT_PREFS, read: {}, flags: {}, tableView: false, vendors: [], savedSearches: [] };
 
 let state: ReaderState | null = null;
 const listeners = new Set<() => void>();
@@ -60,9 +64,24 @@ function writeItem(key: string, value: unknown) {
   }
 }
 
+function loadVendors(): string[] {
+  try {
+    const ids = JSON.parse(readItem(KEYS.vendors) ?? "[]");
+    return Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 function load(): ReaderState {
+  const savedSort = readItem(KEYS.sort);
+  const sort = (["latest", "importance", "epss", "cvss"] as const)
+    .find(key => JSON.stringify(key) === savedSort);
   const now = Date.now();
   return {
+    sort: sort ?? "latest",
+    tableView: readItem(KEYS.tableView) === "true",
+    vendors: loadVendors(),
     prefs: parsePrefs(readItem(KEYS.prefs)),
     read: parseMarks(readItem(KEYS.read), now),
     flags: parseMarks(readItem(KEYS.flags), now),
@@ -102,6 +121,9 @@ function getServerSnapshot(): ReaderState {
 function update(next: Partial<ReaderState>) {
   const current = getSnapshot();
   state = { ...current, ...next };
+  if (next.sort) writeItem(KEYS.sort, next.sort);
+  if (next.tableView !== undefined) writeItem(KEYS.tableView, next.tableView);
+  if (next.vendors) writeItem(KEYS.vendors, next.vendors);
   if (next.prefs) writeItem(KEYS.prefs, next.prefs);
   if (next.read) writeItem(KEYS.read, next.read);
   if (next.flags) writeItem(KEYS.flags, next.flags);
@@ -114,6 +136,13 @@ export function useReaderState(): ReaderState {
 }
 
 export const readerActions = {
+  setSort(sort: SortKey) { update({ sort }); },
+  setTableView(tableView: boolean) {
+    update({ tableView });
+  },
+  setVendors(vendors: string[]) {
+    update({ vendors });
+  },
   setPrefs(patch: Partial<ReaderPrefs>) {
     update({ prefs: { ...getSnapshot().prefs, ...patch } });
   },

@@ -15,11 +15,31 @@ How the edition is built, configured, tested and deployed. The [README](../READM
    → one cached edition with its signals (src/lib/snapshot.ts, 900 s) → static, server-rendered page
 ```
 
-The whole composed edition is cached once through Next's `unstable_cache` in `src/lib/snapshot.ts` (`getSnapshot`, `SNAPSHOT_REVALIDATE_SECONDS` = 900 seconds) and shared by every reader. Inside it each feed is fetched uncached, so a feed that fails during a refresh is missing from that edition until the next good refresh. A refresh that errors or composes zero articles keeps the previous edition, whose "Updated" time then shows its age. Parsing uses `rss-parser` on the fetched XML text. The front page is a static route. Client code is limited to the filters, triage controls, read and flag marks, and clocks; it receives only opaque article ids, closed enums, counts and timestamps, never feed text.
+The shared edition uses Next’s `unstable_cache` in [snapshot.ts](../src/lib/snapshot.ts). After 900 seconds, a request can trigger regeneration. The Updated time records when Havadis composed the edition. Each story uses the publisher’s timestamp. The ingest window excludes timestamps later than the edition.
+
+With production state available, P0 sources are eligible at each refresh. P1, P2 and P3 use nominal intervals of about one, three and twelve hours. Jitter, retry deadlines and request timing affect actual polling. The [ingest pipeline](../src/lib/ingest/runIngest.ts) uses validators and can reuse last-good items on a skipped check, a 304 or a failed fetch. It reapplies time windows before display. Without a readable store, the normal ingest path attempts all enabled sources and reports unknown health. A single failure can then leave that source absent.
 
 Exploitation signals are loaded inside the edition callback: `buildEdition` in `src/lib/pipeline/getFrontPage.ts` awaits `loadSignals` (`src/lib/enrichment/signals.ts`) before the stories are composed, so the edition carries its own signal snapshot and the page stays static. They live in the same Upstash store as feed health, read with one batched call and written back with at most one; with no store (previews, CI, local runs, or KV down) nothing is kept and each regeneration fetches them again. KEV: the CISA catalogue is validated, slimmed to each CVE's date added, due date and ransomware flag, kept in KV and re-checked by conditional GET at most once per `KEV_CHECK_INTERVAL_MS` (1 hour). EPSS: FIRST's daily bulk file from `epss.empiricalsecurity.com` is scanned in full and only the rows for the edition's CVEs are kept in KV as a watch set, where a CVE the file has no row for is recorded as such, so "EPSS not yet scored" is provable and never read as low; the file is downloaded again when the stored scores are more than 26 hours old or the edition has a CVE the watch set lacks, at most once an hour, and scores older than 36 hours read unavailable. SSVC and CVSS: one CVE Program record per CVE from `cveawg.mitre.org` answers both (CVSS from the CNA container first; SSVC from the CISA-ADP container, which carries CISA's Vulnrichment decision points); it is kept per CVE in KV and refreshed once it is older than `CVE_RECORD_TTL_MS` (6 hours). KEV-listed CVEs are looked up like the rest. At most `SSVC_MAX_LOOKUPS` (100) CVEs per edition are looked up, in the priority order `orderCvesForLookup` in `src/lib/enrichment/lookupOrder.ts` computes from the clustered stories before any lookup. The key order is: an exploitation or zero-day claim first (an authority claim before a news claim), then source authority, then corroboration by independent publishers, then fewer CVEs per story, then recency, with the CVE id as the final tiebreak (a CVE named by several stories keeps its best story's key). KEV status is not an input, because KEV arrives in the same single read as everything else. The rest read unavailable, never low, and on a crowded day the Data status section says how many and why, for example "37 of 137 CVEs were not looked up because of the lookup limit; SSVC and CVSS are unavailable for them." The generic "unavailable for some CVEs" lines appear only when more CVEs failed than the limit explains.
 
 Failure policy, one sentence each. Edition: the last good edition is kept, and a cold build (or the first build after a cache-key bump) fails during a total feed outage while Vercel keeps the previous deployment live. Enrichment: a stale KEV map beats an empty one, otherwise KEV, EPSS and SSVC degrade to "unavailable", every article still renders, and unavailable is never shown as "not in KEV". The reasoning is written once in the header of `src/lib/snapshot.ts`.
+
+## Edition and archive routes
+
+| Route | Data and checks |
+| --- | --- |
+| `/` | Latest sorts by publication time. Check that the lead still follows priority. Morning Briefing and What Changed use browser state. |
+| `/advisories` | First-party bulletins use the [vendor registry](../src/lib/vendors.ts) before clustering. Check vendor selection across reloads. |
+| `/archive/3d`, `/archive/7d` | Statically generated ranges combine current stories with older items from the same snapshot. Check that no known cluster member appears twice. |
+| `/sources` | Feed health reflects the available source records. Unknown is expected on ordinary previews. |
+| `/feeds`, `/about` | Feed directory and reader documentation. The XML and JSON endpoints serve the current edition. |
+
+The archive retains available older headlines within 168 hours, strips summaries and mentioned CVEs from those records, and respects publisher history and per-source caps. Stored item records are bounded to 64 KiB per source. A feed that rotates items out can shorten the visible history. Archive scores reuse the current enrichment snapshot. An older CVE can lack a score. Archive navigation leaves the home page comparison baseline intact.
+
+The first visible home visit saves story IDs and priorities with the edition timestamp. A later edition moves that snapshot into the previous slot. A reload of the same edition preserves the comparison. To test, open the same origin across two distinct editions. Different preview hostnames have separate browser storage.
+
+### Cloudflare pilot
+
+The hourly freshness trigger described below is separate from the [experimental collector](../ops/collector/README.md). Leave `HAVADIS_COLLECTOR_URLS` unset for ordinary deployments. Only a Vercel Preview with this variable set reads the five signed R2 objects. It uses a separate cache key. Missing coverage, malformed data, groups older than 15 minutes or empty editions reject the refresh. Remove the variable and redeploy that preview to return to direct collection. Production ignores the variable. See the [pilot measurements](../ops/collector/benchmark.md) for limitations.
 
 ## Configuration
 
@@ -56,7 +76,7 @@ Failure policy, one sentence each. Edition: the last good edition is kept, and a
 E2E=1 node --test src/lib/pipeline/frontpage.e2e.test.ts
 ```
 
-Responsive layout is checked at six widths (360, 390, 768, 1024, 1280, 1440px) with Playwright. Playwright 1.65.0 is a pinned devDependency; install the browser once with `npx playwright install --only-shell chromium`. `npm run build:fixture` builds from the committed fixture edition (clean `.next`, no upstream request), and `npm run verify:viewports` runs the six-width check against it:
+Responsive layout is checked at six widths (360, 390, 768, 1024, 1280, 1440px) with Playwright. The lockfile pins Playwright. Install the browser once with `npx playwright install --only-shell chromium`. `npm run build:fixture` builds from the committed fixture edition (clean `.next`, no upstream request), and `npm run verify:viewports` runs the six-width check against it:
 
 ```bash
 npx playwright install --only-shell chromium
@@ -82,7 +102,7 @@ Both the warm workflow and the UptimeRobot monitors request `/feed.xml` and `/fe
 
 The monitor is a manual dependency outside this repository: keep it enabled, or the front page refreshes only on reader requests. GitHub also disables scheduled workflows in a public repository after 60 days without repository activity; re-enable the workflow on the Actions tab if that happens. A failed request is retried within the run and leaves a warning on every run, but the job fails only for a run that starts in the first five minutes of a UTC hour. During an outage, that sends at most about one failure email an hour, because GitHub's schedule delay can move a run into or out of that window.
 
-Feed health (poll state, validators, backoff and each source's last good items) lives in Upstash Redis from the Vercel Marketplace (`KV_REST_API_URL`, `KV_REST_API_TOKEN`). Only production reads and writes it, under `prod:v1:` keys, in at most four commands per regeneration. Previews, CI and local runs have no health store: they fetch every source on every regeneration and show every status as Unknown on `/sources`. If the store is down or unconfigured, production does the same. To read production health locally without writing, set `HAVADIS_KV_READ=1`, `KV_REST_API_URL` and `KV_REST_API_READ_ONLY_TOKEN` in `.env.local`.
+Feed health (poll state, validators, backoff and each source's last good items) lives in Upstash Redis from the Vercel Marketplace (`KV_REST_API_URL`, `KV_REST_API_TOKEN`). By default only production reads and writes it, under `prod:v1:` keys, in at most four commands per regeneration. Previews, CI and local runs have no health store: they fetch every source on every regeneration and show every status as Unknown on `/sources`. If the store is down or unconfigured, production does the same. To read production health locally without writing, set `HAVADIS_KV_READ=1`, `KV_REST_API_URL` and `KV_REST_API_READ_ONLY_TOKEN` in `.env.local`.
 
 Set `SITE_URL=https://havadis-news.vercel.app` in the Vercel project's environment variables for Production and Preview; without it a production build fails (`siteUrl()` refuses to emit localhost URLs), and a preview falls back to `http://localhost:4000` links. The warm-up workflow's `SITE_URL`, the job-level `SITE_URL` in `.github/workflows/ci.yml`, the crawler's contact URL (`src/lib/config/crawler.ts`) and the host line baked into `src/app/opengraph-image.png` (re-render with `node scripts/render-brand-art.mjs og`) name the same host, and `npm test` checks that the workflow and the contact URL match, so update all of them if the domain changes.
 
@@ -166,7 +186,7 @@ The version rule (major, minor, patch) is at the top of `CHANGELOG.md`. `npm tes
 **What `release.yml` does,** in step order:
 
 1. Version guard: on a tag, fails before anything is built if the tag is not `v` plus the `package.json` version.
-2. Builds `havadis-X.Y.Z.tar.gz` with `git archive`, a CycloneDX SBOM of all lockfile packages (`npm sbom --package-lock-only`, build tooling included), and the release notes from the matching `CHANGELOG.md` section. It fails if the SBOM format or version is wrong or the notes are empty.
+2. Builds `havadis-X.Y.Z.tar.gz` with `git archive`, a CycloneDX SBOM of all lockfile packages (`npm sbom --sbom-format cyclonedx --package-lock-only --legacy-peer-deps`, build tooling included), and the release notes from the matching `CHANGELOG.md` section. It fails if the SBOM format or version is wrong or the notes are empty.
 3. Attests the archive with `actions/attest`.
 4. Saves the attestation bundle and verifies it twice with `gh attestation verify`, online and through the saved bundle.
 5. Tag push only: creates a draft release with `--verify-tag`, uploads the archive, the SBOM and the bundle, publishes it with `gh release edit --draft=false`, then runs `gh release verify`. Publishing is the last write.

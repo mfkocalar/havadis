@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, type ReactNode } from "react";
+import { useReaderState } from "@/components/useReaderState";
 import { useConsole } from "@/components/FrontPageFilter";
 import { CONTROL_FOCUS_CLASSES } from "@/lib/filterControlStyles";
 import { sortRows, type SortKey, type TableRow } from "@/lib/storyTable";
@@ -12,8 +13,8 @@ import { sortRows, type SortKey, type TableRow } from "@/lib/storyTable";
  * only ids, importance enums and numeric scores, never feed text (T-01-07).
  *
  * The Importance, EPSS and CVSS headers sort the rows (`sortRows`, highest
- * first, unscored last). Sorting is client-only and not persisted; without
- * JavaScript the rows stay in importance order.
+ * first, unscored last). The Published header sorts newest first. Sorting is saved locally. Without
+ * JavaScript the rows start newest first.
  */
 
 const TH = "border-b border-rule px-2 py-2 text-left font-semibold text-ink-muted whitespace-nowrap";
@@ -49,8 +50,9 @@ export function StoryTable({
   bodies: Readonly<Record<string, ReactNode>>;
 }) {
   const { sort } = useConsole();
+  const { tableView } = useReaderState();
   return (
-    <div data-story-table className="rounded-control border border-rule bg-surface">
+    <div data-story-table data-view={tableView ? "table" : "news"} className={tableView ? "rounded-control border border-rule bg-surface" : "min-w-0"}>
       <table className="w-full border-collapse text-meta">
         <caption className="sr-only">Stories</caption>
         <thead>
@@ -73,9 +75,9 @@ export function StoryTable({
             <SortTh sortKey="cvss" className={`${TH} max-xl:hidden`}>
               CVSS
             </SortTh>
-            <th scope="col" className={`${TH} max-xl:hidden`}>
-              Age
-            </th>
+            <SortTh sortKey="latest" className={`${TH} max-xl:hidden`}>
+              Published
+            </SortTh>
             <th scope="col" className={TH}>
               <span className="sr-only">Actions</span>
             </th>

@@ -36,11 +36,12 @@ function isRowClick(event: MouseEvent<HTMLElement>): boolean {
 }
 
 export function CardShell({
-  ids,
+  ids, published,
   importance,
   section,
   children,
 }: {
+  published: number;
   ids: readonly string[];
   importance: Importance;
   section: Section;
@@ -48,7 +49,7 @@ export function CardShell({
 }) {
   const { prefs, read, flags } = useReaderState();
   const { selected } = useSectionFilter();
-  const { matches } = useConsole();
+  const { matches, cutoff } = useConsole();
   const [open, setOpen] = useState(false);
   const isRead = isMarked(read, ids);
   const isFlagged = isMarked(flags, ids);
@@ -58,7 +59,7 @@ export function CardShell({
       data-story={ids[0]}
       data-importance={importance}
       data-section={section}
-      hidden={!isArticleVisible({ ids, importance }, prefs, read, flags) || !isSectionVisible(selected, section) || (matches !== null && !matches.has(ids[0]))}
+      hidden={published < cutoff || !isArticleVisible({ ids, importance }, prefs, read, flags) || !isSectionVisible(selected, section) || (matches !== null && !matches.has(ids[0]))}
       data-read={isRead ? "" : undefined}
       data-flagged={isFlagged ? "" : undefined}
       className={isRead ? "[&_h2_a]:text-ink-muted" : undefined}

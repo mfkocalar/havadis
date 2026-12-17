@@ -38,6 +38,7 @@ test("one ok, one not-modified, one error and one rejection: windowed articles o
   );
   const fresh = makeArticle({ title: "fresh one", url: "https://fixture.test/fresh-1", publishedAt: hoursAgo(1) });
   const fresh2 = makeArticle({ title: "fresh two", url: "https://fixture.test/fresh-2", publishedAt: hoursAgo(2) });
+  const prior = makeArticle({ title: "prior", url: "https://fixture.test/prior", publishedAt: hoursAgo(120) });
   const old = makeArticle({ title: "too old", url: "https://fixture.test/old", publishedAt: hoursAgo(500) });
   const error: FetchOutcome = {
     kind: "error",
@@ -47,7 +48,7 @@ test("one ok, one not-modified, one error and one rejection: windowed articles o
     durationMs: 2,
   };
   const fetchFeed = async (source: SourceConfig): Promise<FetchOutcome> => {
-    if (source.id === "ok") return okOutcome([fresh, old, fresh2]);
+    if (source.id === "ok") return okOutcome([fresh, old, prior, fresh2]);
     if (source.id === "same") return { kind: "not-modified", status: 304, durationMs: 1 };
     if (source.id === "bad") return error;
     throw new Error("simulated rejection with upstream text https://secret.test/x");
@@ -56,6 +57,7 @@ test("one ok, one not-modified, one error and one rejection: windowed articles o
 
   const result = await runIngest(sources, NOW, { fetchFeed, emit: (l) => lines.push(l) });
 
+  assert.deepEqual(result.archive.map(a => a.title), ["prior"]);
   assert.deepEqual(result.articles.map((a) => a.title).sort(), ["fresh one", "fresh two"]);
   assert.deepEqual(
     result.views.map((v) => [v.id, v.status]),
