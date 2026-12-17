@@ -12,12 +12,23 @@ From v2.1.0 on, releases are tagged vMAJOR.MINOR.PATCH and carry a CycloneDX SBO
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-17
+
 ### Added
+
+- Vendor Advisories at `/advisories`, with vendor selections saved in the browser.
+- Morning Briefing ranks up to five unread stories. What Changed compares new stories and priority changes with the previous edition seen in this browser.
+- One-hour to 24-hour filters and three-day and seven-day archives, subject to publisher feed coverage.
+- An optional Cloudflare collector pilot for isolated previews. It is disabled by default.
 
 - Security headers on every page, and a security contact at /.well-known/security.txt.
 - Signed releases: each release carries a CycloneDX SBOM and a source archive with a verifiable attestation.
 
 ### Changed
+
+- The news feed opens newest first and remembers the chosen sort order. The lead story still uses priority.
+- Publication times use the reader’s local clock after the page loads. Future-dated items are excluded.
+- Updated the Havadis identity, mobile layouts, source directory, feeds and About page.
 
 - The feeds are kept fresh alongside the front page.
 - CVE details are looked up for the most important stories first.

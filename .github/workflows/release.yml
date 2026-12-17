@@ -61,7 +61,8 @@ jobs:
         run: |
           mkdir dist
           git archive --format=tar.gz --prefix="havadis-$VERSION/" -o "dist/$NAME.tar.gz" HEAD
-          npm sbom --sbom-format cyclonedx --package-lock-only > "dist/$NAME.cdx.json"
+          # Inventory the locked tree even when ESLint plugins declare older peer ranges.
+          npm sbom --sbom-format cyclonedx --package-lock-only --legacy-peer-deps > "dist/$NAME.cdx.json"
           node -e 'const s=JSON.parse(require("fs").readFileSync(process.argv[1]));if(s.bomFormat!=="CycloneDX"||s.metadata.component.version!==process.argv[2])process.exit(1)' "dist/$NAME.cdx.json" "$VERSION"
           awk -v v="$VERSION" '$0 ~ "^## \\[" v "\\]" {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md > dist/notes.md
           test -s dist/notes.md
