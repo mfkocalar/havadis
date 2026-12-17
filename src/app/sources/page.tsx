@@ -117,7 +117,7 @@ export default async function SourcesPage() {
 
       <nav aria-label="Source categories" className="mt-6 flex flex-wrap gap-2">
         {view.sections.map((section) => (
-          <a key={section.slug} href={`#${section.slug}`} className="inline-flex min-h-9 items-center rounded-control bg-surface px-3 text-meta font-medium hover:bg-raised">
+          <a key={section.slug} href={`#${section.slug}`} className={`inline-flex min-h-9 items-center rounded-control bg-surface px-3 text-meta font-medium hover:bg-raised ${FOCUS}`}>
             {section.tier}
           </a>
         ))}
