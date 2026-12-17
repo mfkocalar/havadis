@@ -249,7 +249,7 @@ export function TableBar({ articles }: { articles: readonly TriageArticle[] }) {
     !prefs.unreadOnly &&
     !prefs.flaggedOnly &&
     selected.size === 0 &&
-    range === 0 && matches === null;
+    range === (path.startsWith("/archive/") ? parseInt(path.slice("/archive/".length), 10) * 24 : 0) && matches === null;
 
   return (
     <div data-table-bar="" className={ROW_CLASSES}>
