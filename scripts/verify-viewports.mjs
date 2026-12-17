@@ -637,13 +637,18 @@ async function consoleStructureChecks(page, name, width) {
     if (await news.getAttribute("aria-pressed") !== "true") return "news should be the initial layout";
     const title = await page.locator("main tbody h2").first().boundingBox();
     if (!title || title.width < width * 0.4) return "news headline narrower than 40% of the viewport";
+    const inline = page.locator("main [data-inline-signals]:visible");
+    const inNews = await inline.count();
+    if (!inNews) return "news rows have no visible inline signals";
     await table.click();
+    const inTable = await inline.count();
     const shown = await page.$$eval("main table thead th", (ths) =>
       ths.filter((th) => th.getClientRects().length > 0).map((th) => th.textContent.trim()),
     );
     const after = await readRows(page);
     await news.click();
     if (before.map((r) => r.id).join() !== after.map((r) => r.id).join()) return "switching layouts changed the stories";
+    if (inTable !== (width < 768 ? inNews : 0)) return "inline signals should appear only when signal columns are hidden";
     const all = ["Importance", "Story", "Topic", "KEV", "EPSS", "CVSS", "Published", "Actions"];
     const want = width < 768 ? ["Story", "Actions"] : width < 1280 ? ["Importance", "Story", "KEV", "EPSS", "Actions"] : all;
     return JSON.stringify(shown) === JSON.stringify(want) ? null : `visible headers ${JSON.stringify(shown)}, expected ${JSON.stringify(want)}`;
