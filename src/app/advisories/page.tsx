@@ -20,7 +20,7 @@ export default async function Advisories() {
       <Channels current="/advisories" />
       <div className="my-5">
         <PageIntro title="Vendor Advisories" updated={`Updated ${formatUtcDateTime(generatedAt)}`}>
-          Official bulletins from {options.length} vendors. Follow publishers here without changing your news feed.
+          Official bulletins from {options.filter((o) => o.count > 0).length} vendors. Follow publishers here without changing your news feed.
           Check affected versions in the original notices.
         </PageIntro>
       </div>
