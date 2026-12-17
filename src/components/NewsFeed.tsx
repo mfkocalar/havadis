@@ -48,6 +48,12 @@ export function NewsFeed({ result, days = 0, children }: { result: ComposedFront
     uniqueCves(result.articles).length,
   );
 
+  const notices = (
+    <ul className="space-y-1">
+      {noticeLines.map(line => <li key={line}>{line}</li>)}
+    </ul>
+  );
+
   return (
     <FrontPageFilter days={days} generatedAt={result.generatedAt} sections={result.sections.map((group) => group.section)}>
       <div
@@ -62,11 +68,14 @@ export function NewsFeed({ result, days = 0, children }: { result: ComposedFront
               aria-label="Data status"
               className="rounded-control bg-surface px-3 py-2 text-meta text-ink-muted"
             >
-              <ul>
-                {noticeLines.map((line) => (
-                  <li key={line}>{line}</li>
-                ))}
-              </ul>
+              {noticeLines.length === 1 ? notices : (
+                <details>
+                  <summary className="min-h-6 cursor-pointer font-semibold leading-6 text-ink">
+                    Some security data is missing or stale
+                  </summary>
+                  {notices}
+                </details>
+              )}
             </section>
           )}
 

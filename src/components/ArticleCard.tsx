@@ -127,8 +127,8 @@ export function ArticleCard({
   const epss = strongest === null ? null : signalCell("epss", entry, signals);
   const cvss = strongest === null ? null : signalCell("cvss", entry, signals);
   const epssScore = entry?.epss.state === "scored" ? entry.epss.score : null;
-  // Below 768 px the KEV and EPSS columns are hidden, so the story cell repeats whichever says something.
-  const phoneSignals = [kev, epss].filter((t): t is SignalTag => t !== null && t.kind !== "none");
+  // News and narrow tables show KEV and EPSS inline when their columns are hidden.
+  const inlineSignals = [kev, epss].filter((t): t is SignalTag => t !== null && t.kind !== "none");
 
   return (
     <CardShell published={Date.parse(article.publishedAt)} ids={article.memberIds} importance={article.importance} section={article.section}>
@@ -182,9 +182,9 @@ export function ArticleCard({
             ) : null}
           </p>
           {/* The tags may wrap here: a dated "Exploited · KEV" tag is 184 px wide, more than the cell has at 320 px (WCAG 1.4.10). */}
-          {phoneSignals.length > 0 ? (
-            <div className="mt-1 flex flex-wrap items-center gap-2 [&_[data-signal-tag]]:h-auto [&_[data-signal-tag]]:min-h-5 [&_[data-signal-tag]]:whitespace-normal md:hidden">
-              {phoneSignals.map((t) => (
+          {inlineSignals.length > 0 ? (
+            <div className="mt-1 flex flex-wrap items-center gap-2 [&_[data-signal-tag]]:h-auto [&_[data-signal-tag]]:min-h-5 [&_[data-signal-tag]]:whitespace-normal md:in-[[data-view=table]]:hidden">
+              {inlineSignals.map((t) => (
                 <Fragment key={t.signal}>{cell(t, epssScore)}</Fragment>
               ))}
             </div>

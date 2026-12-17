@@ -531,7 +531,12 @@ function readOutageRow({ title, cveId }) {
 async function outageChecks(page, name, press) {
   await check(name, "outage-tokens", async () => {
     const bad = [];
-    const lines = await page.$$eval('section[aria-label="Data status"] li', (els) => els.map((e) => e.textContent.trim()));
+    const status = page.locator('section[aria-label="Data status"]');
+    const summary = status.locator("summary");
+    if (!(await summary.isVisible())) return "missing visible data status summary";
+    await press(summary);
+    const lines = await status.locator("li:visible").allTextContents();
+    await press(summary);
     OUTAGE_NOTICE_STARTS.forEach((start, i) => {
       if (!lines[i]?.startsWith(start)) bad.push(`Data status line ${i + 1} is ${JSON.stringify(lines[i] ?? null)}, expected it to start "${start}"`);
     });
