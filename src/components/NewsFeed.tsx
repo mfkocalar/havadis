@@ -52,11 +52,11 @@ export function NewsFeed({ result, days = 0, children }: { result: ComposedFront
     <FrontPageFilter days={days} generatedAt={result.generatedAt} sections={result.sections.map((group) => group.section)}>
       <div
         data-console=""
-        className="mx-auto flex w-full max-w-[90rem] flex-1 flex-col gap-2 bg-ground px-4 pt-3 pb-16 md:gap-4 md:pt-2 sm:px-6 lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start lg:gap-x-6 lg:gap-y-2"
+        className="mx-auto flex w-full max-w-[90rem] flex-1 flex-col gap-1 bg-ground px-4 pt-2 pb-16 md:gap-4 md:pt-2 sm:px-6 lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start lg:gap-x-6 lg:gap-y-2"
       >
         {children}
         <TopicRail pills={railPills} articles={triageArticles} />
-        <main id="stories" className="flex min-w-0 flex-col gap-2">
+        <main id="stories" className="flex min-w-0 flex-col gap-1 md:gap-2">
           {noticeLines.length > 0 && (
             <section
               aria-label="Data status"
