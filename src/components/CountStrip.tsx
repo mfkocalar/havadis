@@ -27,7 +27,7 @@ export function CountStrip({ counts }: { counts: StripCounts }) {
               </dd>
             ) : (
               <dd
-                className={`text-heading font-semibold ${tone}`}
+                className={`font-mono text-heading font-semibold ${tone}`}
                 {...(key === "critical" || key === "high" ? { "data-importance-stat": key } : {})}
               >
                 {value}
