@@ -15,7 +15,7 @@ export function VendorSummary({ publishers, latest }: { publishers: Publisher[];
   const unknown = followed.some((p) => p.status === "unknown");
 
   return (
-    <aside aria-label="My vendors" className="flex min-w-0 flex-col justify-center pt-1 text-meta text-ink-muted md:rounded-2xl md:border md:border-rule md:p-5 xl:p-7">
+    <aside aria-label="My vendors" className="flex min-w-0 flex-col justify-center pt-1 text-meta text-ink-muted md:rounded-2xl md:border md:border-rule md:p-4 xl:p-5">
       <div className="flex items-center justify-between gap-2 md:contents">
         <h2 className="flex items-center gap-2 text-body font-semibold text-ink md:text-heading">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">

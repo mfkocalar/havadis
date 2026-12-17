@@ -79,8 +79,8 @@ export default async function Home() {
               <a key={a.id} href={a.url} target="_blank" rel="noopener noreferrer" className="text-body font-semibold text-ink hover:underline">{a.title}</a>,
             ]))}
           />
-          <div className="grid gap-3 border-b border-rule pb-2 md:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)] md:gap-6 md:py-2">
-            <article className="lead-story relative hidden min-w-0 flex-col justify-center overflow-hidden rounded-2xl bg-surface p-5 wrap-anywhere md:flex xl:min-h-48 xl:p-6">
+          <div className="grid gap-3 border-b border-rule pb-2 md:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)] md:gap-6 md:py-1">
+            <article className="lead-story relative hidden min-w-0 flex-col justify-center overflow-hidden rounded-2xl bg-surface px-5 py-3 wrap-anywhere md:flex xl:min-h-40 xl:p-5">
               <p className="relative mb-3 text-meta text-ink-muted">
                 <span className="font-semibold text-ink">{lead.importance === "normal" ? "Top story" : lead.importance === "high" ? "High priority" : "Critical"}</span>
                 {" · "}{lead.source}
