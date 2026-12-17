@@ -20,7 +20,10 @@ export async function readGroup(group: number) {
       || !url.pathname.endsWith("/" + groupKey(group)) || !url.searchParams.has("X-Amz-Signature")) throw new Error();
     const signal = AbortSignal.timeout(6000);
     const response = await fetch(url, { signal, redirect: "error", cache: "no-store" });
-    if (!response.ok) throw new Error();
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      throw new Error();
+    }
     return await readBodyWithCap(response, 2 * 1024 * 1024, signal);
   } catch {
     throw new Error("collector group unavailable");
