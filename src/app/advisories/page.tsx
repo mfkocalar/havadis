@@ -33,7 +33,7 @@ export default async function Advisories() {
               <ArticleTime iso={publishedAt} />
             </div>
             <div className="min-w-0 wrap-anywhere">
-              <a href={url} rel="noreferrer" className="text-body font-semibold underline-offset-4 hover:underline hover:decoration-identity">{title}</a>
+              <a href={url} target="_blank" rel="noopener noreferrer" className="text-body font-semibold underline-offset-4 hover:underline hover:decoration-identity">{title}</a>
             </div>
           </li>
         ),
