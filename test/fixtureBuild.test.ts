@@ -133,7 +133,7 @@ test("each MOB-03 title appears verbatim inside a story row in the main element"
   assert.ok(mainHtml(html).includes(FIXTURE_TOKEN));
 });
 
-test("the front page is one story table in importance order", (t) => {
+test("the front page is one story table in publication order", (t) => {
   if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
   const main = mainHtml(html);
   const chunks = storyChunks(main);
@@ -146,9 +146,9 @@ test("the front page is one story table in importance order", (t) => {
   for (const title of [FIXTURE_LONG_TITLE, FIXTURE_UNBROKEN_TITLE, FIXTURE_TOKEN_TITLE, FIXTURE_TWELVE_CVE_TITLE, FIXTURE_EMPTY_SUMMARY_TITLE]) {
     assert.ok(chunks.some((c) => c.includes(`>${title}<`)), `not in a story tbody: ${title.slice(0, 50)}`);
   }
-  const rank: Record<string, number> = { critical: 0, high: 1, normal: 2 };
-  const bands = chunks.map((c) => c.match(/\sdata-importance="(\w+)"/)![1]!);
-  assert.deepEqual(bands, [...bands].sort((a, b) => rank[a]! - rank[b]!), "importance order");
+  const dates = chunks.map(c => Date.parse(c.match(/<time[^>]+dateTime="([^"]+)"/i)![1]));
+  assert.ok(dates.every(Number.isFinite));
+  assert.deepEqual(dates, [...dates].sort((a,b) => b - a));
   // Missing data never reads as a safe word: strip the headline link, then look for the banned words.
   for (const chunk of chunks) {
     const row = chunk.match(/<tr\b[^>]*\sdata-story-row[\s\S]*?<\/tr>/)![0];
@@ -362,7 +362,7 @@ test("the built stylesheet holds the w-[N%] width rules the EPSS bar relies on (
 
 test("built pages carry no inline style attribute and no style element (SEC-07, D-03)", () => {
   // _global-error.html is left out: its inline styles are the error-fallback exception decided before enforcement (plan 29-04).
-  for (const name of ["index.html", "about.html", "feeds.html", "sources.html", "_not-found.html"]) {
+  for (const name of ["index.html", "advisories.html", "about.html", "feeds.html", "sources.html", "_not-found.html"]) {
     const page = readBuilt(name);
     assert.ok(page.includes("<html"), `${name} is missing or empty: run npm run build first`);
     assert.ok(!/\sstyle="/.test(page), `${name} carries a style attribute`);
@@ -429,14 +429,12 @@ test("an id that fails the CVE shape gets no link (nvdUrl returns null)", () => 
   assert.equal(nvdUrl("CVE-2099-10201"), "https://nvd.nist.gov/vuln/detail/CVE-2099-10201");
 });
 
-test("band-first order: Critical stories come before High, and High before normal, among the built Vulnerabilities rows", (t) => {
+test("all three priority levels appear among the built Vulnerabilities rows", (t) => {
   if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
   const bands = storyChunks(mainHtml(html))
     .filter((c) => /<tbody\b[^>]*\sdata-section="Vulnerabilities"/.test(c))
     .map((c) => c.match(/\sdata-importance="(\w+)"/)?.[1]);
   assert.ok(bands.length >= 3, `found ${bands.length} vulnerability rows`);
-  const rank: Record<string, number> = { critical: 0, high: 1, normal: 2 };
-  assert.deepEqual(bands, [...bands].sort((a, b) => rank[a!] - rank[b!]));
   assert.ok(bands.includes("critical") && bands.includes("high") && bands.includes("normal"));
 });
 
@@ -455,16 +453,16 @@ test("the console header holds the search box before the Updated line", (t) => {
   assert.match(keys, /^[\s\S]*?<li\b[^>]*>\s*<kbd\b[^>]*>\/<\/kbd>\s*search/, "/ is the first key");
 });
 
-test("the table sorts from its headers and a Sort by group, importance first", (t) => {
+test("the table sorts from its headers and a Sort by group, latest first", (t) => {
   if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
   const main = mainHtml(html);
   const head = main.match(/<thead\b[\s\S]*?<\/thead>/)![0];
   const ths = head.match(/<th\b[\s\S]*?<\/th>/g)!;
-  for (const key of ["importance", "epss", "cvss"]) {
+  for (const key of ["latest", "importance", "epss", "cvss"]) {
     const th = ths.find((h) => h.includes(`data-sort="${key}"`));
     assert.ok(th, `no ${key} header button`);
     assert.equal(th.match(/data-sort=/g)?.length, 1, `${key}: one sort button`);
-    assert.equal(/aria-sort="descending"/.test(th), key === "importance", `${key}: aria-sort`);
+    assert.equal(/aria-sort="descending"/.test(th), key === "latest", `${key}: aria-sort`);
   }
   assert.equal(head.match(/aria-sort=/g)?.length, 1, "exactly one aria-sort");
   const group = main.match(/<div\b[^>]*aria-label="Sort by"[^>]*>[\s\S]*?<\/div>/)![0];
@@ -473,7 +471,7 @@ test("the table sorts from its headers and a Sort by group, importance first", (
   const pressed = Object.fromEntries(
     [...group.matchAll(/<button\b[^>]*aria-pressed="(true|false)"[^>]*>([^<]*)<\/button>/g)].map((m) => [m[2], m[1]]),
   );
-  assert.deepEqual(pressed, { Importance: "true", EPSS: "false", CVSS: "false" });
+  assert.deepEqual(pressed, { Latest: "true", Priority: "false", EPSS: "false", CVSS: "false" });
 });
 
 test("the count strip shows four tiles whose Critical and High values match the story rows", (t) => {

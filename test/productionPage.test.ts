@@ -431,7 +431,11 @@ test("the table bar sits in main above the story table, the keys line below it, 
   assert.ok(!body.includes("data-filter-pill"), "no section pills");
   assert.ok(!body.includes("data-triage-toolbar"), "no toolbar above the stories");
   const outsideStories = body.replace(/<tbody\b[\s\S]*?<\/tbody>/g, "");
-  assert.ok(!outsideStories.includes("aria-expanded"), "no disclosure outside the story rows");
+  const disclosures = openingTags(outsideStories, "button").filter(tag => tag.includes("aria-expanded"));
+  assert.equal(disclosures.length, 2, "only the two daily briefing controls expand outside the rows");
+  for (const tag of disclosures) {
+    assert.ok(tag.includes('aria-controls="briefing-content"') && tag.includes('aria-expanded="false"'));
+  }
 });
 
 test("the console header's Updated text is the snapshot's deterministic UTC time in the served HTML", async () => {

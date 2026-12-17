@@ -15,14 +15,8 @@
  *   icons  src/app/apple-icon.png (180x180), public/icon-192.png, public/icon-512.png
  *          and src/app/favicon.ico (16, 32 and 48 px frames of the light icon.svg art).
  *
- * Re-render when the production hostname changes: the host line
- * ("havadis-news.vercel.app") is baked into the PNG. Barlow and JetBrains Mono
- * come from the Google Fonts stylesheet at render time; the script exits
- * non-zero unless the real faces loaded, so a system-fallback render can never
- * be committed.
- *
- * It lives in scripts/, not test/, because `node --test` runs every .mjs file
- * under test/.
+ * Re-render after editing the icon, wordmark, signal graphic or hostname.
+ * All artwork is local. The share image uses the system sans-serif face.
  */
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -32,68 +26,36 @@ import { fileURLToPath } from "node:url";
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OG_OUT = path.join(REPO_ROOT, "src/app/opengraph-image.png");
 
-const FONTS_CSS_URL =
-  "https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=JetBrains+Mono:wght@400&display=block";
+const icon = await readFile(path.join(REPO_ROOT, "src/app/icon.svg"), "utf8");
+const wordmark = await readFile(path.join(REPO_ROOT, "public/wordmark.svg"), "utf8");
+const signal = await readFile(path.join(REPO_ROOT, "public/signal.svg"), "utf8");
 
-// Share image geometry (UI-SPEC): canvas 1200x630, safe area 80 px left and
-// right, 72 px top and bottom. Brand tile 112x112 at (80, 104).
-const HOST = "havadis-news.vercel.app";
-const TAGLINE = "A source-independent security newspaper for practitioners.";
-const HOST_BASELINE_Y = 538;
-
-// Brand mark on the 512 grid (UI-SPEC "Brand mark and icon set"), full-bleed.
 function brandSvg(size) {
-  return `
-<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#1c1917"/>
-  <rect x="160" y="144" width="48" height="224" fill="#f2f0e9"/>
-  <rect x="304" y="144" width="48" height="224" fill="#f2f0e9"/>
-  <rect x="208" y="232" width="96" height="48" fill="#f2f0e9"/>
-  <circle cx="392" cy="136" r="28" fill="#f87171"/>
-</svg>`;
+  return icon.replace('width="32" height="32"', `width="${size}" height="${size}"`).replace('rx="8"', 'rx="0"');
 }
-const BRAND_TILE_SVG = brandSvg(112);
 
 const APPLE_ICON_OUT = path.join(REPO_ROOT, "src/app/apple-icon.png");
 const ICON_192_OUT = path.join(REPO_ROOT, "public/icon-192.png");
 const ICON_512_OUT = path.join(REPO_ROOT, "public/icon-512.png");
-const ICON_SVG_SRC = path.join(REPO_ROOT, "src/app/icon.svg");
 const FAVICON_OUT = path.join(REPO_ROOT, "src/app/favicon.ico");
 const FAVICON_SIZES = [16, 32, 48];
 
 function ogHtml() {
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<link rel="stylesheet" href="${FONTS_CSS_URL}">
-<style>
-  html, body { margin: 0; padding: 0; }
-  body { width: 1200px; height: 630px; position: relative; overflow: hidden; background: #f2f0e9; }
-  .tile { position: absolute; left: 80px; top: 104px; width: 112px; height: 112px; border-radius: 24px; overflow: hidden; }
-  .tile svg { display: block; }
-  .wordmark {
-    position: absolute; left: 224px; top: 104px; height: 112px; line-height: 112px;
-    font: 600 96px/112px Barlow; color: #1c1917; white-space: nowrap;
-  }
-  .tagline {
-    position: absolute; left: 80px; top: 264px; width: 880px;
-    font: 400 48px/60px Barlow; color: #44403c;
-  }
-  .host {
-    position: absolute; left: 80px; top: 0;
-    font: 400 28px/28px "JetBrains Mono"; color: #57534e; white-space: nowrap;
-  }
-  .host .probe { display: inline-block; width: 0; height: 0; }
-</style>
-</head>
-<body>
-  <div class="tile">${BRAND_TILE_SVG}</div>
-  <div class="wordmark">Havadis</div>
-  <div class="tagline">${TAGLINE}</div>
-  <div class="host" id="host">${HOST}<span class="probe" id="probe"></span></div>
-</body>
-</html>`;
+  return `<!doctype html><html lang="en"><meta charset="utf-8">
+  <style>
+    body { margin: 0; background: #101933; color: #fff; font: 38px/1.3 Arial, sans-serif; }
+    main { padding: 125px 80px; position: relative; }
+    header { display: flex; align-items: center; gap: 25px; }
+    header svg:last-child { width: 410px; height: auto; }
+    aside { position: absolute; right: -180px; top: 0; }
+    aside svg { width: 1000px; height: auto; }
+    p { width: 575px; margin: 52px 0 86px; }
+    small { color: #a7bde9; font-size: 25px; }
+  </style>
+  <aside>${signal}</aside>
+  <main><header>${brandSvg(120)}${wordmark}</header>
+  <p>A source-independent security newspaper for practitioners.</p>
+  <small>havadis-news.vercel.app</small></main></html>`;
 }
 
 async function loadChromium() {
@@ -120,38 +82,6 @@ async function renderOg() {
     });
     const page = await context.newPage();
     await page.setContent(ogHtml(), { waitUntil: "networkidle" });
-    await page.evaluate(() =>
-      Promise.all([
-        document.fonts.load("600 96px Barlow"),
-        document.fonts.load("400 48px Barlow"),
-        document.fonts.load("400 28px 'JetBrains Mono'"),
-      ]),
-    );
-    await page.evaluate(() => document.fonts.ready);
-
-    const fontsOk = await page.evaluate(() => ({
-      barlow600: document.fonts.check("600 96px Barlow"),
-      barlow400: document.fonts.check("400 48px Barlow"),
-      mono400: document.fonts.check("400 28px 'JetBrains Mono'"),
-      loaded: [...document.fonts].filter((f) => f.status === "loaded").length,
-    }));
-    if (!fontsOk.barlow600 || !fontsOk.barlow400 || !fontsOk.mono400 || fontsOk.loaded === 0) {
-      console.error(
-        `Fonts did not load (${JSON.stringify(fontsOk)}); refusing to render a system-fallback image. ` +
-          "Check network access to fonts.googleapis.com and retry.",
-      );
-      process.exit(1);
-    }
-
-    // Place the host line so its baseline sits at y=538: an empty inline-block
-    // rests on the baseline, so its rect bottom is the baseline position.
-    await page.evaluate((baselineY) => {
-      const host = document.getElementById("host");
-      const probe = document.getElementById("probe");
-      const offset = probe.getBoundingClientRect().bottom - host.getBoundingClientRect().top;
-      host.style.top = `${baselineY - offset}px`;
-    }, HOST_BASELINE_Y);
-
     const png = await page.screenshot({ type: "png", clip: { x: 0, y: 0, width: 1200, height: 630 } });
     await mkdir(path.dirname(OG_OUT), { recursive: true });
     await writeFile(OG_OUT, png);
@@ -226,10 +156,10 @@ async function renderIcons() {
 
     // Favicon frames reuse the committed 32-grid art (light scheme, no dot),
     // transparent outside the rounded tile.
-    const iconSvg = await readFile(ICON_SVG_SRC, "utf8");
+
     const frames = [];
     for (const size of FAVICON_SIZES) {
-      const sized = iconSvg.replace('width="32" height="32"', `width="${size}" height="${size}"`);
+      const sized = icon.replace('width="32" height="32"', `width="${size}" height="${size}"`);
       frames.push({ size, png: await svgToPng(browser, sized, size, { transparent: true }) });
     }
     await writeOut(FAVICON_OUT, buildIco(frames));

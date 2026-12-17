@@ -1,18 +1,13 @@
+import { NewsFeed } from "@/components/NewsFeed";
+import { tableRows } from "@/lib/storyTable";
 import type { Metadata } from "next";
 import { getFrontPageData } from "@/lib/snapshot";
-import { ArticleCard } from "@/components/ArticleCard";
 import { EmptyState } from "@/components/EmptyState";
-import { CountStrip } from "@/components/CountStrip";
-import { ConsoleHeader, FilteredEmpty, KeysLine, TableBar, type TriageArticle } from "@/components/TableToolbar";
-import { FrontPageFilter } from "@/components/FrontPageFilter";
-import { TopicRail } from "@/components/TopicRail";
-import { StoryTable } from "@/components/StoryTable";
-import { TriageKeys } from "@/components/TriageKeys";
-import { cvssUnavailableCount, enrichmentNoticeLines } from "@/lib/enrichment/enrich";
-import { SECTION_DISPLAY_ORDER } from "@/lib/config/sections";
-import { signalContext } from "@/lib/signalTags";
-import { countStrip, tableRows } from "@/lib/storyTable";
-import type { FilterPill } from "@/lib/sectionFilter";
+import { VendorSummary } from "@/components/VendorSummary";
+import { Briefing } from "@/components/Briefing";
+import { vendors, vendorOverview } from "@/lib/vendors";
+import { whyText } from "@/lib/importance/why";
+import { Channels } from "@/components/Channels";
 
 export const metadata: Metadata = {
   title: { absolute: "Havadis: daily security news for practitioners" },
@@ -36,14 +31,7 @@ export const metadata: Metadata = {
  * edition (classification, ranking, dedupe stay upstream pipeline
  * concerns, not this file's). Otherwise this page lays the front page out as
  * one console: the topic rail beside main, and in main the console header, the
- * count strip (edition-wide totals, ignoring filters), the table bar, then one story table with one tbody per story in importance order
- * (Critical, High, Normal; ties keep the edition's order, `tableRows`) and the
- * keys line below it. Nothing is sticky except the rail from 1024 px. Filtering (D-09) is purely client-side: every story stays in
- * the server-rendered HTML and `CardShell` only toggles the `hidden` attribute
- * on a story's tbody. Only story ids, sections, importance enums and numeric
- * scores cross into client components (T-01-07); the rows are server-rendered
- * and passed through as a record of nodes. `TriageKeys` adds j / k / f / r
- * keyboard triage over those rows and takes no props.
+ * count strip and the shared news feed. Latest is the default display order.
  *
  * The route MUST stay statically prerendered with the snapshot's 900-second
  * revalidation window: no request-time APIs (cookies, headers, search
@@ -57,90 +45,60 @@ export default async function Home() {
     return (
       <main className="mx-auto w-full max-w-3xl flex-1 bg-ground px-4 pb-16 sm:px-6">
         <h1 className="sr-only">Latest</h1>
+        <Channels current="/" />
         <EmptyState />
       </main>
     );
   }
 
-  // One count per section, reused for the rail and the markup hooks (Pitfall 9).
-  // Client components get only these opaque ids and closed enums, never feed
-  // text (T-01-07).
-  const metasBySection = new Map(
-    result.sections.map((group) => [
-      group.section,
-      group.articles.map((a) => ({ id: a.id, ids: a.memberIds, importance: a.importance })),
-    ]),
+  const rows = tableRows(result.articles, enrichment.byCve);
+  const lead = result.articles.find((story) => story.id === rows[0]?.id)!;
+  const leadReason = lead.why && whyText(lead.why.slice(0, 2));
+  const latest = result.bulletins.filter((item, index, list) =>
+    list.findIndex((other) => other.vendorId === item.vendorId) === index,
   );
-  // The rail lists all seven sections; one absent today is a disabled topic with count 0.
-  const railPills: FilterPill[] = SECTION_DISPLAY_ORDER.map((section) => {
-    const group = metasBySection.get(section) ?? [];
-    return { section, count: group.length, articles: group };
+  const editionDate = new Date(result.generatedAt).toLocaleDateString("en-GB", {
+    weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC",
   });
-  const triageArticles: TriageArticle[] = result.sections.flatMap((group) =>
-    metasBySection.get(group.section)!.map((meta) => ({ ...meta, section: group.section })),
-  );
-
-  const signals = signalContext(enrichment.health, result.generatedAt);
-
-  // Data status lines (D-20): empty when every source is healthy and every
-  // subject CVE's CVSS was read.
-  const noticeLines = enrichmentNoticeLines(
-    enrichment.health,
-    cvssUnavailableCount(
-      result.sections.flatMap((s) => s.articles),
-      enrichment.byCve,
-    ),
-    Object.keys(enrichment.byCve).length,
-  );
-
   return (
-    <FrontPageFilter sections={result.sections.map((group) => group.section)}>
-      <div
-        data-console=""
-        className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-2 bg-ground px-4 pt-3 pb-16 md:gap-4 md:pt-4 sm:px-6 lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:items-start lg:gap-6"
-      >
-        <TopicRail pills={railPills} articles={triageArticles} />
-        <main className="flex min-w-0 flex-col gap-2 md:gap-4">
-          {/* The document keeps exactly one <h1> for assistive technology, visually hidden via `sr-only`. */}
-          <h1 className="sr-only">Latest</h1>
-
-          {noticeLines.length > 0 && (
-            <section
-              aria-label="Data status"
-              className="-mx-4 border-y border-rule bg-surface px-4 py-2 text-meta text-ink sm:mx-0 sm:rounded-control sm:border-x"
-            >
-              <ul>
-                {noticeLines.map((line) => (
-                  <li key={line}>{line}</li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          <ConsoleHeader
-            generatedAt={result.generatedAt}
-            sourceCount={
-              new Set(result.sections.flatMap((group) => group.articles.flatMap((a) => [a.source, ...a.members.map((m) => m.source)]))).size
-            }
+    <NewsFeed result={result}>
+        <div className="min-w-0 lg:col-span-2">
+          <h1 className="sr-only">Security News</h1>
+          <div className="flex flex-wrap items-center justify-between gap-x-4">
+            <Channels current="/" />
+            <time dateTime={result.generatedAt} className="hidden text-meta font-medium text-ink-muted md:block">{editionDate} UTC</time>
+          </div>
+          <Briefing
+            at={result.generatedAt}
+            items={result.articles.map(a => ({
+              id: a.id, ids: a.memberIds, published: Date.parse(a.publishedAt), section: a.section, importance: a.importance,
+              vendors: vendors.filter(v => v.source === a.source || a.members.some(m => m.source === v.source)).map(v => v.id),
+            }))}
+            links={Object.fromEntries(result.articles.map(a => [
+              a.id,
+              <a key={a.id} href={a.url} target="_blank" rel="noopener noreferrer" className="text-body font-semibold text-ink hover:underline">{a.title}</a>,
+            ]))}
           />
-          <CountStrip counts={countStrip(result.articles, enrichment.byCve, enrichment.health, result.generatedAt)} />
-          <TableBar articles={triageArticles} />
-          <FilteredEmpty articles={triageArticles} />
-
-          <StoryTable
-            rows={tableRows(result.articles, enrichment.byCve)}
-            bodies={Object.fromEntries(
-              result.articles.map((article) => [
-                article.id,
-                <ArticleCard key={article.id} article={article} byCve={enrichment.byCve} signals={signals} />,
-              ]),
-            )}
-          />
-
-          <KeysLine />
-          <TriageKeys />
-        </main>
-      </div>
-    </FrontPageFilter>
+          <div className="grid gap-3 border-b border-rule pb-2 md:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)] md:gap-6 md:py-2">
+            <article className="lead-story relative hidden min-w-0 flex-col justify-center overflow-hidden rounded-2xl bg-surface p-5 wrap-anywhere md:flex xl:min-h-48 xl:p-6">
+              <p className="relative mb-3 text-meta text-ink-muted">
+                <span className="font-semibold text-ink">{lead.importance === "normal" ? "Top story" : lead.importance === "high" ? "High priority" : "Critical"}</span>
+                {" · "}{lead.source}
+              </p>
+              <h2 className="relative text-[1.65rem] leading-[1.16] font-semibold text-balance text-ink xl:max-w-[76%] xl:text-[2.1rem] xl:leading-[1.15]">
+                <a href={lead.url} target="_blank" rel="noopener noreferrer" className="decoration-identity underline-offset-4 hover:underline">{lead.title}</a>
+              </h2>
+              {leadReason && <p className="relative mt-4 text-meta text-ink-muted xl:max-w-[76%]">{leadReason}</p>}
+            </article>
+            <VendorSummary
+              publishers={vendorOverview(result.sources, result.bulletins)}
+              latest={latest.map(({ vendorId, title, url }) => ({
+                vendorId,
+                link: <a href={url} rel="noreferrer" target="_blank" className="text-body font-semibold text-ink hover:underline">{title}</a>,
+              }))}
+            />
+          </div>
+        </div>
+    </NewsFeed>
   );
 }

@@ -11,7 +11,7 @@ import {
 import { applyOutcome, decide, toSourceView, unknownSourceView, type HealthRecord } from "./health.ts";
 import { formatIngestLine, type FetchOutcome, type IngestCounts } from "./outcome.ts";
 
-export type IngestResult = { articles: Article[]; views: SourceView[]; counts: IngestCounts };
+export type IngestResult = { archive: Article[]; articles: Article[]; views: SourceView[]; counts: IngestCounts };
 export type IngestDeps = {
   fetchFeed?: typeof fetchFeed;
   emit?: (line: string) => void;
@@ -41,6 +41,7 @@ function keyedLimiter(limit: number) {
 
 /** What one source contributes to a regeneration. */
 type SourceResult = {
+  archive: Article[];
   articles: Article[];
   view: SourceView;
   count: keyof IngestCounts;
@@ -107,11 +108,10 @@ export async function runIngest(
         rec = null;
       }
     }
-    const lastGood = (): Article[] =>
-      stored ? applySourceWindow(articlesFromRecord(stored, source), source, now) : [];
+    const saved = stored ? articlesFromRecord(stored, source) : [];
     const decision = snapshot ? decide(rec, stored !== null, now) : { fetch: true as const, conditional: false };
     if (!decision.fetch) {
-      return { articles: lastGood(), view: storedView, count: "skipped" };
+      return { ...sourceWindows(saved, source, now), view: storedView, count: "skipped" };
     }
 
     const fetchOnce = async (validators: Parameters<typeof fetchFeed>[1]): Promise<FetchOutcome> => {
@@ -137,8 +137,8 @@ export async function runIngest(
     }
 
     const count = outcome.kind === "ok" ? "ok" : outcome.kind === "error" ? "error" : "notModified";
-    const articles = outcome.kind === "ok" ? applySourceWindow(outcome.articles, source, now) : lastGood();
-    if (snapshot === null) return { articles, view: unknownSourceView(source.id), count };
+    const { articles, archive } = sourceWindows(outcome.kind === "ok" ? outcome.articles : saved, source, now);
+    if (snapshot === null) return { articles, archive, view: unknownSourceView(source.id), count };
 
     const health = applyOutcome(rec, outcome, source, conditional, now);
     let view = unknownSourceView(source.id);
@@ -147,14 +147,14 @@ export async function runIngest(
     } catch {
       // The record and items are still written; only the view falls back.
     }
-    const result: SourceResult = { articles, view, count, health };
+    const result: SourceResult = { articles, archive, view, count, health };
     if (outcome.kind === "ok") {
       result.items = {
         v: 1,
         etag: outcome.etag,
         lastModified: outcome.lastModified,
         fetchedAt: now,
-        items: articles.map((a) => ({
+        items: [...articles, ...archive].map((a) => ({
           title: a.title,
           url: a.url,
           publishedAt: a.publishedAt,
@@ -168,6 +168,7 @@ export async function runIngest(
 
   const settled = await Promise.allSettled(sources.map(runOne));
 
+  const archive: Article[] = [];
   const articles: Article[] = [];
   const views: SourceView[] = [];
   const counts: IngestCounts = { ok: 0, notModified: 0, skipped: 0, error: 0 };
@@ -181,6 +182,7 @@ export async function runIngest(
     }
     counts[s.value.count]++;
     articles.push(...s.value.articles);
+    archive.push(...s.value.archive);
     views.push(s.value.view);
     if (s.value.health) writes.health.set(id, s.value.health);
     if (s.value.items) writes.items.set(id, s.value.items);
@@ -200,5 +202,13 @@ export async function runIngest(
     // Logging must never change a value.
   }
 
-  return { articles, views, counts };
+  return { articles, archive, views, counts };
+}
+
+export function sourceWindows(input: Article[], source: SourceConfig, now: number) {
+  const articles = applySourceWindow(input, source, now);
+  const current = new Set(articles.map(a => a.url));
+  const archive = applySourceWindow(input, source, now, 168)
+    .filter(a => !current.has(a.url)).map(a => ({ ...a, summary: "", mentionedCves: [] }));
+  return { articles, archive };
 }

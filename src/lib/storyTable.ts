@@ -11,11 +11,11 @@ import type { CveEnrichment, EnrichmentHealth, Importance, Story } from "./types
 /** Band order for the table: Critical first, then High, then Normal. */
 export const IMPORTANCE_RANK: Readonly<Record<Importance, number>> = { critical: 0, high: 1, normal: 2 };
 
-/** The column the table is ordered by; Importance is the default order. */
-export type SortKey = "importance" | "epss" | "cvss";
+/** The column the table is ordered by; Latest is the default order. */
+export type SortKey = "latest" | "importance" | "epss" | "cvss";
 
 /** One story's id, band and the strongest subject CVE's scores; null when that CVE has none. */
-export type TableRow = { id: string; importance: Importance; epss: number | null; cvss: number | null };
+export type TableRow = { published?: number; id: string; importance: Importance; epss: number | null; cvss: number | null };
 
 /**
  * Rows in importance order; a stable sort, so equal bands keep the edition's
@@ -47,6 +47,7 @@ export function tableRows(
  * input order.
  */
 export function sortRows(rows: readonly TableRow[], key: SortKey): TableRow[] {
+  if (key === "latest") return [...rows].sort((a, b) => (b.published ?? 0) - (a.published ?? 0));
   if (key === "importance") return [...rows];
   return [...rows].sort((a, b) => {
     const x = a[key];

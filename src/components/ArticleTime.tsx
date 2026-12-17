@@ -1,7 +1,7 @@
 "use client";
 
 import { useMinuteClock } from "@/components/useMinuteClock";
-import { formatRelativeTime } from "@/lib/formatRelativeTime";
+import { publicationTime } from "@/lib/formatRelativeTime";
 import { formatUtcShortDateTime } from "@/lib/formatUtcTime";
 
 /**
@@ -21,7 +21,7 @@ export function ArticleTime({ iso }: { iso: string }) {
   const absolute = formatUtcShortDateTime(iso);
   const valid = absolute !== "unknown time";
 
-  const text = nowMs === null || !valid ? absolute : formatRelativeTime(iso, nowMs);
+  const text = nowMs === null || !valid ? absolute : publicationTime(iso, nowMs);
   const title = nowMs === null || !valid ? absolute : new Date(iso).toLocaleString();
 
   return (

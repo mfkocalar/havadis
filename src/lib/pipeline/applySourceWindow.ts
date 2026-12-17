@@ -22,14 +22,15 @@ import { filterLookback } from "./filterLookback.ts";
 export function applySourceWindow(
   articles: Article[],
   source: SourceConfig,
-  now: number
+  now: number,
+  hours = LOOKBACK_HOURS[source.sourceType]
 ): Article[] {
   const include = source.titleInclude;
   const exclude = source.titleExclude;
   const included = articles.filter(
     (a) => (!include || include.test(a.title)) && (!exclude || !exclude.test(a.title))
   );
-  const kept = filterLookback(included, LOOKBACK_HOURS[source.sourceType], now);
+  const kept = filterLookback(included, hours, now);
   const cap = source.maxItems;
   if (cap === undefined || !Number.isInteger(cap) || cap <= 0) return kept;
   return [...kept]

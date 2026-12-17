@@ -28,3 +28,19 @@ export function formatRelativeTime(isoDate: string, now: number = Date.now()): s
   const hours = Math.floor(minutes / 60);
   return `${hours}h ago`;
 }
+
+/** Compare local calendar days so a DST change does not shift "Yesterday". */
+export function publicationTime(iso: string, now: number): string {
+  const date = new Date(iso);
+  const today = new Date(now);
+  const yesterday = new Date(now);
+  yesterday.setDate(today.getDate() - 1);
+  const clock = date.toTimeString().slice(0, 5);
+  if (date.toDateString() === today.toDateString()) {
+    const age = formatRelativeTime(iso, now);
+    return now - date.getTime() < 3600000 ? age : `${age} · ${clock}`;
+  }
+  const day = date.toDateString() === yesterday.toDateString()
+    ? "Yesterday" : date.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  return `${day} · ${clock}`;
+}

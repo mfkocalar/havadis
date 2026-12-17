@@ -12,16 +12,16 @@
  */
 :root {
   color-scheme: dark;
-  --background: #090D16;
+  --background: #0d1017;
   --grid: #0f1a2a;
-  --surface: #111827;
-  --raised: #1F2937;
-  --rule: #1F2937;
-  --foreground: #e5e7eb;
-  --ink-muted: #9ca3af;
-  --ink-subtle: #8b95a5;
-  --edge: #737d8f;
-  --identity: #06B6D4;
+  --surface: #151a24;
+  --raised: #242b39;
+  --rule: #242b39;
+  --foreground: #f1f4fa;
+  --ink-muted: #adb8ca;
+  --ink-subtle: #9ba9be;
+  --edge: #808ea6;
+  --identity: #75a1ff;
   --crit: #F43F5E;
   --crit-text: #fb7185;
   --crit-fill: #331e2f;
@@ -33,16 +33,16 @@
 @media (prefers-color-scheme: light) {
   :root {
     color-scheme: light;
-    --background: #e8edf3;
+    --background: #ffffff;
     --grid: #d9e1ea;
-    --surface: #f8fafc;
-    --raised: #e2e8f0;
-    --rule: #cbd5e1;
+    --surface: #f5f7fb;
+    --raised: #eaf0fb;
+    --rule: #dce2ed;
     --foreground: #0f172a;
     --ink-muted: #334155;
     --ink-subtle: #475569;
     --edge: #64748b;
-    --identity: #0e7490;
+    --identity: #2356cd;
     --crit: #be123c;
     --crit-text: #be123c;
     --crit-fill: #f2e3e9;
@@ -81,10 +81,10 @@
   --text-display: 2rem;
   --text-display--line-height: 2.5rem;
 
-  --radius-control: 0.25rem;
+  --radius-control: 0.5rem;
   --radius-panel: 0.5rem;
 
-  --font-sans: var(--font-barlow);
+  --font-sans: var(--font-geist);
   --font-mono: var(--font-jetbrains-mono);
 }
 
@@ -100,11 +100,6 @@
 @layer base {
   body {
     background-color: var(--background);
-    /* The 24 px grid shows in the margins only: header, main and footer are opaque. */
-    background-image:
-      linear-gradient(var(--grid) 1px, transparent 1px),
-      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
-    background-size: 24px 24px;
     color: var(--foreground);
     font-family: var(--font-sans), Arial, Helvetica, sans-serif;
     font-variant-numeric: tabular-nums;
@@ -133,49 +128,27 @@
   }
 }
 
-/* The wordmark mark glow in the masthead (layout.tsx). */
-[data-mark] {
-  box-shadow: 0 0 8px var(--identity);
-}
-
-/* The viewport frame (layout.tsx): static, outward glow only. */
-[data-frame-line] {
-  box-shadow: 0 0 8px color-mix(in srgb, var(--identity) 35%, transparent);
+.wordmark {
+  width: 105px;
+  height: 24px;
+  background: var(--foreground);
+  mask: url("/wordmark.svg") center / contain no-repeat;
 }
 
 @media (width < 40rem) {
-  body {
-    background-image: none;
-  }
+  .wordmark { width: 84px; }
+  header nav a { font-size: 0.8125rem; }
 }
 
 @media (forced-colors: active) {
-  body {
-    background-image: none;
-  }
-  [data-frame] {
-    border-color: Canvas;
-  }
-  [data-frame-line] {
-    border-color: CanvasText;
-    box-shadow: none;
-  }
-  [data-tick] {
-    border-color: CanvasText;
-  }
-  [data-mark] {
-    background-color: CanvasText;
-    box-shadow: none;
+  .wordmark {
+    forced-color-adjust: none;
+    background: CanvasText;
   }
 }
 
 @media print {
-  [data-frame] {
-    display: none;
-  }
-  body {
-    background-image: none;
-  }
+  header nav, [data-table-bar], [data-topic-rail] { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -186,13 +159,88 @@
   }
 }
 
-/*
- * Keep scrolled-into-view targets clear of the 8 px frame gutter (WCAG 2.2 SC 2.4.11,
- * focus not obscured). Nothing is pinned over main any more: the topic rail sits in
- * its own column from 1024 px and scrolls away below it, so 1rem is enough. The
- * rail's scroll back to the table after a topic press relies on this.
- */
 html {
   scroll-padding-top: 1rem;
   scroll-padding-bottom: 1rem;
+}
+
+/* News and Table share the same rows, filters and keyboard targets. */
+[data-view="news"] {
+  thead,
+  [data-story-row] > td:nth-child(3),
+  [data-story-row] > td:nth-child(4),
+  [data-story-row] > td:nth-child(5),
+  [data-story-row] > td:nth-child(6) {
+    display: none;
+  }
+  [data-story-row] > td:nth-child(2) {
+    width: 100%;
+    padding: 1rem;
+    overflow-wrap: anywhere;
+  }
+  h2 {
+    font-size: 1.125rem;
+    line-height: 1.4;
+  }
+  [data-story-row] { border-left-width: 2px; }
+  [data-story-row]:hover {
+    background-color: var(--surface);
+  }
+  @media (width < 48rem) {
+    table, tbody:not([hidden]), [data-story-detail]:not([hidden]) {
+      display: block;
+    }
+    [data-story-row] {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    [data-story-row] > td:nth-child(2), [data-story-detail] > td {
+      grid-column: 1 / -1;
+      display: block;
+      padding: 0.75rem;
+    }
+    [data-story-row] > td:nth-child(7) {
+      display: block;
+      padding: 0.25rem 0.75rem;
+    }
+    [data-story-row] > td:nth-child(7) span {
+      font-family: var(--font-sans);
+    }
+    [data-story-row] > td:nth-child(7) time {
+      white-space: normal;
+    }
+    [data-story-row] > td:last-child button {
+      margin-block: 0;
+    }
+    [data-story-row] > td:last-child {
+      display: block;
+      /* Keep touch correction away from the story cell's lower corner. */
+      padding: 0 1.75rem 0.25rem 0;
+    }
+  }
+}
+
+@media (width >= 80rem) {
+  .lead-story::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 40%;
+    background: url("/signal.svg") right center / cover no-repeat;
+    mask-image: linear-gradient(to right, transparent 4%, black 70%);
+    pointer-events: none;
+  }
+}
+[data-view="news"] [data-story-row] > td:first-child {
+  vertical-align: top;
+  padding-top: 1.25rem;
+}
+[data-view="news"] [data-importance-tag] {
+  border-color: transparent;
+  padding-inline: 0.45rem;
+  height: 1.5rem;
+  font-size: 0.8125rem;
+}
+@media (forced-colors: active) {
+  [data-view="news"] [data-importance-tag] { border-color: CanvasText; }
 }

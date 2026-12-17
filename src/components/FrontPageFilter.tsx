@@ -18,7 +18,7 @@ import type { Section } from "@/lib/types";
  * `flex flex-col` column and `main` relies on `flex-1`, so a wrapping element
  * would break the layout). It only provides the list of sections on today's
  * page (closed enum values, T-01-07) and the console state (`useConsole`): the
- * sort column, the search query and its match set. That state is per visit: it
+ * sort column, the search query and its match set. Only the query is per visit: it
  * is not persisted, not put in the URL and never sent anywhere (D-06, T-01-07).
  *
  * `CardShell` hides each story tbody for the same state. It never unmounts
@@ -28,6 +28,9 @@ import type { Section } from "@/lib/types";
 const PresentSectionsContext = createContext<readonly Section[]>([]);
 
 type ConsoleState = {
+  range: number;
+  setRange: (hours: number) => void;
+  cutoff: number;
   sort: SortKey;
   setSort: (sort: SortKey) => void;
   /** The search box text; empty when the box is empty. */
@@ -39,7 +42,8 @@ type ConsoleState = {
 };
 
 const ConsoleContext = createContext<ConsoleState>({
-  sort: "importance",
+  range: 0, setRange: () => {}, cutoff: 0,
+  sort: "latest",
   setSort: () => {},
   query: "",
   setQuery: () => {},
@@ -52,16 +56,20 @@ export function useConsole(): ConsoleState {
 }
 
 export function FrontPageFilter({
-  sections,
+  sections, generatedAt, days = 0,
   children,
 }: {
   sections: readonly Section[];
+  generatedAt: string;
+  days?: number;
   children: ReactNode;
 }) {
-  const [sort, setSort] = useState<SortKey>("importance");
+  const { sort } = useReaderState();
+  const [range, setRange] = useState(days * 24);
+  const cutoff = range ? Date.parse(generatedAt) - range * 3600000 : 0;
   const [query, setQuery] = useState("");
   const [matches, setMatches] = useState<ReadonlySet<string> | null>(null);
-  const consoleState = useMemo(() => ({ sort, setSort, query, setQuery, matches, setMatches }), [sort, query, matches]);
+  const consoleState = useMemo(() => ({ sort, setSort: readerActions.setSort, range, setRange, cutoff, query, setQuery, matches, setMatches }), [sort, range, cutoff, query, matches]);
   return (
     <PresentSectionsContext.Provider value={sections}>
       <ConsoleContext.Provider value={consoleState}>{children}</ConsoleContext.Provider>

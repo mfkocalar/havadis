@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { formatRelativeTime } from "./formatRelativeTime.ts";
+import { formatRelativeTime, publicationTime } from "./formatRelativeTime.ts";
 
 /**
  * Unit tests for formatRelativeTime.ts (UI-02): the 24h lookback window
@@ -61,4 +61,12 @@ test("with an explicit now 72 hours later returns '72h ago' (honest age of a lon
     formatRelativeTime("2026-09-27T12:00:00.000Z", Date.parse("2026-09-30T12:00:00.000Z")),
     "72h ago"
   );
+});
+
+test("local publication labels respect midnight and month boundaries", () => {
+  const now = new Date(2026, 11, 1, 13, 30).getTime();
+  assert.equal(publicationTime(new Date(2026, 11, 1, 13, 25).toISOString(), now), "5m ago");
+  assert.equal(publicationTime(new Date(2026, 11, 1, 10, 30).toISOString(), now), "3h ago · 10:30");
+  assert.equal(publicationTime(new Date(2026, 10, 30, 22, 30).toISOString(), now), "Yesterday · 22:30");
+  assert.equal(publicationTime(new Date(2026, 10, 29, 22, 30).toISOString(), now), "29 Nov · 22:30");
 });

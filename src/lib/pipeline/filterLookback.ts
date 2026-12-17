@@ -12,5 +12,8 @@ import type { Article } from "../types.ts";
  */
 export function filterLookback(articles: Article[], hours: number, now: number): Article[] {
   const cutoff = now - hours * 60 * 60 * 1000;
-  return articles.filter((article) => new Date(article.publishedAt).getTime() >= cutoff);
+  return articles.filter(article => {
+    const published = Date.parse(article.publishedAt);
+    return published >= cutoff && published <= now;
+  });
 }

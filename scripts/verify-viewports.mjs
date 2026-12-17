@@ -213,7 +213,7 @@ const TOKEN_NAMES = [
 ];
 
 /**
- * UI-SPEC section 0 (D-07 amended): the viewport frame is decoration only. `name` labels the
+ * Check the brand assets and the safe area around the page. `name` labels the
  * scheme pass. Text and controls are measured after clipping each rect to its nearest
  * overflow-clipping ancestor; content scrolling under the top or bottom gutter is by design,
  * so the top gutter is read at scroll 0 and the bottom gutter at the page bottom.
@@ -231,45 +231,16 @@ async function frameChecks(page, name, width) {
       );
     const read = (where) =>
       page.evaluate(
-        ({ where, width }) => {
+        ({ where }) => {
           const GUTTER = 8;
           const vw = document.documentElement.clientWidth;
           const vh = document.documentElement.clientHeight;
-          const rgb = (s) => (s.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
-          const near = (a, b) => a.length === 3 && a.every((v, i) => Math.abs(v - b[i]) <= 1);
-          const css = (el, p) => getComputedStyle(el)[p];
           const problems = [];
-          const frame = document.querySelector("[data-frame]");
-          const line = document.querySelector("[data-frame-line]");
-          if (!frame || !line) return ["no [data-frame] / [data-frame-line] element"];
-          const fs = getComputedStyle(frame);
-          if (fs.position !== "fixed") problems.push(`frame position ${fs.position}`);
-          if (fs.pointerEvents !== "none") problems.push(`frame pointer-events ${fs.pointerEvents}`);
-          if (frame.getAttribute("aria-hidden") !== "true") problems.push("frame is not aria-hidden");
-          const ground = [rgb(getComputedStyle(document.documentElement).getPropertyValue("--background").trim().replace(/^#(..)(..)(..)$/, (_, r, g, b) => `${parseInt(r, 16)} ${parseInt(g, 16)} ${parseInt(b, 16)}`))][0];
-          for (const side of ["Top", "Right", "Bottom", "Left"]) {
-            if (css(frame, `border${side}Width`) !== "8px") problems.push(`frame border-${side} ${css(frame, `border${side}Width`)}`);
-            if (!near(rgb(css(frame, `border${side}Color`)), ground)) problems.push(`frame border-${side} colour ${css(frame, `border${side}Color`)} is not Ground`);
-          }
-          const identity = rgb(getComputedStyle(document.documentElement).getPropertyValue("--identity").trim().replace(/^#(..)(..)(..)$/, (_, r, g, b) => `${parseInt(r, 16)} ${parseInt(g, 16)} ${parseInt(b, 16)}`));
-          if (!near(rgb(css(line, "borderTopColor")), identity)) problems.push(`frame line colour ${css(line, "borderTopColor")} is not Identity`);
-          const lr = line.getBoundingClientRect();
-          if (lr.left > GUTTER || lr.top > GUTTER || lr.right < vw - GUTTER || lr.bottom < vh - GUTTER) {
-            problems.push(`frame line rect ${Math.round(lr.left)},${Math.round(lr.top)},${Math.round(lr.right)},${Math.round(lr.bottom)} is not within ${GUTTER}px of the viewport edges`);
-          }
-          const ticks = [...document.querySelectorAll("[data-tick]")];
-          const shown = ticks.filter((t) => t.getClientRects().length > 0);
-          if (width >= 640) {
-            if (shown.length !== 4) problems.push(`${shown.length} visible ticks, expected 4`);
-            for (const t of shown) {
-              const r = t.getBoundingClientRect();
-              if (Math.abs(r.width - 14) > 0.01 || Math.abs(r.height - 14) > 0.01) problems.push(`tick ${r.width}x${r.height}, expected 14x14`);
-            }
-            if (css(document.body, "backgroundImage") === "none") problems.push("margin grid is off from 640 px");
-          } else {
-            if (shown.length !== 0) problems.push(`${shown.length} ticks visible below 640 px`);
-            if (css(document.body, "backgroundImage") !== "none") problems.push("margin grid is on below 640 px");
-          }
+          const logo = document.querySelector("header [data-mark]");
+          if (!logo?.complete || !logo.naturalWidth) problems.push("brand icon did not load");
+          const wordmark = document.querySelector("header .wordmark");
+          if (!wordmark || getComputedStyle(wordmark).maskImage === "none") problems.push("wordmark missing");
+          if (document.querySelector("[data-frame], [data-tick]")) problems.push("obsolete viewport overlay");
           // Clip a rect to the nearest overflow-clipping ancestors of `el`.
           const clipped = (rect, el, own) => {
             let r = { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
@@ -305,21 +276,8 @@ async function frameChecks(page, name, width) {
             if (r.left < GUTTER || r.right > vw - GUTTER) hits.push(`${what} reaches a side gutter`);
             else if (where === "top" && r.top < GUTTER && r.bottom > 0) hits.push(`${what} reaches the top gutter`);
             else if (where === "bottom" && r.bottom > vh - GUTTER && r.top < vh) hits.push(`${what} reaches the bottom gutter`);
-            for (const t of shown) {
-              const b = t.getBoundingClientRect();
-              if (r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top) hits.push(`${what} intersects a corner tick`);
-            }
           }
           if (hits.length) problems.push(`${hits.length} intersection(s): ${[...new Set(hits)].slice(0, 4).join(" | ")}`);
-          const frameHit = (el) => {
-            if (!el) return;
-            const r = el.getBoundingClientRect();
-            const hit = document.elementFromPoint(r.left + r.width / 2, Math.min(Math.max(r.top + r.height / 2, 1), vh - 1));
-            if (hit?.closest("[data-frame]")) problems.push(`elementFromPoint at the centre of ${el.tagName.toLowerCase()} returned a frame node`);
-          };
-          frameHit(document.querySelector("[data-console-header]"));
-          frameHit([...document.querySelectorAll("main tbody[data-story] h2 a")].find((h) => h.getClientRects().length > 0));
-          frameHit(document.querySelector("[data-console-header] input[data-search-input]"));
           return problems;
         },
         { where, width },
@@ -352,6 +310,7 @@ async function hueChecks(page, name) {
     page.evaluate((tokenNames) => {
       const toRgb = (s) => {
         s = s.trim();
+        if (/^#[0-9a-f]{3}$/i.test(s)) s = s.replace(/[0-9a-f]/gi, "$&$&");
         const hex = s.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
         if (hex) return [hex[1], hex[2], hex[3]].map((h) => parseInt(h, 16));
         const srgb = s.match(/^color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)/);
@@ -666,10 +625,21 @@ async function consoleStructureChecks(page, name, width) {
   );
 
   await check(name, "columns", async () => {
+    const layout = page.getByRole("group", { name: "Story layout" });
+    const news = layout.getByRole("button", { name: "News" });
+    const table = layout.getByRole("button", { name: "Table" });
+    const before = await readRows(page);
+    if (await news.getAttribute("aria-pressed") !== "true") return "news should be the initial layout";
+    const title = await page.locator("main tbody h2").first().boundingBox();
+    if (!title || title.width < width * 0.4) return "news headline narrower than 40% of the viewport";
+    await table.click();
     const shown = await page.$$eval("main table thead th", (ths) =>
       ths.filter((th) => th.getClientRects().length > 0).map((th) => th.textContent.trim()),
     );
-    const all = ["Importance", "Story", "Topic", "KEV", "EPSS", "CVSS", "Age", "Actions"];
+    const after = await readRows(page);
+    await news.click();
+    if (before.map((r) => r.id).join() !== after.map((r) => r.id).join()) return "switching layouts changed the stories";
+    const all = ["Importance", "Story", "Topic", "KEV", "EPSS", "CVSS", "Published", "Actions"];
     const want = width < 768 ? ["Story", "Actions"] : width < 1280 ? ["Importance", "Story", "KEV", "EPSS", "Actions"] : all;
     return JSON.stringify(shown) === JSON.stringify(want) ? null : `visible headers ${JSON.stringify(shown)}, expected ${JSON.stringify(want)}`;
   });
@@ -844,6 +814,8 @@ async function consoleInteractionChecks(page, cfg, press, net) {
   await check(name, "sort", async () => {
     await reset();
     net.reset();
+    const layout = page.getByRole("group", { name: "Story layout" });
+    await press(layout.getByRole("button", { name: "Table" }));
     const sortPress = (key, label) =>
       width >= 1280
         ? press(page.locator(`th button[data-sort="${key}"]`))
@@ -876,11 +848,15 @@ async function consoleInteractionChecks(page, cfg, press, net) {
     });
     if (!focused) bad.push("j did not focus the first headline in the sorted order");
 
-    await sortPress("importance", "Importance");
+    await sortPress("importance", "Priority");
     const back = await readRows(page);
-    if (back.map((r) => r.id).join() !== base.map((r) => r.id).join()) bad.push("Importance did not restore the band order");
+    if (back.some((r,i) => i && IMPORTANCE_RANK[r.importance] < IMPORTANCE_RANK[back[i-1].importance])) bad.push("Priority order incorrect");
+
     const b = await sortedBy();
     if (b.n !== 1 || b.key !== "importance") bad.push(`after Importance aria-sort is on ${b.n} header(s), the first is ${b.key}`);
+    await sortPress("latest", "Latest");
+    if ((await readRows(page)).map(r => r.id).join() !== base.map(r => r.id).join()) bad.push("Latest did not restore publication order");
+    await press(layout.getByRole("button", { name: "News" }));
     if (net.count() !== 0) bad.push(`${net.count()} network request(s) while sorting`);
     await reset();
     return bad.length ? bad.join("; ") : null;
@@ -1144,6 +1120,19 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
     return;
   }
 
+  await check(name, "daily-briefing", async () => {
+    const panel = page.locator("#briefing-content");
+    const changes = page.getByRole("button", { name: "What Changed" });
+    await press(page.getByRole("button", { name: "Morning Briefing" }));
+    const count = await panel.locator("li a").count();
+    if (count !== Math.min(storyCount, 5)) return "unexpected morning story count";
+    if (await page.evaluate(() => document.documentElement.scrollWidth) > width) return "briefing overflow";
+    await press(changes);
+    const first = await panel.getByText(/First visit saved/).isVisible();
+    await press(changes);
+    return first ? null : "missing first visit guidance";
+  });
+
   // a. no sideways scroll
   await check(name, "no-horizontal-overflow", async () => {
     // Mobile browsers widen the LAYOUT viewport (innerWidth) when content
@@ -1295,6 +1284,7 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
  * document-404 console line is tolerated, never any other console error.
  */
 const SHELL_PAGES = [
+  { path: "/advisories", status: 200 },
   { path: "/about", status: 200 },
   { path: "/feeds", status: 200 },
   { path: "/sources", status: 200 },
@@ -1352,9 +1342,25 @@ async function runShellPage(browser, cfg, shell) {
         spread: Math.max(...centres) - Math.min(...centres),
       };
     });
-    if (r.height > 48) return `header is ${r.height}px tall, the cap is 48`;
+    if (r.height > 64) return `header is ${r.height}px tall, the cap is 64`;
     return r.spread <= 4 ? null : `wordmark and nav links are not on one row (centres differ by ${r.spread}px)`;
   });
+  if (shell.path === "/advisories") {
+    await check(label, "vendor-selection", async () => {
+      if (width < 768) await page.getByText("Choose vendors", { exact: true }).click();
+      const search = page.getByRole("searchbox");
+      await search.fill("PANW");
+      await page.getByLabel("Palo Alto Networks").check();
+      if (width < 768) await page.getByText("View results", { exact: true }).click();
+      await page.reload({ waitUntil: "networkidle" });
+      const mine = page.getByRole("button", { name: "My vendors (1)", pressed: true });
+      if (!(await mine.isVisible())) return "saved vendor selection was lost after reload";
+      if (width < 768) await page.getByText("Choose vendors", { exact: true }).click();
+      await page.getByText("Clear selection", { exact: true }).click();
+      return await page.getByText("Choose a vendor to see its advisories.").isVisible()
+        ? null : "clearing My vendors should prompt for a selection";
+    });
+  }
   if (shell.path === "/sources") {
     await check(label, "sources-row-layout", async () => {
       const r = await page.$eval("main li", (el) => {
@@ -1469,6 +1475,8 @@ async function runForcedColorsPass(browser, cfg) {
       if (VARIANT === "empty") return emptyStateOk(page, cfg.width);
       if (!(await page.evaluate(() => matchMedia("(forced-colors: active)").matches))) return "forced colours are not active";
       const press = (locator) => (cfg.hasTouch ? locator.tap() : locator.click());
+      // Signal chips and probability bars are part of the full table.
+      await press(page.getByRole("group", { name: "Story layout" }).getByRole("button", { name: "Table" }));
       const topic = page.locator("button[data-topic]:not([data-topic=all]):not([disabled])").first();
       await press(topic);
       await page.evaluate(() => window.scrollTo(0, 0));
@@ -1575,7 +1583,7 @@ async function runNoJsPass(browser) {
           ids: bodies.map((b) => b.getAttribute("data-story")),
           hidden: bodies.filter((b) => b.hasAttribute("hidden") || !shown(b)).length,
           links: bodies.map((b) => b.querySelectorAll("tr[data-story-row] h2 a[href]").length),
-          bands: bodies.map((b) => b.getAttribute("data-importance")),
+          times: bodies.map(b => Date.parse(b.querySelector("time").dateTime)),
           openDetails: details.filter((d) => !d.hasAttribute("hidden") || shown(d)).length,
           details: details.length,
         };
@@ -1584,8 +1592,7 @@ async function runNoJsPass(browser) {
       if (wanted.length === 0 || r.ids.join() !== wanted.join()) bad.push(`${r.ids.length} story rows in the page, ${wanted.length} in the HTML, or a different order`);
       if (r.hidden) bad.push(`${r.hidden} story row(s) hidden`);
       if (r.links.some((n) => n !== 1)) bad.push("a story row does not hold exactly one headline link");
-      const ranks = r.bands.map((b) => IMPORTANCE_RANK[b]);
-      if (ranks.some((rank, i) => rank === undefined || (i > 0 && rank < ranks[i - 1]))) bad.push(`importance bands are not in order: ${r.bands.join(",")}`);
+      if (r.times.some((t,i) => !Number.isFinite(t) || (i && t > r.times[i-1]))) bad.push("publication times out of order");
       if (r.details !== r.ids.length || r.openDetails) bad.push(`${r.openDetails} of ${r.details} detail rows are not collapsed`);
       return bad.length ? bad.join("; ") : null;
     });

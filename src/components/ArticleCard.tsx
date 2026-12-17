@@ -92,7 +92,7 @@ function cell(tag: SignalTag | null, epssScore: number | null = null): ReactNode
   if (tag.signal !== "epss" || tag.kind !== "probability" || epssScore === null) return <SignalTagView tag={tag} />;
   const percent = Math.min(100, Math.max(0, epssPercent(epssScore)));
   return (
-    <span className="inline-flex items-center gap-2">
+    <span className="inline-flex flex-col-reverse items-start gap-1">
       <span aria-hidden="true" data-epss-bar className="inline-block h-2 w-14 shrink-0 rounded-control border border-edge align-middle">
         <span className={clsx("block h-full", tag.strong ? "bg-ink" : "bg-ink-muted", `w-[${percent}%]`)} />
       </span>
@@ -131,7 +131,7 @@ export function ArticleCard({
   const phoneSignals = [kev, epss].filter((t): t is SignalTag => t !== null && t.kind !== "none");
 
   return (
-    <CardShell ids={article.memberIds} importance={article.importance} section={article.section}>
+    <CardShell published={Date.parse(article.publishedAt)} ids={article.memberIds} importance={article.importance} section={article.section}>
       <tr
         data-story-row
         // The row, not the clamped headline link, carries the keyboard focus
@@ -163,6 +163,7 @@ export function ArticleCard({
           <p className="mt-1 flex flex-wrap items-center gap-x-2 text-meta text-ink-muted">
             {importanceTag !== null ? <span className="contents md:hidden">{importanceTag}</span> : null}
             <span>{article.source}</span>
+            <span className="hidden md:inline xl:hidden"><ArticleTime iso={article.publishedAt} /></span>
             {dot}
             <SourceTierBadge tier={article.sourceTier} />
             {strongest !== null ? (
@@ -190,7 +191,7 @@ export function ArticleCard({
           ) : null}
         </td>
 
-        <td className="px-2 py-2 align-middle whitespace-nowrap text-ink-muted max-xl:hidden">{article.section}</td>
+        <td className="px-2 py-2 align-middle text-ink-muted max-xl:hidden">{article.section}</td>
         <td className="px-2 py-2 align-middle max-md:hidden">{cell(kev)}</td>
         <td className="px-2 py-2 align-middle max-md:hidden">{cell(epss, epssScore)}</td>
         <td className="px-2 py-2 align-middle max-xl:hidden">{cell(cvss)}</td>
@@ -281,6 +282,7 @@ export function ArticleCard({
 
             <p data-source-line className="flex flex-wrap items-center gap-x-2">
               <span>{article.source}</span>
+            <span className="hidden md:inline xl:hidden"><ArticleTime iso={article.publishedAt} /></span>
               {dot}
               <SourceTierBadge tier={article.sourceTier} />
               {dot}

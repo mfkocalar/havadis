@@ -250,7 +250,7 @@ test("apple-icon.png is a committed 180x180 PNG", () => {
   assert.deepEqual(pngSize(readFileSync(APPLE_ICON)), { width: 180, height: 180 });
 });
 
-test("icon.svg holds only rects and an inline style on the 32 grid (T-22-21)", () => {
+test("icon.svg holds self-contained shapes and an inline style on the 32 grid (T-22-21)", () => {
   const svg = readFileSync(ICON_SVG, "utf8");
   assert.ok(svg.includes('viewBox="0 0 32 32"'));
   assert.ok(/@media\s*\(prefers-color-scheme:\s*dark\)/.test(svg), "dark-scheme rule must be present");
@@ -279,8 +279,8 @@ test("manifest.webmanifest is the pinned static JSON with two icons in order (T-
   assert.equal(manifest.description, HOME_DESCRIPTION);
   assert.equal(manifest.start_url, "/");
   assert.equal(manifest.display, "browser");
-  assert.equal(manifest.background_color, "#f2f0e9");
-  assert.equal(manifest.theme_color, "#0c0a09");
+  assert.equal(manifest.background_color, "#ffffff");
+  assert.equal(manifest.theme_color, "#101933");
   const icons = manifest.icons as { src: string; sizes: string; type: string; purpose: string }[];
   assert.equal(icons.length, 2);
   assert.deepEqual(

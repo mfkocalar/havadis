@@ -11,7 +11,7 @@ import type { Article, SectionedFrontPageResult } from "./types.ts";
 
 /** composeFrontPage output with the sources view the loader attaches. */
 function compose(articles: Article[], now: number) {
-  return { ...composeFrontPage(articles, now), sources: [unknownSourceView("pin")] };
+  return { ...composeFrontPage(articles, now), archive: [], sources: [unknownSourceView("pin")] };
 }
 
 /**
@@ -225,29 +225,38 @@ const PINNED_SHAPES: Record<
   }
 > = {
   "havadis-snapshot-v1": {
-    edition: ["articles", "generatedAt", "sections", "status"],
+    edition: ["archive", "articles", "generatedAt", "sections", "status"],
     group: ["articles", "section"],
     article: ["cves", "publishedAt", "section", "source", "sourceTier", "sourceType", "summary", "title", "url"],
   },
   "havadis-snapshot-v2": {
-    edition: ["articles", "generatedAt", "sections", "status"],
+    edition: ["archive", "articles", "generatedAt", "sections", "status"],
     group: ["articles", "section"],
     article: ["cves", "id", "importance", "importanceReason", "publishedAt", "section", "source", "sourceTier", "sourceType", "summary", "title", "url"],
   },
   "havadis-snapshot-v3": {
-    edition: ["articles", "generatedAt", "sections", "sources", "status"],
+    edition: ["archive", "articles", "generatedAt", "sections", "sources", "status"],
     group: ["articles", "section"],
     article: ["cves", "id", "importance", "importanceReason", "mentionedCves", "publishedAt", "section", "source", "sourceTier", "sourceType", "summary", "title", "url"],
     source: ["id", "lastNewItemAt", "lastSuccessAt", "nextTryAt", "reason", "status"],
   },
   "havadis-snapshot-v4": {
-    edition: ["articles", "generatedAt", "sections", "sources", "status"],
+    edition: ["archive", "articles", "generatedAt", "sections", "sources", "status"],
     group: ["articles", "section"],
     article: ["cves", "id", "importance", "importanceReason", "independentPublishers", "memberIds", "members", "mentionedCves", "publishedAt", "section", "source", "sourceTier", "sourceType", "summary", "title", "url"],
     source: ["id", "lastNewItemAt", "lastSuccessAt", "nextTryAt", "reason", "status"],
   },
   "havadis-snapshot-v5": {
-    edition: ["articles", "enrichment", "generatedAt", "sections", "sources", "status"],
+    edition: ["archive", "articles", "enrichment", "generatedAt", "sections", "sources", "status"],
+    group: ["articles", "section"],
+    article: ["cves", "id", "importance", "importanceReason", "independentPublishers", "memberIds", "members", "mentionedCves", "publishedAt", "section", "source", "sourceTier", "sourceType", "summary", "title", "url", "why"],
+    source: ["id", "lastNewItemAt", "lastSuccessAt", "nextTryAt", "reason", "status"],
+    enrichment: ["byCve", "health"],
+    byCve: ["cvss", "epss", "kev", "ssvc"],
+    health: ["epss", "kev", "ssvc"],
+  },
+  "havadis-snapshot-v8": {
+    edition: ["archive", "articles", "bulletins", "enrichment", "generatedAt", "sections", "sources", "status"],
     group: ["articles", "section"],
     article: ["cves", "id", "importance", "importanceReason", "independentPublishers", "memberIds", "members", "mentionedCves", "publishedAt", "section", "source", "sourceTier", "sourceType", "summary", "title", "url", "why"],
     source: ["id", "lastNewItemAt", "lastSuccessAt", "nextTryAt", "reason", "status"],

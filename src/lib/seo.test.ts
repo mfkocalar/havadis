@@ -5,17 +5,17 @@ import { SITEMAP_PATHS, builtSeoProblems, robotsFor, sitemapFor } from "./seo.ts
 type Env = Record<string, string | undefined>;
 
 const ORIGIN = "https://havadis-news.vercel.app";
-const FOUR = [ORIGIN + "/", ORIGIN + "/sources", ORIGIN + "/about", ORIGIN + "/feeds"];
+const PAGES = [ORIGIN + "/", ORIGIN + "/sources", ORIGIN + "/about", ORIGIN + "/feeds", ORIGIN + "/advisories"];
 const urls = (env: Env) => sitemapFor(env).map((e) => e.url);
 
-test("sitemapFor: production with SITE_URL lists the four pages in order", () => {
-  assert.deepEqual(urls({ VERCEL_ENV: "production", SITE_URL: ORIGIN }), FOUR);
-  assert.deepEqual([...SITEMAP_PATHS], ["/", "/sources", "/about", "/feeds"]);
+test("sitemapFor: production with SITE_URL lists the public pages in order", () => {
+  assert.deepEqual(urls({ VERCEL_ENV: "production", SITE_URL: ORIGIN }), PAGES);
+  assert.deepEqual([...SITEMAP_PATHS], ["/", "/sources", "/about", "/feeds", "/advisories"]);
 });
 
 test("sitemapFor: trailing slashes on SITE_URL leave one slash after the host", () => {
   const got = urls({ VERCEL_ENV: "production", SITE_URL: ORIGIN + "///" });
-  assert.deepEqual(got, FOUR);
+  assert.deepEqual(got, PAGES);
   assert.equal(got[0], ORIGIN + "/");
 });
 
@@ -33,8 +33,8 @@ test("sitemapFor: outside production a blank SITE_URL gives an empty sitemap", (
   }
 });
 
-test("sitemapFor: preview with SITE_URL set lists the four pages on that origin", () => {
-  assert.deepEqual(urls({ VERCEL_ENV: "preview", SITE_URL: ORIGIN }), FOUR);
+test("sitemapFor: preview with SITE_URL set lists the public pages on that origin", () => {
+  assert.deepEqual(urls({ VERCEL_ENV: "preview", SITE_URL: ORIGIN }), PAGES);
 });
 
 test("sitemapFor: no URL names localhost, entries are unique, output is deterministic, no extra fields", () => {
@@ -85,7 +85,7 @@ const sitemapXml = (urls: string[]) =>
   "</urlset>\n";
 const prodRobots = (sitemapLine = `Sitemap: ${ORIGIN}/sitemap.xml`) =>
   `User-Agent: *\nAllow: /\n\n${sitemapLine}\n`;
-const GOOD_SITEMAP = sitemapXml(FOUR);
+const GOOD_SITEMAP = sitemapXml(PAGES);
 
 test("builtSeoProblems: a production-shaped pair has no problem", () => {
   assert.deepEqual(builtSeoProblems(prodRobots(), GOOD_SITEMAP, PROD), []);
@@ -111,10 +111,10 @@ test("builtSeoProblems: production rejects localhost, a preview host, a missing 
 
 test("builtSeoProblems: production rejects a fifth, reordered, localhost or other-host loc", () => {
   const bad = (urls: string[]) => builtSeoProblems(prodRobots(), sitemapXml(urls), PROD);
-  assert.ok(bad([...FOUR, ORIGIN + "/extra"]).length > 0);
-  assert.ok(bad([FOUR[1], FOUR[0], FOUR[2], FOUR[3]]).length > 0);
-  assert.ok(bad(FOUR.map((u) => u.replace(ORIGIN, "http://127.0.0.1:4000"))).length > 0);
-  assert.ok(bad(FOUR.map((u) => u.replace(ORIGIN, "https://havadis-git-x.vercel.app"))).length > 0);
+  assert.ok(bad([...PAGES, ORIGIN + "/extra"]).length > 0);
+  assert.ok(bad([PAGES[1], PAGES[0], PAGES[2], PAGES[3], PAGES[4]]).length > 0);
+  assert.ok(bad(PAGES.map((u) => u.replace(ORIGIN, "http://127.0.0.1:4000"))).length > 0);
+  assert.ok(bad(PAGES.map((u) => u.replace(ORIGIN, "https://havadis-git-x.vercel.app"))).length > 0);
   assert.ok(bad([]).length > 0);
 });
 

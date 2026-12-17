@@ -70,6 +70,7 @@ const RESULT: SectionedFrontPageResult = {
   sections: [],
   generatedAt: "2026-10-22T09:30:00.000Z",
   enrichment: unavailableSnapshot([]),
+  bulletins: [],
   sources: [],
 };
 
@@ -195,6 +196,7 @@ test("a mixed section lists Critical, High, normal on the page and in both secti
     sections,
     generatedAt: new Date(now).toISOString(),
     enrichment: unavailableSnapshot([]),
+    bulletins: [],
     sources: [],
   };
   const expected = ["crit-old", "high-new", "normal-newest"];

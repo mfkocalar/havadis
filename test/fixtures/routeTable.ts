@@ -17,7 +17,9 @@ export type RouteExpectation = number | false;
 
 export const ROUTE_TABLE: Readonly<Record<string, RouteExpectation>> = {
   "/": 900,
+  "/archive/[days]": 900,
   "/sources": 900,
+  "/advisories": 900,
   "/feed.xml": 900,
   "/feed.json": 900,
   "/feed/[name]": 900,

@@ -1,4 +1,5 @@
 import { fixtureEditionEnabled, fixtureVariant } from "../config/fixtureMode.ts";
+import { vendorBulletins } from "../vendors.ts";
 import { SOURCES } from "../config/sources.ts";
 import { type SignalDeps, loadSignals } from "../enrichment/signals.ts";
 import { unavailableSnapshot, uniqueCves } from "../enrichment/enrich.ts";
@@ -8,6 +9,7 @@ import { fixtureSourceViews } from "../fixture/health.ts";
 import { assessStory } from "../importance/assess.ts";
 import { type Detected, bestClaim, bestIncident, detectClaim, detectIncident } from "../importance/claims.ts";
 import { whyText } from "../importance/why.ts";
+import { collectorEnabled, readCollector } from "../ingest/collectorReader.ts";
 import { runIngest } from "../ingest/runIngest.ts";
 import { NULL_STORE, type Store } from "../state/store.ts";
 import type {
@@ -115,6 +117,7 @@ export function composeFrontPage(
   const sections = groupBySection(stories, now);
   return {
     status: "ok",
+    bulletins: vendorBulletins(articles),
     articles: sections.flatMap((group) => group.articles),
     sections,
     generatedAt: new Date(now).toISOString(),
@@ -179,12 +182,14 @@ export async function getFrontPage(
 ): Promise<SectionedFrontPageResult> {
   const enabled = SOURCES.filter((s) => s.enabled);
   if (fixtureEditionEnabled()) {
-    return { ...(await buildEdition(fixtureVariant() === "empty" ? [] : fixtureArticles(now), now, NULL_STORE)), sources: fixtureSourceViews(enabled, now) };
+    return { ...(await buildEdition(fixtureVariant() === "empty" ? [] : fixtureArticles(now), now, NULL_STORE)), archive: [], sources: fixtureSourceViews(enabled, now) };
   }
   try {
     // With no store (the KV-down path) every status is unknown (SRC-14).
-    const ingest = await runIngest(enabled, now, { store });
-    return { ...(await buildEdition(ingest.articles, now, store)), sources: ingest.views };
+    const ingest = collectorEnabled(process.env)
+      ? await readCollector(enabled, now)
+      : await runIngest(enabled, now, { store });
+    return { ...(await buildEdition(ingest.articles, now, store)), archive: ingest.archive, sources: ingest.views };
   } catch (err) {
     // WR-03: page.tsx discards `reason` and renders the same quiet empty
     // state as a genuinely empty lookback window (D-03), so this log line is the
