@@ -40,7 +40,7 @@ export function VendorList({ vendors, rows }: {
             <input type="checkbox" className="size-6 shrink-0 accent-identity" checked={saved.includes(id)}
               onChange={(e) => {
                 readerActions.setVendors(e.target.checked ? [...saved, id] : saved.filter((v) => v !== id));
-                setMine(true);
+                if (e.target.checked) setMine(true);
               }} />
             {name}
           </label>
