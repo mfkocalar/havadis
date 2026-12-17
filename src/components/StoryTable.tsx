@@ -13,7 +13,7 @@ import { sortRows, type SortKey, type TableRow } from "@/lib/storyTable";
  * only ids, importance enums and numeric scores, never feed text (T-01-07).
  *
  * The Importance, EPSS and CVSS headers sort the rows (`sortRows`, highest
- * first, unscored last). Sorting is saved locally. Without
+ * first, unscored last). The Published header sorts newest first. Sorting is saved locally. Without
  * JavaScript the rows start newest first.
  */
 
