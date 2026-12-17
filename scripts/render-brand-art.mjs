@@ -31,7 +31,11 @@ const wordmark = await readFile(path.join(REPO_ROOT, "public/wordmark.svg"), "ut
 const signal = await readFile(path.join(REPO_ROOT, "public/signal.svg"), "utf8");
 
 function brandSvg(size) {
-  return icon.replace('width="32" height="32"', `width="${size}" height="${size}"`).replace('rx="8"', 'rx="0"');
+  const sized = icon.replace('width="32" height="32"', `width="${size}" height="${size}"`);
+  if (sized === icon) throw new Error('icon.svg no longer has width="32" height="32"');
+  const tile = sized.replace('rx="8"', 'rx="0"');
+  if (tile === sized) throw new Error('icon.svg no longer has rx="8"');
+  return tile;
 }
 
 const APPLE_ICON_OUT = path.join(REPO_ROOT, "src/app/apple-icon.png");
