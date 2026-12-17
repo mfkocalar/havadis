@@ -1,85 +1,66 @@
 <div align="center">
 
-<a href="https://havadis-news.vercel.app"><img src="docs/images/banner.png" alt="Havadis: the day's security news, triaged by importance" width="100%"></a>
+<a href="https://havadis-news.vercel.app"><img src="docs/images/banner.png" alt="Havadis, daily security news for practitioners" width="100%"></a>
 
-### The day's security news on one page, sorted by what to act on first.
+**[2.1.0 preview](CHANGELOG.md#210---2026-12-17)** · [Reader guide](#read-an-edition) · [Run locally](#quick-start)
 
-[![Live site](https://img.shields.io/badge/live-havadis--news.vercel.app-f97316?style=flat-square)](https://havadis-news.vercel.app)
+[![Live site](https://img.shields.io/badge/live-havadis--news.vercel.app-2356cd?style=flat-square)](https://havadis-news.vercel.app)
 [![CI](https://img.shields.io/github/actions/workflow/status/mfkocalar/havadis/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/mfkocalar/havadis/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-1c1917?style=flat-square)](LICENSE)
 [![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?style=flat-square&logo=nextdotjs)](https://nextjs.org)
-[![RSS + JSON Feed](https://img.shields.io/badge/feeds-RSS%20%2B%20JSON-facc15?style=flat-square&logo=rss&logoColor=black)](#subscribe)
+[![RSS + JSON Feed](https://img.shields.io/badge/feeds-RSS%20%2B%20JSON-2356cd?style=flat-square&logo=rss&logoColor=black)](#subscribe)
 
-[**Read today's edition →**](https://havadis-news.vercel.app)
+[Read the live edition →](https://havadis-news.vercel.app)
+
+The screenshots and instructions below describe the 2.1.0 branch. The live site may show an earlier release.
 
 </div>
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/images/screenshot-light.png">
-  <img alt="The Havadis front page: a topic rail, a count strip and one sortable story table with Critical and High edges and KEV, EPSS and CVSS columns" src="docs/images/screenshot-dark.png">
+  <img alt="Havadis in News view with a priority headline, vendor panel, topics, time range and newest stories" src="docs/images/screenshot-dark.png">
 </picture>
 
-Havadis reads 80 curated feeds every few minutes and prints one front page. Sources include government and national CERTs, vendor advisories, research labs and the security press. Each story appears once and is ranked by real exploitation evidence. The reason for its rank is shown next to it.
+Havadis brings together 80 curated cybersecurity feeds from national CERTs, government agencies, vendors, researchers and the security press. Related reports share a row. Open it to see the evidence, compare publishers and follow the original reporting.
 
-## Features
+## Read an edition
 
-<table>
-<tr>
-<td width="33%" valign="top">
+1. **Start with Morning Briefing.** Review up to five unread stories. Critical stories come first, followed by matches for your selected topics and vendors. Mark a story read to move through the briefing.
+2. **Check What Changed.** The first visit saves a baseline in this browser. When the edition changes, this panel lists new stories and priority changes, newest first. Reloading the same edition keeps the comparison.
+3. **Choose vendors.** Open **Vendor Advisories** at `/advisories` to follow official bulletins. **My vendors** on the home page shows your selection and links back to the advisories. Following a vendor leaves the general news feed intact.
+4. **Scan the feed.** Use **News** for headlines or **Table** to compare signals. The lead story follows priority even when the list is sorted by publication time.
 
-**🔴 Know what to act on**<br>
-Each story is rated **Critical**, **High** or **Normal** from CISA KEV, EPSS, SSVC, CVSS and authority claims. Raised stories show one sentence explaining why.
+| Sort | What appears first |
+| --- | --- |
+| Latest (default) | Most recently published stories |
+| Priority | Critical, High, then Normal. Within a band, topic order applies before source weight and freshness. |
+| EPSS | Highest exploitation probability for the displayed CVE |
+| CVSS | Highest severity score for the displayed CVE |
 
-</td>
-<td width="33%" valign="top">
+Unscored rows come last when sorting by a score. A missing signal means the evidence is unavailable. See the [priority rules](PRODUCT.md#positioning).
 
-**🧹 One row per story**<br>
-When several outlets cover the same story, it appears once. The most trusted copy leads, and the row shows how many independent publishers reported it.
+### Find a story
 
-</td>
-<td width="33%" valign="top">
+**Current edition** covers the last 24 hours of news and research and 72 hours of advisories, CERT, government and vendor notices. Narrow it to 1, 6, 12 or 24 hours. The [archive routes](docs/operations.md#edition-and-archive-routes) cover three or seven days, subject to publisher feed history. Ranges count back from **Updated**. Publication times switch from UTC to local time after the page loads.
 
-**🎯 Signals kept apart**<br>
-KEV (known exploitation), EPSS (exploitation probability) and CVSS (severity) each get their own column. A missing signal shows as unavailable, never as safe.
+Search titles, CVE IDs and publishers, including outlets under **Also reported by**. Save up to five searches. Use `/` to focus search, `j` and `k` to move between visible stories, `f` to flag and `r` to toggle read status. **Mark shown as read** applies to the filtered results.
 
-</td>
-</tr>
-<tr>
-<td valign="top">
-
-**🩺 Source health in public**<br>
-[`/sources`](https://havadis-news.vercel.app/sources) shows each feed as Healthy, Quiet, Backing off, Degraded or Unknown. Havadis never switches a feed off on its own.
-
-</td>
-<td valign="top">
-
-**⌨️ Fast morning triage**<br>
-Filter by topic or importance, then search, flag and mark stories read. A source search matches both the lead outlet and outlets listed under **Also reported by**. Keyboard shortcuts: `j` `k` `f` `r` `/`. Flags and read marks are never sent to Havadis. Choose **Save search** to keep a query in your browser and reuse it on later editions.
-
-</td>
-<td valign="top">
-
-**📡 Subscribe anywhere**<br>
-RSS 2.0 and JSON Feed for the whole page, by importance or by section. No key is needed, and other sites can request the feeds directly (CORS is open).
-
-</td>
-</tr>
-</table>
-
-No accounts and no database. Page views are counted with Vercel Web Analytics. It uses no third-party cookies: each visit is counted with a hash made from the request, and the hash is discarded after 24 hours.
+No account is required. Flags, read marks, saved searches, vendor choices, display preferences and the last two editions’ story IDs, priorities and timestamps stay in the browser and are never sent to Havadis. Clearing site data removes them. Vercel Web Analytics counts page views using a request hash that is discarded after 24 hours.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  A[80 RSS/Atom feeds] --> B[Fetch and normalize]
-  B --> C[KEV · EPSS · SSVC · CVSS]
-  C --> D[Classify → cluster → rank]
-  D --> E[(Cached edition<br>every 15 min)]
-  E --> F[Static page + feeds]
+  A[80 RSS/Atom feeds] --> B[Normalize and filter]
+  B --> C[Classify and cluster]
+  C --> D[Assess KEV, EPSS, SSVC and CVSS]
+  D --> E[Cached edition]
+  E --> F[News and feeds]
+  B --> G[Vendor bulletins]
+  B --> H[Available archive history]
 ```
 
-The whole edition is built once and cached for 15 minutes (`SNAPSHOT_REVALIDATE_SECONDS` in `src/lib/snapshot.ts`), and every reader gets the same cached copy. If a refresh fails, the previous good edition stays up. For the full pipeline, configuration, tests and deployment, see [docs/operations.md](docs/operations.md).
+The shared edition becomes eligible for refresh after 15 minutes ([`SNAPSHOT_REVALIDATE_SECONDS`](src/lib/snapshot.ts)). A request triggers regeneration. Source schedules and error backoff determine which publishers are polled. If regeneration fails, readers keep the last good edition. Check [source health](https://havadis-news.vercel.app/sources) or see the [operations guide](docs/operations.md).
 
 ## Subscribe
 
@@ -100,12 +81,15 @@ curl -s https://havadis-news.vercel.app/feed/critical.json | jq '.items[] | {tit
 
 ```bash
 git clone https://github.com/mfkocalar/havadis.git && cd havadis
-npm install
+# For the 2.1.0 preview, run git switch feature/edition-home
+npm ci
 npm run dev                  # http://localhost:4000
 npm run build && npm test    # tests read the production build
 ```
 
-The build fetches live feeds, so it needs network access. In production, set `SITE_URL` to the public origin.
+The default build fetches live feeds. For repeatable checks with sample news, use `npm run build:fixture && npm test`. See [testing](docs/operations.md#testing) for browser checks. Set `SITE_URL` to the public origin in production.
+
+Vercel serves the app. The separate [Cloudflare collector pilot](ops/collector/README.md) is disabled by default. Local development needs no Cloudflare credentials.
 
 **Stack:** Next.js 16 · React 19 · TypeScript · Tailwind CSS 4 · Upstash Redis · Vercel. Design tokens are in [DESIGN.md](DESIGN.md), and product principles in [PRODUCT.md](PRODUCT.md).
 

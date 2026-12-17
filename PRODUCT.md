@@ -8,11 +8,11 @@ web
 
 ## Users
 
-Security practitioners (analysts, vulnerability managers, CERT/SOC staff, security leads). Their main job on Havadis is a daily morning triage pass: find out what is critical or actively exploited today, decide what needs action, flag or mark items read, and move on. Deeper reading happens on the source sites, not here.
+Security analysts, vulnerability managers, CERT and SOC staff, and security leads use Havadis to decide which reports need attention. They scan the morning edition, return for changes and follow links to the original publishers.
 
 ## Product Purpose
 
-Havadis is a public, source-independent daily security newspaper. It aggregates 80 curated cybersecurity feeds, groups each story's copies into one row that lists the other outlets when opened, sorts them into urgency-ordered sections, and scores each item's importance so a practitioner can triage the day's security news in one fast page. No accounts, no database. Success is a reader who finishes their triage pass quickly and is confident they did not miss something critical.
+Havadis groups reports from 80 curated cybersecurity feeds into a daily security newspaper. The news list answers “What just happened?” The lead story and briefing answer “What should I investigate first?” A reader should be able to identify a critical story, see why it matters and find the publisher without creating an account.
 
 ## Positioning
 
@@ -26,20 +26,21 @@ Source-independent aggregation with deterministic triage. High and Critical stor
 
 Source health states on the sources page: Healthy, Quiet (nothing new for longer than the feed's own usual gap), Backing off (the last fetch failed or was refused), Degraded (three failures in a row, or no success for 72 hours) and Unknown (no health record). A source is never switched off automatically.
 
-## Operating Context
+## Reader journeys
 
-- Read once a day, typically in the morning, on desktop and on phones (verified 360px to 1440px).
-- Readers also consume the outbound RSS 2.0 and JSON feeds (whole page, by importance, by section) in their own readers or agents.
-- Edition is rebuilt every 900 seconds; the console header shows when it was built.
+- **First visit.** Security News opens in News view, newest first. The desktop lead follows the highest priority story. What Changed saves a baseline when the page is visible.
+- **Morning triage.** Morning Briefing selects up to five unread stories. Critical takes precedence, then selected topics or matching vendor sources, then priority. Marking any member read affects the cluster.
+- **Returning during the day.** What Changed compares the current edition with the last distinct edition seen in this browser. A familiar cluster member identifies a continuing story. The panel shows new stories and changes in either direction, sorted by publication time. It does not report removed stories or text-only edits.
+- **Vendor monitoring.** Vendor Advisories lists first-party bulletins before news clustering, newest first. A reader can search vendors, follow them and review their bulletins. The Advisories topic in Security News remains a separate classification.
+- **Research.** Search across headlines, sources and CVEs, save up to five queries, or open a three-day or seven-day archive. Outbound RSS and JSON feeds cover the current edition, individual topics and priority bands.
 
 ## Capabilities and Constraints
 
-- Seven urgency-ordered sections: Vulnerabilities, Advisories, Ransomware, Breaches, Threat Intelligence, Tools/Techniques, Industry/Policy.
-- Source-type label per story (News, Research, Vendor, CERT, Government, Advisory); per-type lookback (72h CERT/government/vendor/advisory, 24h news/research).
-- Client-side section filter with per-section counts. All shows every importance band; High and Critical each show only their own band. These filters, unread-only and flagged-only choices, flags, and read marks are stored in localStorage only.
-- Every story is one row in one table, sortable by importance, EPSS or CVSS, with no cap; a row opens in place to show its reason, summary, CVEs and other outlets.
-- Front page must stay a statically prerendered route with a 900-second ISR window: no request-time APIs. Client components receive only opaque ids, closed enums, counts and timestamps, never feed text.
-- Stack: Next.js 16 App Router, React 19, Tailwind CSS 4. Hosted on Vercel Hobby.
+- Current edition windows are 24 hours for news and research and 72 hours for CERT, government, vendor and advisory sources. Short filters use 1, 6, 12 or 24 hours from the edition timestamp. Archive coverage depends on the items each publisher supplies and per-source caps.
+- Latest orders all topics by publication time. Priority groups by Critical, High and Normal, then topic, then the source weight multiplied by a freshness factor that halves every six hours. EPSS and CVSS use the strongest displayed subject CVE and place unscored stories last.
+- Topics are Vulnerabilities, Advisories, Ransomware, Breaches, Threat Intelligence, Tools/Techniques and Industry/Policy. High and Critical filters each select exactly one band. Readers can combine a topic with search, unread, flagged and time filters.
+- The browser stores preferences, vendor selections, saved queries and two edition snapshots containing IDs, priorities and timestamps. Read marks and flags expire after seven days. The active search and short time window reset on reload. Blocked storage prevents comparisons across visits.
+- Next.js 16, React 19 and Tailwind CSS 4 serve a statically rendered edition on Vercel. A request after the 900-second cache window triggers regeneration. Production uses Upstash Redis for source and signal state. The optional Cloudflare collector is a separate preview experiment.
 
 ## Analytics
 
