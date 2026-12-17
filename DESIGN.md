@@ -63,7 +63,7 @@ typography:
     lineHeight: "1.25rem"
 rounded:
   control: "8px"
-  panel: "8px"
+  panel: "16px"
 spacing:
   xs: "4px"
   sm: "8px"
