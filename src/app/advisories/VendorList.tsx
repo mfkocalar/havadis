@@ -28,7 +28,7 @@ export function VendorList({ vendors, rows }: {
       <section id="vendor-selection" aria-label="Vendor selection" className="hidden rounded-2xl border border-rule bg-surface p-4 target:block md:sticky md:top-4 md:col-start-1 md:row-start-1 md:block">
         <div className="flex items-center justify-between">
           <h2 className="text-heading font-semibold">My vendors</h2>
-          <button type="button" disabled={!selected.length} onClick={() => { readerActions.setVendors([]); setMine(true); }}
+          <button type="button" disabled={!saved.length} onClick={() => { readerActions.setVendors([]); setMine(true); }}
             className="min-h-8 cursor-pointer text-meta underline disabled:invisible">Clear selection</button>
         </div>
         <p className="mt-1 text-meta text-ink-muted">Saved only in this browser.</p>
