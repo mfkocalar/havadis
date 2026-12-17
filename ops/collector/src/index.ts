@@ -58,7 +58,7 @@ export async function collect(bucket: Bucket, now: number, sources: readonly Sou
     .slice(0, 8);
   const once: typeof fetchSource = async (source, validators, time) => {
     const outcome = await fetchFeed(source, validators, time);
-    if (outcome.kind !== "not-modified" || validators) return outcome;
+    if (outcome.kind !== "not-modified" || validators?.etag || validators?.lastModified) return outcome;
     return { kind: "error", reason: "invalid-feed", status: 304, retryAfterMs: null, durationMs: outcome.durationMs };
   };
   totals.skipped = enabled.length - due.length;
