@@ -21,7 +21,7 @@ import { MUTED_CONTROL_TEXT_CLASSES } from "@/lib/filterControlStyles";
  * to the server HTML.
  *
  * The age is the page snapshot's age. The fetch Data Cache may hold feed
- * bytes up to one 900 s window older than `generatedAt` (04-RESEARCH.md
+ * bytes up to one 1800 s window older than `generatedAt` (04-RESEARCH.md
  * Assumption A2). The 60 s tick means the label can lag by up to a minute.
  * An idle cached page reports its true age ("72h ago"), never a misleading
  * "just now" (Pitfall 4).

@@ -40,7 +40,7 @@ test("editionVerdict: missing or unreadable input is unknown", () => {
 });
 
 test("extractEditionTimestamp json: reads _havadis.generated_at, null for anything else", () => {
-  const body = JSON.stringify({ _havadis: { generated_at: "2026-12-14T11:50:00.000Z", refresh_seconds: 900 } });
+  const body = JSON.stringify({ _havadis: { generated_at: "2026-12-14T11:50:00.000Z", refresh_seconds: 1800 } });
   assert.equal(extractEditionTimestamp("json", body), "2026-12-14T11:50:00.000Z");
   assert.equal(extractEditionTimestamp("json", "{not json"), null);
   assert.equal(extractEditionTimestamp("json", JSON.stringify({ items: [] })), null);

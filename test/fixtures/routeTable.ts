@@ -16,13 +16,13 @@
 export type RouteExpectation = number | false;
 
 export const ROUTE_TABLE: Readonly<Record<string, RouteExpectation>> = {
-  "/": 900,
-  "/archive/[days]": 900,
-  "/sources": 900,
-  "/advisories": 900,
-  "/feed.xml": 900,
-  "/feed.json": 900,
-  "/feed/[name]": 900,
+  "/": 1800,
+  "/archive/[days]": 1800,
+  "/sources": 1800,
+  "/advisories": 1800,
+  "/feed.xml": 1800,
+  "/feed.json": 1800,
+  "/feed/[name]": 1800,
   "/about": false,
   "/feeds": false,
   "/_not-found": false,

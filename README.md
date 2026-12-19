@@ -60,7 +60,7 @@ flowchart LR
   B --> H[Available archive history]
 ```
 
-The shared edition becomes eligible for refresh after 15 minutes ([`SNAPSHOT_REVALIDATE_SECONDS`](src/lib/snapshot.ts)). A request triggers regeneration. Source schedules and error backoff determine which publishers are polled. If regeneration fails, readers keep the last good edition. Check [source health](https://havadis-news.vercel.app/sources) or see the [operations guide](docs/operations.md).
+The shared edition becomes eligible for refresh after 30 minutes ([`SNAPSHOT_REVALIDATE_SECONDS`](src/lib/snapshot.ts)). A request triggers regeneration. Source schedules and error backoff determine which publishers are polled. If regeneration fails, readers keep the last good edition. Check [source health](https://havadis-news.vercel.app/sources) or see the [operations guide](docs/operations.md).
 
 ## Subscribe
 

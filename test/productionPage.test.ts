@@ -517,7 +517,7 @@ function appFileRoutes(): string[] {
   return routes;
 }
 
-test("the front page is still statically prerendered with the 900-second revalidation window", () => {
+test("the front page is still statically prerendered with the 1800-second revalidation window", () => {
   let buildMtimeMs: number;
   try {
     buildMtimeMs = statSync(path.join(process.cwd(), ".next", "BUILD_ID")).mtimeMs;
@@ -532,7 +532,7 @@ test("the front page is still statically prerendered with the 900-second revalid
 
   const manifestPath = path.join(process.cwd(), ".next", "prerender-manifest.json");
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as PrerenderManifest;
-  assertStaticRoute(manifest, "/", 900);
+  assertStaticRoute(manifest, "/", 1800);
 });
 
 test("every response carries the static security headers and no nonce (SEC-06, SEC-10)", async () => {
@@ -616,7 +616,7 @@ test("every route in the app has a row in the gate table and matches it (UX-07)"
 // rethrow policy: only an ISR route keeps its last good body when a
 // regeneration throws. A feed that turned dynamic would read the snapshot on
 // every poll and fail per request instead.
-test("every feed route is statically prerendered with the 900-second revalidation window", () => {
+test("every feed route is statically prerendered with the 1800-second revalidation window", () => {
   const manifestPath = path.join(process.cwd(), ".next", "prerender-manifest.json");
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as PrerenderManifest;
   const routes = FEED_VARIANTS.flatMap((variant) => [
@@ -625,7 +625,7 @@ test("every feed route is statically prerendered with the 900-second revalidatio
   ]);
   assert.ok(routes.includes("/feed.xml") && routes.includes("/feed.json"));
   assert.equal(new Set(routes).size, FEED_VARIANTS.length * 2);
-  for (const route of routes) assertStaticRoute(manifest, route, 900);
+  for (const route of routes) assertStaticRoute(manifest, route, 1800);
 });
 
 test("GET /about returns 200 with no cookie, names HavadisBot, shows the exact User-Agent and the contact channel", async () => {

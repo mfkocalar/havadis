@@ -7,7 +7,7 @@ import { feedResponse } from "@/lib/feeds/feedResponse";
  * anything else is a 404 without running the pipeline (`dynamicParams`).
  */
 export const dynamic = "force-static";
-export const revalidate = 900;
+export const revalidate = 1800;
 export const dynamicParams = false;
 
 export function generateStaticParams() {
