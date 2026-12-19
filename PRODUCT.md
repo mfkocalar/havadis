@@ -40,7 +40,7 @@ Source health states on the sources page: Healthy, Quiet (nothing new for longer
 - Latest orders all topics by publication time. Priority groups by Critical, High and Normal, then topic, then the source weight multiplied by a freshness factor that halves every six hours. EPSS and CVSS use the strongest displayed subject CVE and place unscored stories last.
 - Topics are Vulnerabilities, Advisories, Ransomware, Breaches, Threat Intelligence, Tools/Techniques and Industry/Policy. High and Critical filters each select exactly one band. Readers can combine a topic with search, unread, flagged and time filters.
 - The browser stores preferences, vendor selections, saved queries and two edition snapshots containing IDs, priorities and timestamps. Read marks and flags expire after seven days. The active search and short time window reset on reload. Blocked storage prevents comparisons across visits.
-- Next.js 16, React 19 and Tailwind CSS 4 serve a statically rendered edition on Vercel. A request after the 900-second cache window triggers regeneration. Production uses Upstash Redis for source and signal state. The optional Cloudflare collector is a separate preview experiment.
+- Next.js 16, React 19 and Tailwind CSS 4 serve a statically rendered edition on Vercel. A request after the 1800-second cache window triggers regeneration. Production uses Upstash Redis for source and signal state. The optional Cloudflare collector is a separate preview experiment.
 
 ## Analytics
 

@@ -173,7 +173,7 @@ export function toJsonFeed(ctx: FeedContext): string {
     _havadis: {
       about: `${siteUrl}/feeds`,
       generated_at: ctx.generatedAt,
-      refresh_seconds: 900,
+      refresh_seconds: 1800,
       scope: ctx.variant.slug,
     },
     items: ctx.articles.map((a) => ({

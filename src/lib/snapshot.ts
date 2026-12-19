@@ -26,7 +26,7 @@ import type { EnrichmentSnapshot } from "./types.ts";
  * 2. A returned value always overwrites the entry, even an empty one. This is
  *    why `produceEdition` throws on an errored or zero-article edition (D-05).
  * 3. The `revalidate` option alone sets the route's ISR window: no segment
- *    config is needed, and `/` reports 900 in the prerender manifest.
+ *    config is needed, and `/` reports 1800 in the prerender manifest.
  * 4. Every fetch inside `produce` runs uncached, so a feed that fails during
  *    a refresh is missing from that edition instead of being served from a
  *    stale per-source body (local fetch cache: 3 entries instead of about
@@ -76,7 +76,7 @@ import type { EnrichmentSnapshot } from "./types.ts";
  */
 
 /** The shared cache window, and so the route's ISR window, in seconds. */
-export const SNAPSHOT_REVALIDATE_SECONDS = 900;
+export const SNAPSHOT_REVALIDATE_SECONDS = 1800;
 
 /** Cache tag carried by every snapshot entry. */
 export const SNAPSHOT_TAG = "havadis-snapshot";

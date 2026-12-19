@@ -33,7 +33,7 @@ export const metadata: Metadata = {
  * one console: the topic rail beside main, and in main the console header, the
  * count strip and the shared news feed. Latest is the default display order.
  *
- * The route MUST stay statically prerendered with the snapshot's 900-second
+ * The route MUST stay statically prerendered with the snapshot's 1800-second
  * revalidation window: no request-time APIs (cookies, headers, search
  * params) and no route segment config exports here, or in any client
  * component this page mounts.

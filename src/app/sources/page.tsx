@@ -75,7 +75,7 @@ const PAIR = "contents max-lg:flex max-lg:flex-wrap max-lg:gap-x-2";
  * The public /sources page (SRC-15): every enabled registry source by category
  * with its health, plus the removed-source log and the coverage gaps. A server
  * component that calls `getSnapshot()` once, so it is prerendered static in the
- * same 900-second window as `/`. It holds no decisions: `buildSourcesView`
+ * same 1800-second window as `/`. It holds no decisions: `buildSourcesView`
  * decides every value and string. Every value is a JSX text node, and each href
  * comes from the typed registry homepage.
  */

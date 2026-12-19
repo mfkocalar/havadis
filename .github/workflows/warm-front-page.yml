@@ -1,6 +1,6 @@
 # Keeps the front page fresh without waiting for a reader.
 #
-# The page is ISR with a 900-second window, and on Vercel an expired page is
+# The page is ISR with a 1800-second window, and on Vercel an expired page is
 # only regenerated when a request arrives: the first reader after a quiet spell
 # gets the stale copy (a 55-hour-old page was observed on the previous host)
 # and their visit triggers the regeneration. This scheduled request is that
@@ -12,7 +12,7 @@
 # Two cache layers matter. The shared edition data entry (`getSnapshot` in
 # `src/lib/snapshot.ts`) is read by `/` and every feed, so a feed regeneration
 # never crawls the sources. But each route's rendered response is its own ISR
-# entry (`revalidate = 900` in each route file), regenerated only when that
+# entry (`revalidate = 1800` in each route file), regenerated only when that
 # route is requested, and served stale-while-revalidate. Keeping `/` fresh keeps
 # the shared data fresh, not a feed's stored response, so `/feed.xml` and
 # `/feed.json` are requested here too.

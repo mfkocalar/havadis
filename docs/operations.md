@@ -12,10 +12,10 @@ How the edition is built, configured, tested and deployed. The [README](../READM
    → order the subject CVEs for lookup (claim, authority, corroboration, fan-out, recency)
    → signals from KV, refreshed when due: CISA KEV (hourly check), FIRST EPSS (daily bulk file), CVE Program record per CVE (SSVC + CVSS, 6 h)
    → importance → rank → group by section
-   → one cached edition with its signals (src/lib/snapshot.ts, 900 s) → static, server-rendered page
+   → one cached edition with its signals (src/lib/snapshot.ts, 1800 s) → static, server-rendered page
 ```
 
-The shared edition uses Next’s `unstable_cache` in [snapshot.ts](../src/lib/snapshot.ts). After 900 seconds, a request can trigger regeneration. The Updated time records when Havadis composed the edition. Each story uses the publisher’s timestamp. The ingest window excludes timestamps later than the edition.
+The shared edition uses Next’s `unstable_cache` in [snapshot.ts](../src/lib/snapshot.ts). After 1800 seconds, a request can trigger regeneration. The Updated time records when Havadis composed the edition. Each story uses the publisher’s timestamp. The ingest window excludes timestamps later than the edition.
 
 With production state available, P0 sources are eligible at each refresh. P1, P2 and P3 use nominal intervals of about one, three and twelve hours. Jitter, retry deadlines and request timing affect actual polling. The [ingest pipeline](../src/lib/ingest/runIngest.ts) uses validators and can reuse last-good items on a skipped check, a 304 or a failed fetch. It reapplies time windows before display. Without a readable store, the normal ingest path attempts all enabled sources and reports unknown health. A single failure can then leave that source absent.
 
@@ -70,7 +70,7 @@ The hourly freshness trigger described below is separate from the [experimental 
 
 ### Testing
 
-`npm test` runs hermetic tests plus production-build tests that read the last build in `.next`, so run `npm run build && npm test`. The static-route gate fails when `/` is no longer prerendered with a 900-second window, and fails with a stale-build message when any non-test file under `src/`, any file under `public/`, `next.config.ts`, `package.json`, `package-lock.json`, `tsconfig.json` or `postcss.config.mjs` is newer than `.next/BUILD_ID`. The route inventory fails when a built route, or a page or route file under `src/app`, has no row in `test/fixtures/routeTable.ts`. Enrichment tests run against a local fixture server on 127.0.0.1 and never call CISA, FIRST or MITRE. Live-network end-to-end tests are opt-in:
+`npm test` runs hermetic tests plus production-build tests that read the last build in `.next`, so run `npm run build && npm test`. The static-route gate fails when `/` is no longer prerendered with a 1800-second window, and fails with a stale-build message when any non-test file under `src/`, any file under `public/`, `next.config.ts`, `package.json`, `package-lock.json`, `tsconfig.json` or `postcss.config.mjs` is newer than `.next/BUILD_ID`. The route inventory fails when a built route, or a page or route file under `src/app`, has no row in `test/fixtures/routeTable.ts`. Enrichment tests run against a local fixture server on 127.0.0.1 and never call CISA, FIRST or MITRE. Live-network end-to-end tests are opt-in:
 
 ```bash
 E2E=1 node --test src/lib/pipeline/frontpage.e2e.test.ts
@@ -92,7 +92,7 @@ Hosted on Vercel (Hobby) at https://havadis-news.vercel.app. Vercel's Git integr
 
 Vercel regenerates an expired page only when a request arrives, and Hobby's own cron runs at most once a day. So the front page and the feeds are warmed from outside: an UptimeRobot monitor requests `/` every 5 minutes (the primary warm-up), and `.github/workflows/warm-front-page.yml` requests `/`, `/feed.xml` and `/feed.json` on a GitHub Actions schedule as a backup. GitHub schedules are best-effort and were measured delivering only about 1% of the 5-minute runs, so the monitors are the ones that count. Readers usually see an edition about 15 to 30 minutes old at most while the monitors are running, and older if requests are missed.
 
-Two cache layers explain why the feeds need their own requests. The shared edition entry (`getSnapshot` in `src/lib/snapshot.ts`) is read by `/` and by every feed, so a feed regeneration never crawls the sources, and whichever route regenerates after the window refreshes it. Each route's rendered response is a separate ISR entry (`revalidate = 900` in each route file), regenerated only when that route is requested and served stale-while-revalidate. Keeping `/` fresh keeps the shared data fresh, not a feed's stored response.
+Two cache layers explain why the feeds need their own requests. The shared edition entry (`getSnapshot` in `src/lib/snapshot.ts`) is read by `/` and by every feed, so a feed regeneration never crawls the sources, and whichever route regenerates after the window refreshes it. Each route's rendered response is a separate ISR entry (`revalidate = 1800` in each route file), regenerated only when that route is requested and served stale-while-revalidate. Keeping `/` fresh keeps the shared data fresh, not a feed's stored response.
 
 Measured on 2026-12-14 against production (cause: an unwarmed route entry, measured). Nine scoped JSON feeds were read twice, 60 seconds apart, before any other request. Seven of them had not been requested since the deploy: the first read returned `x-vercel-cache: PRERENDER` with an edition 26285 seconds (7.3 hours) old, and the same feeds read 60 seconds later were fresh (edition 60 seconds old, a cache hit), so the background regeneration landed inside the 60 second retry window. The other two (`/feed/high.json`, `/feed/critical.json`) were 1176 seconds old, served stale and fresh on the second read. Seven check runs over `/`, `/feed.json` and `/feed.xml` followed, the first three about 30 minutes apart (a stretched sleep) and the last four 10 minutes apart. Every reading was fresh. The oldest edition seen on `/` was 829 seconds; on the feeds, 1880 seconds (`/feed.json`) and 3057 seconds (`/feed.xml`), so an unrequested feed can approach the 1 hour limit.
 
