@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { readerActions, useReaderState } from "@/components/useReaderState";
 import { CONTROL_FOCUS_CLASSES } from "@/lib/filterControlStyles";
 import { isMarked } from "@/lib/readerState";
@@ -18,22 +18,35 @@ import { isMarked } from "@/lib/readerState";
 const BUTTON_CLASSES =
   "-my-1 inline-flex size-8 items-center justify-center rounded-control transition-colors duration-150 hover:text-ink group-hover/row:text-ink group-focus-within/row:text-ink";
 
-export function ArticleActions({ ids, titleId, url, title }: { ids: readonly string[]; titleId: string; url: string; title: string }) {
+export function ArticleActions({ ids, titleId }: { ids: readonly string[]; titleId: string }) {
   const { read, flags, prefs } = useReaderState();
   const isRead = isMarked(read, ids);
   const isFlagged = isMarked(flags, ids);
-  const [copied, setCopied] = useState(false);
+  const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
+  const resetTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(resetTimer.current), []);
 
   // Native share sheet where the browser has one (mobile), else copy the link.
+  // Title and link are read from the card's headline, so no feed text becomes a prop.
   async function share() {
+    const link = document.getElementById(titleId)?.querySelector("a");
+    if (!link) return;
+    const data = { title: link.textContent ?? "", url: link.href };
     if (navigator.share) {
-      await navigator.share({ title, url }).catch(() => {}); // dismissing the sheet rejects; nothing to do
+      await navigator.share(data).catch(() => {}); // dismissing the sheet rejects; nothing to do
       return;
     }
-    await navigator.clipboard.writeText(url);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    let result: "copied" | "failed" = "copied";
+    try {
+      await navigator.clipboard.writeText(data.url);
+    } catch {
+      result = "failed"; // no clipboard API (insecure context) or permission denied
+    }
+    setCopy(result);
+    clearTimeout(resetTimer.current);
+    resetTimer.current = setTimeout(() => setCopy("idle"), 1500);
   }
+  const copyMessage = copy === "copied" ? "Link copied" : copy === "failed" ? "Copy failed" : "";
 
   return (
     <div className="flex shrink-0 items-center">
@@ -80,16 +93,16 @@ export function ArticleActions({ ids, titleId, url, title }: { ids: readonly str
         type="button"
         aria-describedby={titleId}
         data-action="share"
-        title={copied ? "Link copied" : "Share link"}
+        title={copyMessage || "Share link"}
         onClick={share}
-        className={clsx(BUTTON_CLASSES, CONTROL_FOCUS_CLASSES, copied ? "text-ink" : "text-ink-subtle")}
+        className={clsx(BUTTON_CLASSES, CONTROL_FOCUS_CLASSES, copy === "idle" ? "text-ink-subtle" : "text-ink")}
       >
         <span className="sr-only">Share</span>
-        <span className="sr-only" aria-live="polite">{copied ? "Link copied" : ""}</span>
         <svg aria-hidden="true" viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-          {copied ? <path d="M5.5 10.5l3 3 6-6.5" /> : <path d="M10 12.5V3m0 0L6.5 6.5M10 3l3.5 3.5M5 10H4v7h12v-7h-1" />}
+          {copy === "copied" ? <path d="M5.5 10.5l3 3 6-6.5" /> : copy === "failed" ? <path d="M6 6l8 8M14 6l-8 8" /> : <path d="M10 12.5V3m0 0L6.5 6.5M10 3l3.5 3.5M5 10H4v7h12v-7h-1" />}
         </svg>
       </button>
+      <span className="sr-only" aria-live="polite">{copyMessage}</span>
     </div>
   );
 }
