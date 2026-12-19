@@ -249,6 +249,7 @@ test("dependabot keeps github-actions weekly and adds a grouped weekly npm entry
   assert.match(npm, /interval: weekly/);
   assert.match(npm, /^ {4}open-pull-requests-limit: 3$/m);
   assert.match(npm, /npm-minor-and-patch:\n\s+update-types: \[minor, patch\]/);
+  assert.match(npm, /- dependency-name: typescript\n\s+versions: \[">=7"\]/, "TS 7 stays ignored until typescript-eslint supports it");
   assert.doesNotMatch(text, /auto-?merge/i, "no auto-merge of dependency updates");
 });
 

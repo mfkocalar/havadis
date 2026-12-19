@@ -12,3 +12,7 @@ updates:
     groups:
       npm-minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # typescript-eslint (via eslint-config-next) rejects TS 7; bump by hand once it supports it.
+      - dependency-name: typescript
+        versions: [">=7"]
