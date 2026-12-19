@@ -1,6 +1,7 @@
 "use client";
 
 import clsx from "clsx";
+import { useState } from "react";
 import { readerActions, useReaderState } from "@/components/useReaderState";
 import { CONTROL_FOCUS_CLASSES } from "@/lib/filterControlStyles";
 import { isMarked } from "@/lib/readerState";
@@ -17,10 +18,22 @@ import { isMarked } from "@/lib/readerState";
 const BUTTON_CLASSES =
   "-my-1 inline-flex size-8 items-center justify-center rounded-control transition-colors duration-150 hover:text-ink group-hover/row:text-ink group-focus-within/row:text-ink";
 
-export function ArticleActions({ ids, titleId }: { ids: readonly string[]; titleId: string }) {
+export function ArticleActions({ ids, titleId, url, title }: { ids: readonly string[]; titleId: string; url: string; title: string }) {
   const { read, flags, prefs } = useReaderState();
   const isRead = isMarked(read, ids);
   const isFlagged = isMarked(flags, ids);
+  const [copied, setCopied] = useState(false);
+
+  // Native share sheet where the browser has one (mobile), else copy the link.
+  async function share() {
+    if (navigator.share) {
+      await navigator.share({ title, url }).catch(() => {}); // dismissing the sheet rejects; nothing to do
+      return;
+    }
+    await navigator.clipboard.writeText(url);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  }
 
   return (
     <div className="flex shrink-0 items-center">
@@ -61,6 +74,20 @@ export function ArticleActions({ ids, titleId }: { ids: readonly string[]; title
         <svg aria-hidden="true" viewBox="0 0 20 20" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           {isRead && <circle cx="10" cy="10" r="8" fill="currentColor" stroke="none" />}
           <path d="M5.5 10.5l3 3 6-6.5" className={isRead ? "stroke-ground" : undefined} />
+        </svg>
+      </button>
+      <button
+        type="button"
+        aria-describedby={titleId}
+        data-action="share"
+        title={copied ? "Link copied" : "Share link"}
+        onClick={share}
+        className={clsx(BUTTON_CLASSES, CONTROL_FOCUS_CLASSES, copied ? "text-ink" : "text-ink-subtle")}
+      >
+        <span className="sr-only">Share</span>
+        <span className="sr-only" aria-live="polite">{copied ? "Link copied" : ""}</span>
+        <svg aria-hidden="true" viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          {copied ? <path d="M5.5 10.5l3 3 6-6.5" /> : <path d="M10 12.5V3m0 0L6.5 6.5M10 3l3.5 3.5M5 10H4v7h12v-7h-1" />}
         </svg>
       </button>
     </div>

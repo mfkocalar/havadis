@@ -203,7 +203,7 @@ export function ArticleCard({
         <td className="px-2 py-2 align-middle">
           <div className="flex items-center justify-end">
             <RowToggle detailId={detailId} titleId={titleId} />
-            <ArticleActions ids={article.memberIds} titleId={titleId} />
+            <ArticleActions ids={article.memberIds} titleId={titleId} url={article.url} title={article.title} />
           </div>
         </td>
       </tr>
