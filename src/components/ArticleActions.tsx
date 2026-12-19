@@ -33,8 +33,13 @@ export function ArticleActions({ ids, titleId }: { ids: readonly string[]; title
     if (!link) return;
     const data = { title: link.textContent ?? "", url: link.href };
     if (navigator.share) {
-      await navigator.share(data).catch(() => {}); // dismissing the sheet rejects; nothing to do
-      return;
+      try {
+        await navigator.share(data);
+        return;
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return; // the reader dismissed the sheet
+        // any other failure (e.g. NotAllowedError) falls through to copying the link
+      }
     }
     let result: "copied" | "failed" = "copied";
     try {
