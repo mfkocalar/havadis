@@ -90,4 +90,10 @@ jobs:
           gh release create "$TAG" --draft --verify-tag --title "$TAG" --notes-file dist/notes.md \
             "dist/$NAME.tar.gz" "dist/$NAME.cdx.json" "dist/$NAME.attestation.jsonl"
           gh release edit "$TAG" --draft=false
-          gh release verify "$TAG"
+          # GitHub attests an immutable release asynchronously; verifying at once can find nothing yet.
+          for try in 1 2 3 4 5 6; do
+            gh release verify "$TAG" && exit 0
+            echo "Release attestation not ready (try $try of 6); waiting 10 s."
+            sleep 10
+          done
+          exit 1
