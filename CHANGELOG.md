@@ -12,7 +12,7 @@ From v2.1.0 on, releases are tagged vMAJOR.MINOR.PATCH and carry a CycloneDX SBO
 
 ## [Unreleased]
 
-## [2.1.0] - 2026-12-17
+## [2.1.0] - 2026-12-20
 
 ### Added
 
@@ -23,6 +23,7 @@ From v2.1.0 on, releases are tagged vMAJOR.MINOR.PATCH and carry a CycloneDX SBO
 
 - Security headers on every page, and a security contact at /.well-known/security.txt.
 - Signed releases: each release carries a CycloneDX SBOM and a source archive with a verifiable attestation.
+- A share button on each story row. It falls back to copying the link when the share sheet is unavailable.
 
 ### Changed
 
@@ -33,6 +34,8 @@ From v2.1.0 on, releases are tagged vMAJOR.MINOR.PATCH and carry a CycloneDX SBO
 - The feeds are kept fresh alongside the front page.
 - CVE details are looked up for the most important stories first.
 - The Data status notice says how many CVEs were not looked up.
+- The front page and feeds refresh every 30 minutes instead of every 15.
+- Headlines and inline CVE signals stay visible during data outages.
 
 ## [2.0.0] - 2026-12-09
 
@@ -51,6 +54,7 @@ From v2.1.0 on, releases are tagged vMAJOR.MINOR.PATCH and carry a CycloneDX SBO
 
 - First public release: a daily security newspaper built from 13 RSS feeds, sorted into urgency-ordered sections.
 
-[Unreleased]: https://github.com/mfkocalar/havadis/compare/v2.0...HEAD
+[Unreleased]: https://github.com/mfkocalar/havadis/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/mfkocalar/havadis/releases/tag/v2.1.0
 [2.0.0]: https://github.com/mfkocalar/havadis/releases/tag/v2.0
 [1.0.0]: https://github.com/mfkocalar/havadis/releases/tag/v1.0
