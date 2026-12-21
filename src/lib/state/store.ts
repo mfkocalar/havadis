@@ -53,6 +53,10 @@ export type HistoryRead = { meta: string | null; stories: (string | null)[]; cve
  */
 export type HistoryStore = {
   read(q: HistoryQuery): Promise<HistoryRead | null>;
+  /** One day bucket of events (event id to serialized event). The D-15 order is the caller's job: events, then state, then meta. */
+  commitEvents(day: string, events: Record<string, string>): Promise<boolean>;
+  /** Story and CVE state (id to serialized state), kept 90 days. `day` is the run's UTC YYYYMMDD; this layout does not use it. */
+  commitState(day: string, w: { stories: Record<string, string>; cves: Record<string, string> }): Promise<boolean>;
   commitMeta(value: string): Promise<boolean>;
 };
 
@@ -77,7 +81,7 @@ export const NULL_STORE: Store = {
   setMany: async () => {},
   commands: () => 0,
   writable: false,
-  history: { read: async () => null, commitMeta: async () => false },
+  history: { read: async () => null, commitEvents: async () => false, commitState: async () => false, commitMeta: async () => false },
 };
 
 export const ITEMS_RECORD_MAX_BYTES = 65536;

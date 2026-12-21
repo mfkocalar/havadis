@@ -294,6 +294,42 @@ export function createStore(
         }
       },
 
+      async commitEvents(day, events) {
+        if (!hist || !writable) return false;
+        try {
+          const key = kvHistEventKey(day);
+          if (Object.keys(events).length === 0) return true;
+          // Sequential: a failed hset never sends the expire (D-15).
+          await issue(() => hist.hset(key, events));
+          await issue(() => hist.expire(key, HIST_EVENT_TTL_SECONDS));
+          return true;
+        } catch (err) {
+          logKv("history", classifyKvError(err));
+          return false;
+        }
+      },
+
+      async commitState(day, { stories, cves }) {
+        if (!hist || !writable) return false;
+        try {
+          // `day` is unused by this layout but validated so every layout's callers are held to one contract.
+          kvHistEventKey(day);
+          for (const id of Object.keys(stories)) assertHistId(id, STORY_ID_SHAPE);
+          for (const id of Object.keys(cves)) assertHistId(id, CVE_ID_SHAPE);
+          const writes: [string, Record<string, string>][] = [
+            [KV_HIST_STORY_KEY, stories],
+            [KV_HIST_CVE_KEY, cves],
+          ];
+          await Promise.all(
+            writes.filter(([, fields]) => Object.keys(fields).length > 0).map(([key, fields]) => issue(() => hist.hsetex(key, HIST_TTL_SECONDS, fields)))
+          );
+          return true;
+        } catch (err) {
+          logKv("history", classifyKvError(err));
+          return false;
+        }
+      },
+
       async commitMeta(value) {
         if (!hist || !writable) return false;
         try {
