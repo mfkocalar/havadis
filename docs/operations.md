@@ -58,6 +58,29 @@ The hourly freshness trigger described below is separate from the [experimental 
 
 `SITE_URL` sets the public origin used for absolute links in feeds and metadata (e.g. `https://havadis-news.vercel.app`). It falls back to `http://localhost:4000`; set it in production. The crawler's contact URL points at this site's `/about` page.
 
+## Change history
+
+Havadis keeps 90 days of story and CVE change history in the existing Upstash database.
+
+### Storage decision
+
+Approved layout: hash-hsetex
+
+The maintainer approved this layout on 2026-12-21 because it is the cheapest, writes the TTL atomically, and Redis 8.4 supports it.
+
+Key families, each under the `KV_NAMESPACE` prefix:
+
+| Key | Type | Content |
+|-----|------|---------|
+| `h:meta` | string | JSON with the schema version and the time history began |
+| `h:i` | hash | One field per story, keyed by the 12-character story id |
+| `h:c` | hash | One field per CVE, keyed by the CVE id |
+| `h:ev:<YYYYMMDD>` | hash | One field per event, keyed by the 16-hex event id, one key per UTC day |
+
+State expires after 90 days: HSETEX sets a 7,776,000 second TTL on each field it writes. Event day buckets are written with HSET and a whole-key EXPIRE of 91 days (7,862,400 seconds). `h:meta` has no TTL, because it records when history began.
+
+A regeneration sends 7 history reads and up to 4 writes, so 7 to 11 commands. At 3,795 regenerations a month that is 26,565 to 41,745 commands, 5.3% to 8.3% of the 500,000-command Free allotment. With the existing 5 to 6 commands per regeneration the total is 45,540 to 64,515 a month, 9.1% to 12.9% of the allotment.
+
 ## Development
 
 | Command | What it does |
