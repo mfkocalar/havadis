@@ -259,26 +259,37 @@ export function createStore(
       async read(q) {
         if (!hist) return null;
         try {
+          // Validate everything before the first command (T-31-08).
           for (const id of q.stories) assertHistId(id, STORY_ID_SHAPE);
           for (const id of q.cves) assertHistId(id, CVE_ID_SHAPE);
+          const bucketKeys = q.days.map(kvHistEventKey);
           const [meta, stories, cves, ...buckets] = await Promise.all([
             issue(() => hist.mget(KV_HIST_META_KEY)),
             q.stories.length > 0 ? issue(() => hist.hmget(KV_HIST_STORY_KEY, ...q.stories)) : Promise.resolve([]),
             q.cves.length > 0 ? issue(() => hist.hmget(KV_HIST_CVE_KEY, ...q.cves)) : Promise.resolve([]),
-            ...q.days.map((day) => issue(() => client.hgetall(kvHistEventKey(day)))),
+            ...bucketKeys.map((key) => issue(() => client.hgetall(key))),
           ]);
+          const aligned = (reply: unknown, n: number): reply is unknown[] => Array.isArray(reply) && reply.length === n;
+          // null or undefined is an absent bucket; any other non-array reply is KV-down (D-16).
+          const absent = (v: unknown) => v === null || v === undefined;
+          if (
+            !aligned(meta, 1) ||
+            !aligned(stories, q.stories.length) ||
+            !aligned(cves, q.cves.length) ||
+            !buckets.every((b) => absent(b) || Array.isArray(b))
+          ) {
+            logKv("history", "other");
+            return null;
+          }
           const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
           const events: string[] = [];
           for (const bucket of buckets) {
             if (Array.isArray(bucket)) for (let i = 1; i < bucket.length; i += 2) if (typeof bucket[i] === "string") events.push(bucket[i]);
           }
-          return {
-            meta: str((meta as unknown[])[0]),
-            stories: (stories as unknown[]).map(str),
-            cves: (cves as unknown[]).map(str),
-            events,
-          } satisfies HistoryRead;
-        } catch {
+          return { meta: str(meta[0]), stories: stories.map(str), cves: cves.map(str), events } satisfies HistoryRead;
+        } catch (err) {
+          // A validation throw has no class of its own: it logs like any other failure, without the id (T-31-06).
+          logKv("history", classifyKvError(err));
           return null;
         }
       },
@@ -288,7 +299,8 @@ export function createStore(
         try {
           await issue(() => hist.setnx(KV_HIST_META_KEY, value));
           return true;
-        } catch {
+        } catch (err) {
+          logKv("history", classifyKvError(err));
           return false;
         }
       },
