@@ -6,6 +6,7 @@ import { unavailableSnapshot, uniqueCves } from "../enrichment/enrich.ts";
 import { orderCvesForLookup } from "../enrichment/lookupOrder.ts";
 import { fixtureArticles } from "../fixture/edition.ts";
 import { fixtureSourceViews } from "../fixture/health.ts";
+import { fixtureHistory } from "../fixture/history.ts";
 import { assessStory } from "../importance/assess.ts";
 import { type Detected, bestClaim, bestIncident, detectClaim, detectIncident } from "../importance/claims.ts";
 import { whyText } from "../importance/why.ts";
@@ -192,7 +193,7 @@ export async function getFrontPage(
 ): Promise<SectionedFrontPageResult> {
   const enabled = SOURCES.filter((s) => s.enabled);
   if (fixtureEditionEnabled()) {
-    return { ...(await buildEdition(fixtureVariant() === "empty" ? [] : fixtureArticles(now), now, NULL_STORE)), archive: [], sources: fixtureSourceViews(enabled, now) };
+    return { ...(await buildEdition(fixtureVariant() === "empty" ? [] : fixtureArticles(now), now, NULL_STORE)), archive: [], sources: fixtureSourceViews(enabled, now), ...fixtureHistory(now) };
   }
   try {
     // With no store (the KV-down path) every status is unknown (SRC-14).
