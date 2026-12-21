@@ -21,7 +21,6 @@ const mk = (id: string, cves: string[] = [], memberIds: string[] = [id]) => ({ i
 const unavailable = { state: "unavailable" } as const;
 const notListed: KevState = { state: "not-listed" };
 const listed = (added: string): KevState => ({ state: "listed", added, due: "2027-01-31", ransomware: false });
-const assessed = (exploitation: "none" | "poc" | "active"): SsvcState => ({ state: "assessed", exploitation, automatable: "no", technicalImpact: "partial" });
 const enr = (kev: KevState, ssvc: SsvcState = unavailable, epss: EpssState = { state: "no-row" }): CveEnrichment => ({ kev, epss, ssvc, cvss: unavailable });
 const detectedOf = (id: string, speaker: string, authority: boolean): [string, Detected] => [id, { claim: { speaker, authority }, incident: null, publishedAt: "2026-12-21T00:00:00.000Z", source: "x" }];
 const input = (stories: Story[], byCve: Record<string, CveEnrichment> = {}, detected: [string, Detected][] = []): HistoryInput => ({
