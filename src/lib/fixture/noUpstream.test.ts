@@ -39,6 +39,7 @@ test("getFrontPage composes the fixture edition with no request", async () => {
   const result = await getFrontPage(NOW);
   assert.equal(result.status, "ok");
   assert.ok(result.status === "ok" && result.articles.some((a) => a.title === FIXTURE_MARKER_TITLE));
+  assert.ok(result.status === "ok" && result.history.status === "ok");
   assert.equal(fetchCalls.length, 0);
 });
 
