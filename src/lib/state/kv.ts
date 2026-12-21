@@ -4,10 +4,12 @@ import { CVE_ID_SHAPE } from "../cveChips.ts";
 import type { HealthRecord } from "../ingest/health.ts";
 import {
   NULL_STORE,
+  STORY_ID_SHAPE,
   parseHealthRecord,
   parseItemsRecord,
   serializeHealthRecord,
   serializeItemsRecord,
+  type HistoryRead,
   type ItemsRecord,
   type StateSnapshot,
   type Store,
@@ -23,6 +25,13 @@ import {
  * succeeded, one HSET: at most 4 commands at any source count, and health
  * never lands without its items. Never `pipeline` or `multi`: each counts one
  * extra command (Phase 21).
+ *
+ * Change history (Phase 31, layout hash-hsetex, D-13, D-22): a string `prod:v1:h:meta`
+ * (SET NX, no TTL), two hashes `h:i` (story ids) and `h:c` (CVE ids) with a per-field 90-day
+ * TTL written by HSETEX, and one hash `h:ev:<YYYYMMDD>` per UTC day with a whole-key 91-day
+ * EXPIRE. A history read is 7 commands (MGET, HMGET x2, HGETALL x4 days); a baseline write
+ * is 1 (SET NX); a write with changes is up to 4 (HSETEX x2, HSET, EXPIRE). All of it goes
+ * through `issue()`, so the budget line counts it, and none of it uses pipeline or multi.
  *
  * Mode gate: only a production deployment writes. Previews, CI, fixture builds
  * and local runs get `NULL_STORE` and never construct a client; a local run
@@ -40,12 +49,20 @@ import {
 
 export type KvMode = "off" | "read-only" | "read-write";
 export type KvConfig = { url: string; token: string };
+/** The history commands of the approved layout (hash-hsetex). */
+export type KvHistoryClient = {
+  setnx(key: string, value: string): Promise<unknown>;
+  expire(key: string, seconds: number): Promise<unknown>;
+  hmget(key: string, ...fields: string[]): Promise<unknown>;
+  hsetex(key: string, ttlSeconds: number, fields: Record<string, string>): Promise<unknown>;
+};
+/** History methods are optional so a client without them (a loader test double) makes history unavailable. */
 export type KvClient = {
   hgetall(key: string): Promise<unknown>;
   mget(...keys: string[]): Promise<unknown>;
   hset(key: string, fields: Record<string, string>): Promise<unknown>;
   mset(entries: Record<string, string>): Promise<unknown>;
-};
+} & Partial<KvHistoryClient>;
 export type KvErrorClass = "unconfigured" | "timeout" | "network" | "other";
 
 /** Local opt-in to read production health without writing (D-08). */
@@ -61,6 +78,23 @@ export const KV_CVE_CHECK_KEY = `${KV_NAMESPACE}:cve:chk`;
 export function kvCveKey(id: string): string {
   if (typeof id !== "string" || !CVE_ID_SHAPE.test(id)) throw new Error("kv: invalid CVE id");
   return `${KV_NAMESPACE}:cve:${id}`;
+}
+/** `h:meta` records when history began and never expires (D-03). */
+export const KV_HIST_META_KEY = `${KV_NAMESPACE}:h:meta`;
+export const KV_HIST_STORY_KEY = `${KV_NAMESPACE}:h:i`;
+export const KV_HIST_CVE_KEY = `${KV_NAMESPACE}:h:c`;
+/** 90 days, per state field (HIST-04). */
+export const HIST_TTL_SECONDS = 7_776_000;
+/** 91 days, whole key, so an event bucket outlives the last state it explains. */
+export const HIST_EVENT_TTL_SECONDS = 7_862_400;
+/** The event bucket of one UTC day; anything but 8 digits never becomes part of a key (T-31-08). */
+export function kvHistEventKey(day: string): string {
+  if (typeof day !== "string" || !/^\d{8}$/.test(day)) throw new Error("kv: invalid history day");
+  return `${KV_NAMESPACE}:h:ev:${day}`;
+}
+/** Only story ids and CVE ids become hash fields (T-31-08). */
+function assertHistId(id: string, shape: RegExp): void {
+  if (typeof id !== "string" || !shape.test(id)) throw new Error("kv: invalid history id");
 }
 export const kvItemsKey = (id: string): string => `${KV_NAMESPACE}:items:${id}`;
 
@@ -86,10 +120,10 @@ export function classifyKvError(err: unknown): KvErrorClass {
   return "other";
 }
 
-const logKv = (op: "read" | "write" | "config" | "mget" | "mset", cls: KvErrorClass): void =>
+const logKv = (op: "read" | "write" | "config" | "mget" | "mset" | "history", cls: KvErrorClass): void =>
   console.warn(`kv ${JSON.stringify({ op, class: cls })}`);
 
-function defaultClient({ url, token }: KvConfig): KvClient {
+function defaultClient({ url, token }: KvConfig): KvClient & KvHistoryClient {
   const redis = new Redis({
     url,
     token,
@@ -103,8 +137,18 @@ function defaultClient({ url, token }: KvConfig): KvClient {
     mget: (...keys) => redis.mget(...keys),
     hset: (key, fields) => redis.hset(key, fields),
     mset: (entries) => redis.mset(entries),
+    setnx: (key, value) => redis.set(key, value, { nx: true }),
+    expire: (key, seconds) => redis.expire(key, seconds),
+    hmget: (key, ...fields) => redis.hmget(key, ...fields),
+    hsetex: (key, ttlSeconds, fields) => redis.hsetex(key, { expiration: { ex: ttlSeconds } }, fields),
   };
 }
+
+const hasHistory = (c: KvClient): c is KvClient & KvHistoryClient =>
+  typeof c.setnx === "function" &&
+  typeof c.expire === "function" &&
+  typeof c.hmget === "function" &&
+  typeof c.hsetex === "function";
 
 export function createStore(
   env: Env = process.env,
@@ -128,6 +172,7 @@ export function createStore(
     return NULL_STORE;
   }
 
+  const hist = hasHistory(client) ? client : null;
   let commands = 0;
   // `async` turns a synchronous throw into a rejection, so Promise.all always sees it.
   const issue = async <T>(command: () => Promise<T>): Promise<T> => {
@@ -208,6 +253,45 @@ export function createStore(
       } catch (err) {
         logKv("write", classifyKvError(err));
       }
+    },
+
+    history: {
+      async read(q) {
+        if (!hist) return null;
+        try {
+          for (const id of q.stories) assertHistId(id, STORY_ID_SHAPE);
+          for (const id of q.cves) assertHistId(id, CVE_ID_SHAPE);
+          const [meta, stories, cves, ...buckets] = await Promise.all([
+            issue(() => hist.mget(KV_HIST_META_KEY)),
+            q.stories.length > 0 ? issue(() => hist.hmget(KV_HIST_STORY_KEY, ...q.stories)) : Promise.resolve([]),
+            q.cves.length > 0 ? issue(() => hist.hmget(KV_HIST_CVE_KEY, ...q.cves)) : Promise.resolve([]),
+            ...q.days.map((day) => issue(() => client.hgetall(kvHistEventKey(day)))),
+          ]);
+          const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
+          const events: string[] = [];
+          for (const bucket of buckets) {
+            if (Array.isArray(bucket)) for (let i = 1; i < bucket.length; i += 2) if (typeof bucket[i] === "string") events.push(bucket[i]);
+          }
+          return {
+            meta: str((meta as unknown[])[0]),
+            stories: (stories as unknown[]).map(str),
+            cves: (cves as unknown[]).map(str),
+            events,
+          } satisfies HistoryRead;
+        } catch {
+          return null;
+        }
+      },
+
+      async commitMeta(value) {
+        if (!hist || !writable) return false;
+        try {
+          await issue(() => hist.setnx(KV_HIST_META_KEY, value));
+          return true;
+        } catch {
+          return false;
+        }
+      },
     },
   };
 }

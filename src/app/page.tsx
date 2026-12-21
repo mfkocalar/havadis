@@ -7,6 +7,7 @@ import { VendorSummary } from "@/components/VendorSummary";
 import { Briefing } from "@/components/Briefing";
 import { vendors, vendorOverview } from "@/lib/vendors";
 import { whyText } from "@/lib/importance/why";
+import { historyLine } from "@/lib/history/marks";
 import { Channels } from "@/components/Channels";
 
 export const metadata: Metadata = {
@@ -70,6 +71,7 @@ export default async function Home() {
           </div>
           <Briefing
             at={result.generatedAt}
+            historyLine={historyLine(result.history)}
             items={result.articles.map(a => ({
               id: a.id, ids: a.memberIds, published: Date.parse(a.publishedAt), section: a.section, importance: a.importance,
               vendors: vendors.filter(v => v.source === a.source || a.members.some(m => m.source === v.source)).map(v => v.id),

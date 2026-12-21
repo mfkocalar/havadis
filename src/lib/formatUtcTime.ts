@@ -35,3 +35,10 @@ export function formatUtcShortDateTime(iso: string): string {
   if (!Number.isFinite(date.getTime())) return "unknown time";
   return `${MONTHS[date.getUTCMonth()]} ${date.getUTCDate()}, ${date.toISOString().slice(11, 16)} UTC`;
 }
+
+/** `D Mon YYYY` (e.g. `5 Nov 2026`) for an ISO 8601 timestamp, UTC and locale-free like the formatters above. */
+export function formatUtcDay(iso: string): string {
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) return "unknown time";
+  return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
+}

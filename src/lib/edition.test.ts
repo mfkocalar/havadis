@@ -264,6 +264,15 @@ const PINNED_SHAPES: Record<
     byCve: ["cvss", "epss", "kev", "ssvc"],
     health: ["epss", "kev", "ssvc"],
   },
+  "havadis-snapshot-v9": {
+    edition: ["archive", "articles", "bulletins", "changes", "enrichment", "generatedAt", "history", "sections", "sources", "status"],
+    group: ["articles", "section"],
+    article: ["cves", "id", "importance", "importanceReason", "independentPublishers", "memberIds", "members", "mentionedCves", "publishedAt", "section", "source", "sourceTier", "sourceType", "summary", "title", "url", "why"],
+    source: ["id", "lastNewItemAt", "lastSuccessAt", "nextTryAt", "reason", "status"],
+    enrichment: ["byCve", "health"],
+    byCve: ["cvss", "epss", "kev", "ssvc"],
+    health: ["epss", "kev", "ssvc"],
+  },
 };
 
 test("schema pin: a shape change must ship with a new snapshot key (Pitfall 5)", async () => {

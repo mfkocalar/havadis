@@ -38,6 +38,24 @@ export type ItemsRecord = {
 export type StateSnapshot = { health: Map<string, HealthRecord>; items: Map<string, ItemsRecord> };
 export type StateWrites = StateSnapshot;
 
+/** The shape of storyId/articleId output: the only story ids that may become history keys or fields (T-31-08). */
+export const STORY_ID_SHAPE = /^[A-Za-z0-9_-]{12}$/;
+
+/** What one history read asks for. `days` are UTC YYYYMMDD event-bucket keys, newest first; `days[0]` is the run's own day. */
+export type HistoryQuery = { stories: readonly string[]; cves: readonly string[]; days: readonly string[] };
+/** Raw stored values; `stories` and `cves` are aligned index-for-index with the query, `events` holds every value found in the requested day buckets. */
+export type HistoryRead = { meta: string | null; stories: (string | null)[]; cves: (string | null)[]; events: string[] };
+
+/**
+ * The change-history seam (HIST-04, D-22): every layout-specific command lives behind it in
+ * `kv.ts`. A null read means "history unavailable", never empty (D-16). A commit resolves true
+ * only when every command it issued resolved; callers pass the run's UTC YYYYMMDD `day`.
+ */
+export type HistoryStore = {
+  read(q: HistoryQuery): Promise<HistoryRead | null>;
+  commitMeta(value: string): Promise<boolean>;
+};
+
 export type Store = {
   /** Null means "no state available": the caller behaves as if the store were down. */
   load(ids: readonly string[]): Promise<StateSnapshot | null>;
@@ -49,6 +67,7 @@ export type Store = {
   /** Commands issued so far, for the budget line. */
   commands(): number;
   writable: boolean;
+  history: HistoryStore;
 };
 
 export const NULL_STORE: Store = {
@@ -58,6 +77,7 @@ export const NULL_STORE: Store = {
   setMany: async () => {},
   commands: () => 0,
   writable: false,
+  history: { read: async () => null, commitMeta: async () => false },
 };
 
 export const ITEMS_RECORD_MAX_BYTES = 65536;
@@ -72,16 +92,16 @@ const REASONS: readonly ErrorReason[] = [
 ];
 const TITLE_MAX_CHARS = 1000;
 
-const isObject = (v: unknown): v is Record<string, unknown> =>
+export const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 // The ECMAScript Date range: a parsed time is always one `toSourceView` can format (CR-01).
 const MAX_DATE_MS = 8.64e15;
-const isTime = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= MAX_DATE_MS;
+export const isTime = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= MAX_DATE_MS;
 const timeOrNull = (v: unknown): number | null | undefined =>
   v === null ? null : isTime(v) ? v : undefined;
 const codePoints = (s: string): number => [...s].length;
 
-function tryParse(raw: string): unknown {
+export function tryParse(raw: string): unknown {
   try {
     return JSON.parse(raw);
   } catch {

@@ -2,12 +2,13 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { changes, morning, visit, type BriefItem } from "@/lib/briefing";
+import type { HistoryLineView } from "@/lib/history/marks";
 import { readerActions, useReaderState } from "./useReaderState";
 
 const key = "havadis:editions:v1";
 const panels = ["Morning Briefing", "What Changed"] as const;
 
-export function Briefing({ at, items, links }: { at: string; items: BriefItem[]; links: Record<string, ReactNode> }) {
+export function Briefing({ at, items, links, historyLine }: { at: string; items: BriefItem[]; links: Record<string, ReactNode>; historyLine: HistoryLineView }) {
   const { prefs, read, vendors } = useReaderState();
   const [open, setOpen] = useState<typeof panels[number] | null>(null);
   const [history, setHistory] = useState<ReturnType<typeof visit>>(null);
@@ -68,6 +69,8 @@ export function Briefing({ at, items, links }: { at: string; items: BriefItem[];
           </ol>
         </>}
       </div>
+      <p title={historyLine.title ?? undefined}
+        className={`border-t border-rule px-4 py-2 text-meta ${historyLine.available ? "text-ink-subtle" : "text-ink-muted"}`}>{historyLine.text}</p>
     </section>
   );
 }

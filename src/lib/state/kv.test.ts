@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   KV_HEALTH_KEY,
+  KV_HIST_META_KEY,
   KV_KEV_CHECK_KEY,
   KV_KEV_KEY,
   KV_NAMESPACE,
@@ -13,13 +14,18 @@ import {
   kvItemsKey,
   kvMode,
   type KvClient,
+  type KvHistoryClient,
 } from "./kv.ts";
 import { runIngest } from "../ingest/runIngest.ts";
 import type { FetchOutcome } from "../ingest/outcome.ts";
 import type { HealthRecord } from "../ingest/health.ts";
-import { parseHealthRecord, serializeHealthRecord, serializeItemsRecord, type ItemsRecord, type Store } from "./store.ts";
+import { NULL_STORE, parseHealthRecord, serializeHealthRecord, serializeItemsRecord, type ItemsRecord, type Store } from "./store.ts";
 import { makeArticle, makeSource } from "../../../test/fixtures/makeArticle.ts";
 import type { SourceConfig } from "../types.ts";
+import { buildEdition } from "../pipeline/getFrontPage.ts";
+import { serializeMeta } from "../history/record.ts";
+import { historyLine } from "../history/marks.ts";
+import { formatUtcDay } from "../formatUtcTime.ts";
 
 /**
  * The Upstash adapter behind the Store seam (SRC-11, SRC-14): the mode gate,
@@ -89,6 +95,9 @@ type FakeOpts = {
   failMset?: unknown;
   hgetallResult?: unknown;
   mgetResult?: unknown;
+  /** Rejects every history command (setnx, expire, hmget, hsetex and a history hset). */
+  failHistory?: unknown;
+  hmgetResult?: unknown;
 };
 
 function fakeKv(opts: FakeOpts = {}) {
@@ -97,13 +106,48 @@ function fakeKv(opts: FakeOpts = {}) {
   const calls: string[] = [];
   const mgetKeys: string[][] = [];
   const hgetallKeys: string[] = [];
-  const client: KvClient = {
+  // History keys (`prod:v1:h:*`) are real hashes, one per key; the health hash above ignores its key.
+  const hashes = new Map<string, Map<string, string>>();
+  const ttls = new Map<string, number>();
+  const isHist = (key: string) => key.startsWith(`${KV_NAMESPACE}:h:`);
+  const client: KvClient & KvHistoryClient = {
     async hgetall(key) {
       calls.push("hgetall");
       hgetallKeys.push(key);
       if (opts.failHgetall) throw opts.failHgetall;
       if ("hgetallResult" in opts) return opts.hgetallResult;
+      if (isHist(key)) return hashes.has(key) ? [...hashes.get(key)!].flat() : null;
       return [...hash].flat();
+    },
+    async setnx(key, value) {
+      calls.push("setnx");
+      if (opts.failHistory) throw opts.failHistory;
+      if (strings.has(key)) return null;
+      strings.set(key, value);
+      return "OK";
+    },
+    async expire(key, seconds) {
+      calls.push("expire");
+      if (opts.failHistory) throw opts.failHistory;
+      ttls.set(key, seconds);
+      return 1;
+    },
+    async hmget(key, ...fields) {
+      calls.push("hmget");
+      if (opts.failHistory) throw opts.failHistory;
+      if ("hmgetResult" in opts) return opts.hmgetResult;
+      return fields.map((f) => hashes.get(key)?.get(f) ?? null);
+    },
+    async hsetex(key, ttlSeconds, fields) {
+      calls.push("hsetex");
+      if (opts.failHistory) throw opts.failHistory;
+      const h = hashes.get(key) ?? new Map<string, string>();
+      for (const [f, v] of Object.entries(fields)) {
+        h.set(f, v);
+        ttls.set(`${key}#${f}`, ttlSeconds);
+      }
+      hashes.set(key, h);
+      return 1;
     },
     async mget(...keys) {
       calls.push("mget");
@@ -112,9 +156,16 @@ function fakeKv(opts: FakeOpts = {}) {
       if ("mgetResult" in opts) return opts.mgetResult;
       return keys.map((k) => strings.get(k) ?? null);
     },
-    async hset(_key, fields) {
+    async hset(key, fields) {
       calls.push("hset");
       if (opts.failWrite) throw opts.failWrite;
+      if (isHist(key)) {
+        if (opts.failHistory) throw opts.failHistory;
+        const h = hashes.get(key) ?? new Map<string, string>();
+        for (const [f, v] of Object.entries(fields)) h.set(f, v);
+        hashes.set(key, h);
+        return Object.keys(fields).length;
+      }
       for (const [f, v] of Object.entries(fields)) hash.set(f, v);
       return Object.keys(fields).length;
     },
@@ -126,7 +177,7 @@ function fakeKv(opts: FakeOpts = {}) {
       return "OK";
     },
   };
-  return { client, calls, hash, strings, mgetKeys, hgetallKeys };
+  return { client, calls, hash, strings, mgetKeys, hgetallKeys, hashes, ttls };
 }
 
 const never = (() => {
@@ -578,4 +629,47 @@ test("setMany: a failing MSET logs the class only and resolves", async () => {
   await store.setMany({ "prod:v1:kev": "secret feed text" });
   assert.equal(warn.mock.calls.length, 1);
   assert.equal(warn.mock.calls[0].arguments[0], 'kv {"op":"mset","class":"network"}');
+});
+
+// ---- change history (Phase 31, layout hash-hsetex) ----
+
+const HIST_NOW = Date.parse("2026-12-21T12:00:00.000Z");
+const histStory = (n: number) =>
+  makeArticle({ title: `Relay flaw CVE-2026-4000${n} exploited`, url: `https://hist.test/story-${n}`, publishedAt: new Date(HIST_NOW - HOUR).toISOString() });
+const offline = (async () => {
+  throw new Error("offline");
+}) as never;
+
+test("tracer: two production regenerations through buildEdition record one baseline and the second edition reads it back (HIST-06, D-17)", async () => {
+  const fake = fakeKv();
+  const articles = [histStory(1), histStory(2)];
+
+  const first = await buildEdition(articles, HIST_NOW, createStore(PROD, () => fake.client), { fetcher: offline });
+  assert.deepEqual(first.history, { status: "ok", baselineAt: new Date(HIST_NOW).toISOString() });
+  assert.deepEqual(first.changes, []);
+  assert.equal(fake.strings.get(KV_HIST_META_KEY), serializeMeta(HIST_NOW));
+  assert.equal(fake.calls.filter((c) => c === "setnx").length, 1);
+
+  const second = await buildEdition(articles, HIST_NOW + HOUR, createStore(PROD, () => fake.client), { fetcher: offline });
+  assert.equal(second.history.baselineAt, new Date(HIST_NOW).toISOString(), "the first baselineAt is kept");
+  assert.equal(fake.calls.filter((c) => c === "setnx").length, 1, "no second baseline write");
+  assert.equal(historyLine(second.history).text, `History since ${formatUtcDay(new Date(HIST_NOW).toISOString())}`);
+
+  const none = await buildEdition(articles, HIST_NOW, NULL_STORE, { fetcher: offline });
+  assert.equal(none.history.status, "unavailable");
+});
+
+test("a client with only the four existing methods makes history unavailable with zero commands", async () => {
+  const calls: string[] = [];
+  const client: KvClient = {
+    hgetall: async () => (calls.push("hgetall"), null),
+    mget: async () => (calls.push("mget"), []),
+    hset: async () => (calls.push("hset"), 0),
+    mset: async () => (calls.push("mset"), "OK"),
+  };
+  const store = createStore(PROD, () => client);
+  assert.equal(await store.history.read({ stories: [], cves: [], days: ["20261221"] }), null);
+  assert.equal(await store.history.commitMeta("x"), false);
+  assert.deepEqual(calls, []);
+  assert.equal(store.commands(), 0);
 });
