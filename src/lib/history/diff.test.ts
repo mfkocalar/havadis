@@ -204,7 +204,8 @@ test("the same transition at two different times gives the same ids; only at dif
   const one = deriveEvents(prev, o(NOW), false);
   const two = deriveEvents(prev, o(NOW + 5 * H), false);
   assert.deepEqual(one.events.map((e) => e.id), two.events.map((e) => e.id));
-  assert.deepEqual(one.events.map(({ at: _a, ...rest }) => rest), two.events.map(({ at: _a, ...rest }) => rest));
+  const timeless = (d: Derived) => d.events.map((e) => ({ ...e, at: 0 }));
+  assert.deepEqual(timeless(one), timeless(two));
   assert.deepEqual([...new Set(one.events.map((e) => e.at))], [NOW]);
   assert.deepEqual([...new Set(two.events.map((e) => e.at))], [NOW + 5 * H]);
 });

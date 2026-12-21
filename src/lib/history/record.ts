@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { isObject, isTime, tryParse } from "../state/store.ts";
-import type { ChangeType } from "../types.ts";
+import { CVE_ID_SHAPE } from "../cveChips.ts";
+import { STORY_ID_SHAPE, isObject, isTime, tryParse } from "../state/store.ts";
+import type { ChangeEvent, ChangeType } from "../types.ts";
 
 /** What `h:meta` stores: when history began (D-03, D-17). */
 export type HistoryMeta = { v: 1; baselineAt: number };
@@ -31,4 +32,80 @@ export function dayKey(ms: number): string {
 /** The four event-bucket days a 72 h window spans, newest first: now, now-1d, now-2d, now-3d. */
 export function historyDays(now: number): string[] {
   return [0, 1, 2, 3].map((n) => dayKey(now - n * DAY_MS));
+}
+
+/** What a stored speaker may hold, in code points; the UI shows fewer (UI-SPEC). */
+export const SPEAKER_MAX = 80;
+
+/** A speaker as stored: whitespace collapsed, trimmed, capped at SPEAKER_MAX code points (T-31-12). */
+export function cleanSpeaker(s: string): string {
+  return [...s.replace(/\s+/g, " ").trim()].slice(0, SPEAKER_MAX).join("");
+}
+
+/** A story's record: `cl` holds the authority speakers already recorded on the story id (CVE-less stories only). */
+export type StoryState = { v: 1; first: number; last: number; sig: string; cl: string[] };
+/** A CVE's ratchet: kev null = unknown, false = observed not listed, else the dateAdded; ssvc null = unknown. */
+export type CveState = {
+  v: 1;
+  first: number;
+  last: number;
+  kev: null | false | string;
+  ssvc: null | "none" | "poc" | "active";
+  cl: string[];
+};
+
+const DATE_SHAPE = /^\d{4}-\d{2}-\d{2}$/;
+/** A calendar date the KEV feed could have published. */
+export const isDateAdded = (v: unknown): v is string => typeof v === "string" && DATE_SHAPE.test(v) && Number.isFinite(Date.parse(`${v}T00:00:00.000Z`));
+const isStamp = (v: unknown): v is number => isTime(v) && Number.isInteger(v);
+const isSpeaker = (v: unknown): v is string => typeof v === "string" && [...v].length <= SPEAKER_MAX;
+const isSpeakers = (v: unknown): v is string[] => Array.isArray(v) && v.every(isSpeaker);
+const SSVC_VALUES = ["none", "poc", "active"];
+
+/** A story state, or null for anything that is not exactly one. */
+export function parseStoryState(raw: string | null): StoryState | null {
+  if (raw === null) return null;
+  const o = tryParse(raw);
+  if (!isObject(o) || o.v !== 1 || !isStamp(o.first) || !isStamp(o.last) || o.last < o.first) return null;
+  if (typeof o.sig !== "string" || !STORY_ID_SHAPE.test(o.sig) || !isSpeakers(o.cl)) return null;
+  return { v: 1, first: o.first, last: o.last, sig: o.sig, cl: [...o.cl] };
+}
+
+export function serializeStoryState(s: StoryState): string {
+  return JSON.stringify({ v: 1, first: s.first, last: s.last, sig: s.sig, cl: s.cl });
+}
+
+/** A CVE state, or null for anything that is not exactly one. */
+export function parseCveState(raw: string | null): CveState | null {
+  if (raw === null) return null;
+  const o = tryParse(raw);
+  if (!isObject(o) || o.v !== 1 || !isStamp(o.first) || !isStamp(o.last) || o.last < o.first) return null;
+  if (!(o.kev === null || o.kev === false || isDateAdded(o.kev))) return null;
+  if (!(o.ssvc === null || (typeof o.ssvc === "string" && SSVC_VALUES.includes(o.ssvc))) || !isSpeakers(o.cl)) return null;
+  return { v: 1, first: o.first, last: o.last, kev: o.kev, ssvc: o.ssvc as CveState["ssvc"], cl: [...o.cl] };
+}
+
+export function serializeCveState(s: CveState): string {
+  return JSON.stringify({ v: 1, first: s.first, last: s.last, kev: s.kev, ssvc: s.ssvc, cl: s.cl });
+}
+
+const CHANGE_TYPES: readonly ChangeType[] = ["first", "kev", "ssvc-poc", "ssvc-active", "claim"];
+
+const factOk = (t: ChangeType, f: string): boolean =>
+  t === "first" ? f === "" : t === "kev" ? isDateAdded(f) : t === "ssvc-poc" ? f === "poc" : t === "ssvc-active" ? f === "active" : isSpeaker(f);
+
+/** A change event, or null for anything that is not exactly one; the id must equal eventId(t, s, f) (T-31-09). */
+export function parseChangeEvent(raw: string | null): ChangeEvent | null {
+  if (raw === null) return null;
+  const o = tryParse(raw);
+  if (!isObject(o) || typeof o.t !== "string" || !CHANGE_TYPES.includes(o.t as ChangeType)) return null;
+  const t = o.t as ChangeType;
+  if (typeof o.s !== "string" || !(CVE_ID_SHAPE.test(o.s) || STORY_ID_SHAPE.test(o.s))) return null;
+  if (typeof o.f !== "string" || !factOk(t, o.f) || !isStamp(o.at)) return null;
+  if (typeof o.id !== "string" || o.id !== eventId(t, o.s, o.f)) return null;
+  return { id: o.id, t, s: o.s, f: o.f, at: o.at };
+}
+
+export function serializeChangeEvent(e: ChangeEvent): string {
+  return JSON.stringify({ id: e.id, t: e.t, s: e.s, f: e.f, at: e.at });
 }

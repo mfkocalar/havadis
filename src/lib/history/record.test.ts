@@ -58,8 +58,7 @@ test("parseStoryState rejects anything that is not exactly a valid record", () =
   bad({ ...story, cl: "Microsoft" });
   bad({ ...story, cl: [1] });
   bad({ ...story, cl: ["x".repeat(SPEAKER_MAX + 1)] });
-  const { cl: _cl, ...noCl } = story;
-  bad(noCl);
+  bad({ ...story, cl: undefined });
 });
 
 test("parseCveState rejects bad kev, ssvc, times and cl", () => {
