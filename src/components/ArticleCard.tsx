@@ -7,7 +7,8 @@ import { SourceTierBadge } from "@/components/SourceTierBadge";
 import { SourceTypeLabel } from "@/components/SourceTypeLabel";
 import { CveSignalRun, SignalTagView } from "@/components/CveChips";
 import { planAlsoReported } from "@/lib/alsoReported";
-import { CVE_LINK_CLASSES, IMPORTANCE_TAG_CLASSES } from "@/lib/cveChipStyles";
+import { CVE_LINK_CLASSES, IMPORTANCE_TAG_CLASSES, SEVERITY_TAG_CLASSES } from "@/lib/cveChipStyles";
+import { NO_MARKS, type RowMarks } from "@/lib/history/marks";
 import { epssPercent, planSignalTags, signalCell, type SignalContext, type SignalTag } from "@/lib/signalTags";
 import { nvdUrl, planMentionedCves } from "@/lib/cveChips";
 import type { CveEnrichment, Story, StoryMember, WhyRun } from "@/lib/types";
@@ -105,10 +106,12 @@ export function ArticleCard({
   article,
   byCve,
   signals,
+  marks = NO_MARKS,
 }: {
   article: Story;
   byCve?: Readonly<Record<string, CveEnrichment>>;
   signals: SignalContext;
+  marks?: RowMarks;
 }) {
   const titleId = `title-${article.id}`;
   const detailId = `detail-${article.id}`;
@@ -181,6 +184,17 @@ export function ArticleCard({
               </>
             ) : null}
           </p>
+          {/* Home page only (D-05). Speaker text is a React text child and nothing else (T-31-13). Visible at every breakpoint. */}
+          {marks.marks.length > 0 ? (
+            <div data-change-marks="" className="mt-1 flex flex-wrap items-center gap-2 [&_[data-change-mark]]:h-auto [&_[data-change-mark]]:min-h-5 [&_[data-change-mark]]:whitespace-normal">
+              {marks.marks.map((m) => (
+                <span key={m.key} data-change-mark={m.kind} title={m.title} className={SEVERITY_TAG_CLASSES}>
+                  {m.text}
+                </span>
+              ))}
+              {marks.more > 0 ? <span className="text-meta text-ink-muted">{`+${marks.more} more`}</span> : null}
+            </div>
+          ) : null}
           {/* The tags may wrap here: a dated "Exploited · KEV" tag is 184 px wide, more than the cell has at 320 px (WCAG 1.4.10). */}
           {inlineSignals.length > 0 ? (
             <div data-inline-signals="" className="mt-1 flex flex-wrap items-center gap-2 [&_[data-signal-tag]]:h-auto [&_[data-signal-tag]]:min-h-5 [&_[data-signal-tag]]:whitespace-normal md:in-[[data-view=table]]:hidden">
