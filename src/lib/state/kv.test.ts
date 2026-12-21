@@ -673,3 +673,97 @@ test("a client with only the four existing methods makes history unavailable wit
   assert.deepEqual(calls, []);
   assert.equal(store.commands(), 0);
 });
+
+// ---- history failure handling (D-16, T-31-05, T-31-06, T-31-08) ----
+
+const SID_A = "AAAAAAAAAAAA";
+const SID_B = "BBBBBBBBBBBB";
+const DAYS = ["20261221", "20261220", "20261219", "20261218"];
+const timeoutError = Object.assign(new Error("secret https://kv.invalid feed title"), { name: "TimeoutError" });
+
+function warnSpy() {
+  const lines: string[] = [];
+  mock.method(console, "warn", (line: unknown) => void lines.push(String(line)));
+  return lines;
+}
+
+test("history failure: read sends the hash-hsetex commands and returns aligned arrays (a)", async () => {
+  const fake = fakeKv();
+  fake.hashes.set(`${KV_NAMESPACE}:h:i`, new Map([[SID_B, "state-b"]]));
+  fake.hashes.set(`${KV_NAMESPACE}:h:ev:20261220`, new Map([["e1", "ev-1"]]));
+  fake.strings.set(KV_HIST_META_KEY, "meta");
+  const store = createStore(PROD, () => fake.client);
+  const read = await store.history.read({ stories: [SID_A, SID_B], cves: ["CVE-2026-40001"], days: DAYS });
+  assert.deepEqual(read, { meta: "meta", stories: [null, "state-b"], cves: [null], events: ["ev-1"] });
+  assert.deepEqual([...fake.calls].sort(), ["hgetall", "hgetall", "hgetall", "hgetall", "hmget", "hmget", "mget"]);
+  assert.equal(store.commands(), 7);
+
+  const empty = fakeKv();
+  const none = await createStore(PROD, () => empty.client).history.read({ stories: [], cves: [], days: DAYS });
+  assert.deepEqual(none, { meta: null, stories: [], cves: [], events: [] });
+  assert.ok(!empty.calls.includes("hmget"), "no HMGET for an empty list");
+});
+
+test("history failure: a TimeoutError resolves null and logs exactly the fixed timeout line (b)", async () => {
+  const lines = warnSpy();
+  const store = createStore(PROD, () => fakeKv({ failHistory: timeoutError }).client);
+  assert.equal(await store.history.read({ stories: [SID_A], cves: [], days: DAYS }), null);
+  assert.deepEqual(lines, ['kv {"op":"history","class":"timeout"}']);
+});
+
+test("history failure: a malformed reply resolves null and logs class other; a null bucket has no events (c)", async () => {
+  for (const opts of [
+    { mgetResult: "nope" },
+    { mgetResult: [] },
+    { hmgetResult: { [SID_A]: "x" } },
+    { hmgetResult: ["a", "b"] },
+    { hgetallResult: "nope" },
+    { hgetallResult: { f: "v" } },
+  ]) {
+    const lines = warnSpy();
+    const store = createStore(PROD, () => fakeKv(opts).client);
+    assert.equal(await store.history.read({ stories: [SID_A], cves: [], days: DAYS }), null, JSON.stringify(opts));
+    assert.deepEqual(lines, ['kv {"op":"history","class":"other"}'], JSON.stringify(opts));
+    mock.restoreAll();
+  }
+  const fresh = createStore(PROD, () => fakeKv({ hgetallResult: null }).client);
+  assert.deepEqual((await fresh.history.read({ stories: [], cves: [], days: DAYS }))?.events, []);
+});
+
+test("history failure: an invalid id or day never reaches the client (d)", async () => {
+  for (const q of [
+    { stories: ["short"], cves: [], days: DAYS },
+    { stories: [SID_A], cves: ["cve-2026-1"], days: DAYS },
+    { stories: [SID_A], cves: [], days: ["2026-12-21"] },
+    { stories: ["a:b:c:d:e:f:g"], cves: [], days: DAYS },
+  ]) {
+    const fake = fakeKv();
+    const store = createStore(PROD, () => fake.client);
+    assert.equal(await store.history.read(q), null);
+    assert.deepEqual(fake.calls, []);
+    assert.equal(store.commands(), 0);
+  }
+});
+
+test("history failure: commitMeta sends setnx, treats an NX no-op as success, and reports a rejection (g)", async () => {
+  const fake = fakeKv();
+  const store = createStore(PROD, () => fake.client);
+  assert.equal(await store.history.commitMeta("first"), true);
+  assert.equal(await store.history.commitMeta("second"), true, "an NX reply that set nothing is still success");
+  assert.equal(fake.strings.get(KV_HIST_META_KEY), "first");
+  assert.deepEqual(fake.calls, ["setnx", "setnx"]);
+
+  const lines = warnSpy();
+  const down = createStore(PROD, () => fakeKv({ failHistory: timeoutError }).client);
+  assert.equal(await down.history.commitMeta("x"), false);
+  assert.deepEqual(lines, ['kv {"op":"history","class":"timeout"}']);
+  mock.restoreAll();
+
+  const ro = fakeKv();
+  const readOnly = createStore(
+    { KV_REST_API_URL: "https://kv.invalid", KV_REST_API_READ_ONLY_TOKEN: "t-ro", [KV_READ_OPT_IN]: "1" },
+    () => ro.client
+  );
+  assert.equal(await readOnly.history.commitMeta("x"), false);
+  assert.deepEqual(ro.calls, []);
+});
