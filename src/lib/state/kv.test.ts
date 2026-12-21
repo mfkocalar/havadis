@@ -767,3 +767,81 @@ test("history failure: commitMeta sends setnx, treats an NX no-op as success, an
   assert.equal(await readOnly.history.commitMeta("x"), false);
   assert.deepEqual(ro.calls, []);
 });
+
+// ---- history writes (HIST-04, D-13, D-15) ----
+
+const EVENT_DAY = "20261221";
+const readOnlyEnv = { KV_REST_API_URL: "https://kv.invalid", KV_REST_API_READ_ONLY_TOKEN: "t-ro", [KV_READ_OPT_IN]: "1" };
+
+test("commitEvents sends hset then expire 7862400 on the day bucket", async () => {
+  const fake = fakeKv();
+  const store = createStore(PROD, () => fake.client);
+  assert.equal(await store.history.commitEvents(EVENT_DAY, { e1: "v1", e2: "v2" }), true);
+  assert.deepEqual(fake.calls, ["hset", "expire"]);
+  const key = `${KV_NAMESPACE}:h:ev:${EVENT_DAY}`;
+  assert.deepEqual([...fake.hashes.get(key)!], [["e1", "v1"], ["e2", "v2"]]);
+  assert.equal(fake.ttls.get(key), 7_862_400);
+  assert.equal(store.commands(), 2);
+});
+
+test("commitEvents: a failed hset sends no expire and resolves false; an empty map sends nothing", async () => {
+  const lines = warnSpy();
+  const failing = fakeKv({ failWrite: timeoutError });
+  assert.equal(await createStore(PROD, () => failing.client).history.commitEvents(EVENT_DAY, { e1: "v1" }), false);
+  assert.deepEqual(failing.calls, ["hset"]);
+  assert.deepEqual(lines, ['kv {"op":"history","class":"timeout"}']);
+
+  const empty = fakeKv();
+  assert.equal(await createStore(PROD, () => empty.client).history.commitEvents(EVENT_DAY, {}), true);
+  assert.deepEqual(empty.calls, []);
+});
+
+test("commitEvents: read-only mode and an invalid day send nothing and resolve false", async () => {
+  const ro = fakeKv();
+  assert.equal(await createStore(readOnlyEnv, () => ro.client).history.commitEvents(EVENT_DAY, { e1: "v1" }), false);
+  assert.deepEqual(ro.calls, []);
+  const bad = fakeKv();
+  assert.equal(await createStore(PROD, () => bad.client).history.commitEvents("2026-12-21", { e1: "v1" }), false);
+  assert.deepEqual(bad.calls, []);
+});
+
+test("commitState sends one hsetex per non-empty hash with the 90-day TTL", async () => {
+  const fake = fakeKv();
+  const store = createStore(PROD, () => fake.client);
+  assert.equal(await store.history.commitState(EVENT_DAY, { stories: { [SID_A]: "s" }, cves: { "CVE-2026-40001": "c" } }), true);
+  assert.deepEqual(fake.calls, ["hsetex", "hsetex"]);
+  assert.equal(fake.ttls.get(`${KV_NAMESPACE}:h:i#${SID_A}`), 7_776_000);
+  assert.equal(fake.ttls.get(`${KV_NAMESPACE}:h:c#CVE-2026-40001`), 7_776_000);
+  assert.equal(fake.hashes.get(`${KV_NAMESPACE}:h:i`)!.get(SID_A), "s");
+
+  const onlyCves = fakeKv();
+  assert.equal(await createStore(PROD, () => onlyCves.client).history.commitState(EVENT_DAY, { stories: {}, cves: { "CVE-2026-40001": "c" } }), true);
+  assert.deepEqual(onlyCves.calls, ["hsetex"]);
+  const nothing = fakeKv();
+  assert.equal(await createStore(PROD, () => nothing.client).history.commitState(EVENT_DAY, { stories: {}, cves: {} }), true);
+  assert.deepEqual(nothing.calls, []);
+});
+
+test("commitState resolves false when a command rejects, and false with zero commands when read-only or given an invalid id", async () => {
+  const lines = warnSpy();
+  const down = fakeKv({ failHistory: timeoutError });
+  assert.equal(await createStore(PROD, () => down.client).history.commitState(EVENT_DAY, { stories: { [SID_A]: "s" }, cves: {} }), false);
+  assert.deepEqual(lines, ['kv {"op":"history","class":"timeout"}']);
+
+  const ro = fakeKv();
+  assert.equal(await createStore(readOnlyEnv, () => ro.client).history.commitState(EVENT_DAY, { stories: { [SID_A]: "s" }, cves: {} }), false);
+  assert.deepEqual(ro.calls, []);
+
+  const invalid: { stories: Record<string, string>; cves: Record<string, string> }[] = [
+    { stories: { short: "s" }, cves: {} },
+    { stories: { [SID_A]: "s" }, cves: { "not-a-cve": "c" } },
+  ];
+  for (const w of invalid) {
+    const bad = fakeKv();
+    assert.equal(await createStore(PROD, () => bad.client).history.commitState(EVENT_DAY, w), false);
+    assert.deepEqual(bad.calls, [], "validation runs before the first command");
+  }
+  const badDay = fakeKv();
+  assert.equal(await createStore(PROD, () => badDay.client).history.commitState("x", { stories: { [SID_A]: "s" }, cves: {} }), false);
+  assert.deepEqual(badDay.calls, []);
+});
