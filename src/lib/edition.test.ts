@@ -431,3 +431,17 @@ test("editionCacheKey: production is the bare schema key, every other environmen
   ];
   for (const [env, expected] of table) assert.equal(editionCacheKey(env), expected);
 });
+
+test("produceEdition logs hEv and hSt from the edition's changes and history (D-19)", async (t) => {
+  const info = t.mock.method(console, "info", () => {});
+  const composed = compose([makeArticle({ publishedAt: new Date(NOW - HOUR).toISOString() })], NOW);
+  const at = Date.parse(composed.generatedAt);
+  const ev = (id: string, when: number) => ({ id, t: "kev" as const, s: id, f: "2026-09-23", at: when });
+  const changes = [ev("a", at), ev("b", at), ev("c", at - HOUR)];
+  const earlier = new Date(at - 24 * HOUR).toISOString();
+  await produceEdition(NOW, async () => ({ ...composed, changes, history: { status: "ok", baselineAt: earlier } }));
+  await produceEdition(NOW, async () => ({ ...composed, changes: [], history: { status: "ok", baselineAt: composed.generatedAt } }));
+  await produceEdition(NOW, async () => ({ ...composed, changes: [], history: { status: "unavailable", baselineAt: null } }));
+  const lines = budgetLinesOf(info);
+  assert.deepStrictEqual(lines.map((l) => [l?.hEv, l?.hSt]), [[2, "ok"], [0, "baseline"], [0, "unavailable"]]);
+});
