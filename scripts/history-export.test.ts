@@ -20,22 +20,25 @@ const READ_ONLY = { HAVADIS_KV_READ: "1", KV_REST_API_URL: URL_VALUE, KV_REST_AP
 const STUB = `
 import { appendFileSync, readFileSync } from "node:fs";
 const data = JSON.parse(readFileSync(process.env.STUB_DATA, "utf8"));
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const flat = (k) => [...Object.entries(data.hashes[k] ?? {})].flat();
+function answer(args) {
+  const name = String(args[0]).toLowerCase();
+  appendFileSync(process.env.STUB_LOG, name + "\\n");
+  if (data.refuse === name) return { error: "NOPERM no permissions to run the command" };
+  if (name === "mget") return { result: args.slice(1).map((k) => data.strings[String(k)] ?? null) };
+  if (name === "hscan") return { result: ["0", flat(String(args[1]))] };
+  if (name === "hgetall") return { result: flat(String(args[1])) };
+  throw new Error("stub: unexpected command " + name);
+}
 globalThis.fetch = async (input, init) => {
   const url = typeof input === "string" ? input : input.url ?? String(input);
   if (new URL(url).host !== "fake-kv.example.invalid") throw new Error("stub: unexpected host");
-  const [cmd, key] = JSON.parse(init.body).map(String);
-  const name = cmd.toLowerCase();
-  appendFileSync(process.env.STUB_LOG, name + "\\n");
-  if (data.refuse === name) {
-    return new Response(JSON.stringify({ error: "NOPERM no permissions to run the command" }), { status: 400, headers: { "content-type": "application/json" } });
-  }
-  const flat = (k) => [...Object.entries(data.hashes[k] ?? {})].flat();
-  let result;
-  if (name === "mget") result = JSON.parse(init.body).slice(1).map((k) => data.strings[k] ?? null);
-  else if (name === "hscan") result = ["0", flat(key)];
-  else if (name === "hgetall") result = flat(key);
-  else throw new Error("stub: unexpected command " + name);
-  return new Response(JSON.stringify({ result }), { status: 200, headers: { "content-type": "application/json" } });
+  const body = JSON.parse(init.body);
+  // The SDK batches same-tick commands into one pipeline request: an array of commands.
+  if (Array.isArray(body[0])) return json(body.map(answer));
+  const r = answer(body);
+  return json(r, r.error ? 400 : 200);
 };
 `;
 
@@ -56,7 +59,7 @@ function run(env: Record<string, string>, args: string[] | null, extra: { preloa
     childEnv.STUB_LOG = log;
   }
   nodeArgs.push(SCRIPT, ...(args ?? ["--out", out]));
-  const r = spawnSync("node", nodeArgs, { env: childEnv, encoding: "utf8", timeout: 20_000 });
+  const r = spawnSync("node", nodeArgs, { env: childEnv as NodeJS.ProcessEnv, encoding: "utf8", timeout: 20_000 });
   return { ...r, out, dir, log, text: `${r.stdout}${r.stderr}` };
 }
 
