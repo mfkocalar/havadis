@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -18,8 +18,19 @@ const RW_TOKEN = "faketoken-31-rw";
 const READ_ONLY = { HAVADIS_KV_READ: "1", KV_REST_API_URL: URL_VALUE, KV_REST_API_READ_ONLY_TOKEN: RO_TOKEN };
 
 const STUB = `
-import { appendFileSync, readFileSync } from "node:fs";
+import fs, { appendFileSync, readFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 const data = JSON.parse(readFileSync(process.env.STUB_DATA, "utf8"));
+if (data.failWrite) {
+  // A write that lands 5 bytes and then fails, as a full disk would.
+  const real = fs.writeFileSync;
+  fs.writeFileSync = (target, body, options) => {
+    if (options?.flag === "a") return real(target, body, options); // appendFileSync (the stub log) lands here
+    real(target, String(body).slice(0, 5), options);
+    throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" });
+  };
+  syncBuiltinESMExports();
+}
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const flat = (k) => [...Object.entries(data.hashes[k] ?? {})].flat();
 function answer(args) {
@@ -148,4 +159,15 @@ test("a refused listing command exits 1 with one readable message and writes no 
   assert.equal(existsSync(r.out), false);
   secretsAbsent(r.text);
   assert.ok(!r.text.includes("NOPERM"), "no Upstash error text is echoed");
+});
+
+test("a failed write leaves no file at the output path and a retry under the same name succeeds", () => {
+  const failed = run(READ_ONLY, null, { preload: { data: { ...SEEDED, failWrite: true } } });
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /export failed: the file could not be written/);
+  assert.equal(existsSync(failed.out), false, "no partial file at the output path");
+  assert.deepEqual(readdirSync(failed.dir).sort(), ["commands.log", "data.json", "stub.mjs"], "no temp file left behind");
+  const retry = run(READ_ONLY, ["--out", failed.out], { preload: { data: SEEDED } });
+  assert.equal(retry.status, 0, retry.text);
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(failed.out, "utf8")).stories).sort(), ["AAAAAAAAAAAA", "BBBBBBBBBBBB"]);
 });
