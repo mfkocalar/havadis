@@ -34,6 +34,13 @@ export function Briefing({ at, items, links, historyLine }: { at: string; items:
   const updates = previous ? changes(items, previous) : [];
   const brief = open === panels[0];
   const rows = brief ? morning(items, read, prefs.sections, vendors).map(item => ({ item, label: "" })) : updates;
+  const historyP = (place: string) => (
+    <p title={historyLine.title ?? undefined}
+      className={`${place} text-meta leading-snug ${historyLine.available ? "text-ink-subtle" : "text-ink-muted"}`}>
+      {historyLine.text}
+      {historyLine.title ? <span className="sr-only">{`. ${historyLine.title}`}</span> : null}
+    </p>
+  );
   return (
     <section aria-label="Daily briefing" className="my-2 rounded-xl bg-surface text-meta text-ink-muted">
       <div className="flex flex-wrap items-center gap-x-1 px-1 sm:gap-x-3">
@@ -49,15 +56,12 @@ export function Briefing({ at, items, links, historyLine }: { at: string; items:
             <span aria-hidden="true" className="hidden sm:inline">{open === name ? "−" : "+"}</span>
           </button>
         ))}
-        {/* Beside the tabs, not under them: a separate row pushed the first headline below the fold. */}
-        <p title={historyLine.title ?? undefined}
-          className={`w-full px-3 pb-1 text-meta leading-snug sm:ml-auto sm:w-auto sm:pb-0 ${historyLine.available ? "text-ink-subtle" : "text-ink-muted"}`}>
-          {historyLine.text}
-          {historyLine.title ? <span className="sr-only">{`. ${historyLine.title}`}</span> : null}
-        </p>
+        {/* Beside the tabs from sm up; below sm any extra row pushes the first headline below the fold, so it moves into the open panel. */}
+        {historyP("hidden px-3 sm:ml-auto sm:block")}
       </div>
       <div id="briefing-content" hidden={!open} className="border-t border-rule px-4 py-3">
         {open && <>
+          {historyP("mb-2 sm:hidden")}
           <p role="status">{brief
             ? rows.length ? "Up to five unread stories. Critical stories come first, followed by your selected topics and vendors." : "You’ve read every story in this edition."
             : previous ? `${updates.length ? "New stories and priority changes" : "No new stories or priority changes"} in this edition since ${new Date(previous.at).toUTCString()}.`
