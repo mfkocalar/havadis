@@ -17,10 +17,11 @@ export function historyLine(history: EditionHistory): HistoryLineView {
 }
 
 export type ChangeMarkView = { kind: "kev" | "ssvc-active" | "ssvc-poc" | "claim"; text: string; title: string; key: string };
-export type RowMarks = { marks: ChangeMarkView[]; more: number };
+/** `rest` is the marks past the visible two, for text that cannot see the "+N more" count (WR-03). */
+export type RowMarks = { marks: ChangeMarkView[]; more: number; rest: ChangeMarkView[] };
 
 /** No marks: unavailable history, no events, or a row with none in the window. */
-export const NO_MARKS: RowMarks = Object.freeze({ marks: Object.freeze([]) as unknown as ChangeMarkView[], more: 0 });
+export const NO_MARKS: RowMarks = Object.freeze({ marks: Object.freeze([]) as unknown as ChangeMarkView[], more: 0, rest: Object.freeze([]) as unknown as ChangeMarkView[] });
 
 /** Most visible characters of a speaker in a mark, ellipsis included. */
 export const MARK_SPEAKER_MAX = 40;
@@ -63,7 +64,7 @@ export function changeMarks(
       return b.e.at - a.e.at || (a.speaker < b.speaker ? -1 : a.speaker > b.speaker ? 1 : 0);
     });
   if (all.length === 0) return NO_MARKS;
-  const marks = all.slice(0, MAX_SHOWN).map((g): ChangeMarkView => {
+  const view = (g: (typeof all)[number]): ChangeMarkView => {
     const chars = [...g.speaker];
     const shown = chars.length === 0 ? "reported by source" : chars.length > MARK_SPEAKER_MAX ? `${chars.slice(0, MARK_SPEAKER_MAX - 1).join("")}…` : g.speaker;
     const label = g.kind === "claim" ? shown : KIND_LABEL[g.kind];
@@ -74,6 +75,7 @@ export function changeMarks(
       title: `First recorded ${when}${CVE_ID_SHAPE.test(g.e.s) ? ` for ${g.e.s}` : ""}`,
       key: g.key,
     };
-  });
-  return { marks, more: all.length - marks.length };
+  };
+  const rest = all.slice(MAX_SHOWN).map(view);
+  return { marks: all.slice(0, MAX_SHOWN).map(view), more: rest.length, rest };
 }

@@ -190,9 +190,15 @@ export function ArticleCard({
               {marks.marks.map((m) => (
                 <span key={m.key} data-change-mark={m.kind} title={m.title} className={SEVERITY_TAG_CLASSES}>
                   {m.text}
+                  <span className="sr-only">{`. ${m.title}`}</span>
                 </span>
               ))}
-              {marks.more > 0 ? <span className="text-meta text-ink-muted">{`+${marks.more} more`}</span> : null}
+              {marks.more > 0 ? (
+                <span className="text-meta text-ink-muted">
+                  {`+${marks.more} more`}
+                  <span className="sr-only">{`: ${marks.rest.map((m) => `${m.text}. ${m.title}`).join("; ")}`}</span>
+                </span>
+              ) : null}
             </div>
           ) : null}
           {/* The tags may wrap here: a dated "Exploited · KEV" tag is 184 px wide, more than the cell has at 320 px (WCAG 1.4.10). */}

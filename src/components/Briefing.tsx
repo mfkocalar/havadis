@@ -51,7 +51,10 @@ export function Briefing({ at, items, links, historyLine }: { at: string; items:
         ))}
         {/* Beside the tabs, not under them: a separate row pushed the first headline below the fold. */}
         <p title={historyLine.title ?? undefined}
-          className={`w-full px-3 pb-1 text-meta leading-snug sm:ml-auto sm:w-auto sm:pb-0 ${historyLine.available ? "text-ink-subtle" : "text-ink-muted"}`}>{historyLine.text}</p>
+          className={`w-full px-3 pb-1 text-meta leading-snug sm:ml-auto sm:w-auto sm:pb-0 ${historyLine.available ? "text-ink-subtle" : "text-ink-muted"}`}>
+          {historyLine.text}
+          {historyLine.title ? <span className="sr-only">{`. ${historyLine.title}`}</span> : null}
+        </p>
       </div>
       <div id="briefing-content" hidden={!open} className="border-t border-rule px-4 py-3">
         {open && <>

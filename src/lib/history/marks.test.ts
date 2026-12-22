@@ -126,6 +126,8 @@ test("changeMarks: ordering and the +N more count", () => {
   const r = changeMarks(OK, all, story, GEN);
   assert.deepEqual(r.marks.map((m) => m.kind), ["kev", "ssvc-active"]);
   assert.equal(r.more, 3);
+  assert.deepEqual(r.rest.map((m) => m.kind), ["ssvc-poc", "claim", "claim"], "the omitted marks stay available as text (WR-03)");
+  assert.ok(r.rest.every((m) => m.title.startsWith("First recorded ")));
 
   const r2 = changeMarks(OK, [all[0], all[1], all[3]], story, GEN);
   assert.deepEqual(r2.marks.map((m) => m.text), ["Newly exploited · SSVC active", "Newly exploited · New"]);
