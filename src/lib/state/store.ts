@@ -46,6 +46,14 @@ export type HistoryQuery = { stories: readonly string[]; cves: readonly string[]
 /** Raw stored values; `stories` and `cves` are aligned index-for-index with the query, `events` holds every value found in the requested day buckets. */
 export type HistoryRead = { meta: string | null; stories: (string | null)[]; cves: (string | null)[]; events: string[] };
 
+/** Every stored history record as raw strings; `events` is keyed by UTC YYYYMMDD, then by event id. Only the maintainer export reads it. */
+export type HistoryDump = {
+  meta: string | null;
+  stories: Record<string, string>;
+  cves: Record<string, string>;
+  events: Record<string, Record<string, string>>;
+};
+
 /**
  * The change-history seam (HIST-04, D-22): every layout-specific command lives behind it in
  * `kv.ts`. A null read means "history unavailable", never empty (D-16). A commit resolves true
@@ -58,6 +66,12 @@ export type HistoryStore = {
   /** Story and CVE state (id to serialized state), kept 90 days. `day` is the run's UTC YYYYMMDD; this layout does not use it. */
   commitState(day: string, w: { stories: Record<string, string>; cves: Record<string, string> }): Promise<boolean>;
   commitMeta(value: string): Promise<boolean>;
+  /**
+   * Lists every stored record plus the event buckets of `days` (UTC YYYYMMDD). For the maintainer
+   * export only (D-14): it never runs on the request path and works with the read-only token.
+   * Null on any failure or an unfinished scan, never a partial dump.
+   */
+  dump(days: readonly string[]): Promise<HistoryDump | null>;
 };
 
 export type Store = {
@@ -81,7 +95,7 @@ export const NULL_STORE: Store = {
   setMany: async () => {},
   commands: () => 0,
   writable: false,
-  history: { read: async () => null, commitEvents: async () => false, commitState: async () => false, commitMeta: async () => false },
+  history: { read: async () => null, commitEvents: async () => false, commitState: async () => false, commitMeta: async () => false, dump: async () => null },
 };
 
 export const ITEMS_RECORD_MAX_BYTES = 65536;

@@ -9,6 +9,7 @@ import {
   parseItemsRecord,
   serializeHealthRecord,
   serializeItemsRecord,
+  type HistoryDump,
   type HistoryRead,
   type ItemsRecord,
   type StateSnapshot,
@@ -32,6 +33,8 @@ import {
  * EXPIRE. A history read is 7 commands (MGET, HMGET x2, HGETALL x4 days); a baseline write
  * is 1 (SET NX); a write with changes is up to 4 (HSETEX x2, HSET, EXPIRE). All of it goes
  * through `issue()`, so the budget line counts it, and none of it uses pipeline or multi.
+ * `history.dump` (maintainer export only, read-only token) lists h:i and h:c with HSCAN and
+ * reads event buckets with HGETALL; it is never called on the request path.
  *
  * Mode gate: only a production deployment writes. Previews, CI, fixture builds
  * and local runs get `NULL_STORE` and never construct a client; a local run
@@ -55,6 +58,7 @@ export type KvHistoryClient = {
   expire(key: string, seconds: number): Promise<unknown>;
   hmget(key: string, ...fields: string[]): Promise<unknown>;
   hsetex(key: string, ttlSeconds: number, fields: Record<string, string>): Promise<unknown>;
+  hscan(key: string, cursor: string, count: number): Promise<unknown>;
 };
 /** History methods are optional so a client without them (a loader test double) makes history unavailable. */
 export type KvClient = {
@@ -96,6 +100,9 @@ export function kvHistEventKey(day: string): string {
 function assertHistId(id: string, shape: RegExp): void {
   if (typeof id !== "string" || !shape.test(id)) throw new Error("kv: invalid history id");
 }
+/** A scan that has not returned to cursor 0 after this many calls is a cycle, not a listing (T-31-21). */
+const SCAN_MAX_ITERATIONS = 10_000;
+const SCAN_COUNT = 1000;
 export const kvItemsKey = (id: string): string => `${KV_NAMESPACE}:items:${id}`;
 
 type Env = Record<string, string | undefined>;
@@ -141,6 +148,7 @@ function defaultClient({ url, token }: KvConfig): KvClient & KvHistoryClient {
     expire: (key, seconds) => redis.expire(key, seconds),
     hmget: (key, ...fields) => redis.hmget(key, ...fields),
     hsetex: (key, ttlSeconds, fields) => redis.hsetex(key, { expiration: { ex: ttlSeconds } }, fields),
+    hscan: (key, cursor, count) => redis.hscan(key, cursor, { count }),
   };
 }
 
@@ -148,7 +156,8 @@ const hasHistory = (c: KvClient): c is KvClient & KvHistoryClient =>
   typeof c.setnx === "function" &&
   typeof c.expire === "function" &&
   typeof c.hmget === "function" &&
-  typeof c.hsetex === "function";
+  typeof c.hsetex === "function" &&
+  typeof c.hscan === "function";
 
 export function createStore(
   env: Env = process.env,
@@ -327,6 +336,54 @@ export function createStore(
         } catch (err) {
           logKv("history", classifyKvError(err));
           return false;
+        }
+      },
+
+      async dump(days) {
+        if (!hist) return null;
+        // No `writable` check: the export runs with the read-only token (D-14). Reads only.
+        try {
+          const bucketKeys = days.map(kvHistEventKey);
+          const malformed = () => new Error("kv: malformed history reply");
+          const fieldsOf = async (key: string): Promise<Record<string, string>> => {
+            const out: Record<string, string> = {};
+            let cursor = "0";
+            for (let i = 0; i < SCAN_MAX_ITERATIONS; i++) {
+              const reply = await issue(() => hist.hscan(key, cursor, SCAN_COUNT));
+              if (!Array.isArray(reply) || reply.length !== 2) throw malformed();
+              const [next, flat] = reply;
+              if ((typeof next !== "string" && typeof next !== "number") || !Array.isArray(flat) || flat.length % 2 !== 0) throw malformed();
+              for (let j = 0; j < flat.length; j += 2) {
+                if (typeof flat[j] !== "string" || typeof flat[j + 1] !== "string") throw malformed();
+                out[flat[j]] = flat[j + 1];
+              }
+              cursor = String(next);
+              if (cursor === "0") return out;
+            }
+            throw malformed();
+          };
+          const meta = await issue(() => hist.mget(KV_HIST_META_KEY));
+          if (!Array.isArray(meta) || meta.length !== 1) throw malformed();
+          const stories = await fieldsOf(KV_HIST_STORY_KEY);
+          const cves = await fieldsOf(KV_HIST_CVE_KEY);
+          const buckets = await Promise.all(bucketKeys.map((key) => issue(() => client.hgetall(key))));
+          const events: HistoryDump["events"] = {};
+          buckets.forEach((bucket, n) => {
+            // null or undefined is an absent bucket; any other non-array reply is a failed listing.
+            if (bucket === null || bucket === undefined) return;
+            if (!Array.isArray(bucket) || bucket.length % 2 !== 0) throw malformed();
+            if (bucket.length === 0) return;
+            const day: Record<string, string> = {};
+            for (let i = 0; i < bucket.length; i += 2) {
+              if (typeof bucket[i] !== "string" || typeof bucket[i + 1] !== "string") throw malformed();
+              day[bucket[i]] = bucket[i + 1];
+            }
+            events[days[n]] = day;
+          });
+          return { meta: typeof meta[0] === "string" ? meta[0] : null, stories, cves, events };
+        } catch (err) {
+          logKv("history", classifyKvError(err));
+          return null;
         }
       },
 
