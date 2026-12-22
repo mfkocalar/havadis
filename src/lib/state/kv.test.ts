@@ -22,7 +22,10 @@ import type { HealthRecord } from "../ingest/health.ts";
 import { NULL_STORE, parseHealthRecord, serializeHealthRecord, serializeItemsRecord, type ItemsRecord, type Store } from "./store.ts";
 import { makeArticle, makeSource } from "../../../test/fixtures/makeArticle.ts";
 import type { SourceConfig } from "../types.ts";
-import { buildEdition } from "../pipeline/getFrontPage.ts";
+import { buildEdition, clusterArticles, composeFrontPage } from "../pipeline/getFrontPage.ts";
+import { recordHistory } from "../history/record-history.ts";
+import { loadGoldenJson } from "../../../test/fixtures/golden/golden.ts";
+import type { EnrichmentSnapshot } from "../types.ts";
 import { historyDays, serializeMeta } from "../history/record.ts";
 import { historyLine } from "../history/marks.ts";
 import { formatUtcDay } from "../formatUtcTime.ts";
@@ -966,4 +969,70 @@ test("command bound (HIST-04): 150 stories and 100 CVEs cost the commands record
   at = before();
   assert.equal(await store.history.commitEvents("20261221", { e1: "v1", e2: "v2", e3: "v3" }), true);
   assert.equal(before() - at, 2, "commitEvents: HSET then EXPIRE");
+});
+
+test("budget re-run (D-19, D-24): the stand-in high-volume day stays under every 60% tripwire", async (t) => {
+  // Stand-in for the Phase 32 Patch Tuesday fixture: the recorded real day of 2026-12-05 with its recorded signals.
+  const golden = loadGoldenJson("./real-2026-12-05.json");
+  const record = JSON.parse(
+    readFileSync(new URL("../../../test/fixtures/importance/signals-2026-12-05.json", import.meta.url), "utf8")
+  ) as { enrichment: EnrichmentSnapshot };
+  // shortcut: the capture kept titles only, so subject CVEs ride in summary (same as criticalShare.test.ts)
+  const rows = golden.rows.map((row) => ({ ...row, summary: row.cves.join(" ") }));
+  const now = Date.parse(golden.now);
+  const fake = fakeKv();
+  const store = createStore(PROD, () => fake.client);
+
+  const run = async (at: number, only: typeof rows) => {
+    const prepared = clusterArticles(only, at);
+    const composed = composeFrontPage(only, at, record.enrichment, prepared);
+    const result = await recordHistory(store, at, { stories: composed.articles, detected: prepared.detected, byCve: record.enrichment.byCve });
+    assert.equal(result.history.status, "ok");
+    return { composed, result };
+  };
+  const eventCount = () => [...fake.hashes].filter(([k]) => k.includes(":h:ev:")).reduce((n, [, h]) => n + h.size, 0);
+
+  await run(now - 24 * HOUR, rows.filter((r) => Date.parse(r.publishedAt) <= now - 24 * HOUR));
+  let at = store.commands();
+  const day = await run(now, rows);
+  const cmdDay = store.commands() - at;
+  const events = eventCount();
+  const editionBytes = Buffer.byteLength(JSON.stringify({ ...day.composed, ...day.result }), "utf-8");
+  at = store.commands();
+  const replayAt = now + 900_000;
+  const replay = await run(replayAt, rows);
+  const cmdReplay = store.commands() - at;
+
+  const q = {
+    stories: [...new Set(replay.composed.articles.flatMap((a) => a.memberIds))],
+    cves: [...new Set(replay.composed.articles.flatMap((a) => a.cves))],
+    days: historyDays(replayAt),
+  };
+  const read = await store.history.read(q);
+  assert.ok(read);
+  const readBytes = [read.meta, ...read.stories, ...read.cves, ...read.events].reduce((n, v) => n + (v === null ? 0 : Buffer.byteLength(v, "utf-8")), 0);
+
+  const REGEN = 3_795; // 126.5 a day x 30, platform-budget.md
+  const writeUnits = Math.ceil(editionBytes / 8_192);
+  const kvMonth = (6 + cmdDay) * REGEN;
+  const rcWritesMonth = writeUnits * REGEN;
+  const bandwidthMonth = (162_000 + readBytes) * REGEN;
+  t.diagnostic(
+    `budget-rerun ${JSON.stringify({
+      stories: q.stories.length,
+      cves: q.cves.length,
+      editionBytes,
+      writeUnits,
+      cmdDay,
+      cmdReplay,
+      events,
+      readBytes,
+      kvMonth,
+      rcWritesMonth,
+      bandwidthMonthMB: Math.round(bandwidthMonth / 1e6),
+    })}`
+  );
+  assert.ok(kvMonth <= 300_000, "Upstash commands are over the 60% tripwire");
+  assert.ok(rcWritesMonth <= 120_000, "Runtime Cache writes are over the 60% tripwire");
+  assert.ok(bandwidthMonth <= 6_000_000_000, "Upstash bandwidth is over the 60% tripwire");
 });
