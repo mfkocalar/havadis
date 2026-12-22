@@ -36,7 +36,7 @@ export function Briefing({ at, items, links, historyLine }: { at: string; items:
   const rows = brief ? morning(items, read, prefs.sections, vendors).map(item => ({ item, label: "" })) : updates;
   return (
     <section aria-label="Daily briefing" className="my-2 rounded-xl bg-surface text-meta text-ink-muted">
-      <div className="flex items-center gap-1 px-1 sm:gap-3">
+      <div className="flex flex-wrap items-center gap-x-1 px-1 sm:gap-x-3">
         {panels.map((name, i) => (
           <button key={name} type="button" aria-expanded={open === name} aria-controls="briefing-content"
             onClick={() => setOpen(open === name ? null : name)}
@@ -49,6 +49,9 @@ export function Briefing({ at, items, links, historyLine }: { at: string; items:
             <span aria-hidden="true" className="hidden sm:inline">{open === name ? "−" : "+"}</span>
           </button>
         ))}
+        {/* Beside the tabs, not under them: a separate row pushed the first headline below the fold. */}
+        <p title={historyLine.title ?? undefined}
+          className={`w-full px-3 pb-1 text-meta leading-snug sm:ml-auto sm:w-auto sm:pb-0 ${historyLine.available ? "text-ink-subtle" : "text-ink-muted"}`}>{historyLine.text}</p>
       </div>
       <div id="briefing-content" hidden={!open} className="border-t border-rule px-4 py-3">
         {open && <>
@@ -69,8 +72,6 @@ export function Briefing({ at, items, links, historyLine }: { at: string; items:
           </ol>
         </>}
       </div>
-      <p title={historyLine.title ?? undefined}
-        className={`border-t border-rule px-4 py-2 text-meta ${historyLine.available ? "text-ink-subtle" : "text-ink-muted"}`}>{historyLine.text}</p>
     </section>
   );
 }
