@@ -98,7 +98,7 @@ type FakeOpts = {
   failMset?: unknown;
   hgetallResult?: unknown;
   mgetResult?: unknown;
-  /** Rejects every history command (setnx, expire, hmget, hsetex and a history hset). */
+  /** Rejects every history command (setnx, hmget, hsetex and a history hset). */
   failHistory?: unknown;
   hmgetResult?: unknown;
   /** Fields per HSCAN page (default: all in one page). */
@@ -135,12 +135,6 @@ function fakeKv(opts: FakeOpts = {}) {
       if (strings.has(key)) return null;
       strings.set(key, value);
       return "OK";
-    },
-    async expire(key, seconds) {
-      calls.push("expire");
-      if (opts.failHistory) throw opts.failHistory;
-      ttls.set(key, seconds);
-      return 1;
     },
     async hmget(key, ...fields) {
       calls.push("hmget");
@@ -794,22 +788,23 @@ test("history failure: commitMeta sends setnx, treats an NX no-op as success, an
 const EVENT_DAY = "20261221";
 const readOnlyEnv = { KV_REST_API_URL: "https://kv.invalid", KV_REST_API_READ_ONLY_TOKEN: "t-ro", [KV_READ_OPT_IN]: "1" };
 
-test("commitEvents sends hset then expire 7862400 on the day bucket", async () => {
+test("commitEvents sends one hsetex with the 91-day TTL on every field of the day bucket (WR-01)", async () => {
   const fake = fakeKv();
   const store = createStore(PROD, () => fake.client);
   assert.equal(await store.history.commitEvents(EVENT_DAY, { e1: "v1", e2: "v2" }), true);
-  assert.deepEqual(fake.calls, ["hset", "expire"]);
+  assert.deepEqual(fake.calls, ["hsetex"]);
   const key = `${KV_NAMESPACE}:h:ev:${EVENT_DAY}`;
   assert.deepEqual([...fake.hashes.get(key)!], [["e1", "v1"], ["e2", "v2"]]);
-  assert.equal(fake.ttls.get(key), 7_862_400);
-  assert.equal(store.commands(), 2);
+  assert.equal(fake.ttls.get(`${key}#e1`), 7_862_400);
+  assert.equal(fake.ttls.get(`${key}#e2`), 7_862_400);
+  assert.equal(store.commands(), 1);
 });
 
-test("commitEvents: a failed hset sends no expire and resolves false; an empty map sends nothing", async () => {
+test("commitEvents: a failed hsetex resolves false and logs one line; an empty map sends nothing", async () => {
   const lines = warnSpy();
-  const failing = fakeKv({ failWrite: timeoutError });
+  const failing = fakeKv({ failHistory: timeoutError });
   assert.equal(await createStore(PROD, () => failing.client).history.commitEvents(EVENT_DAY, { e1: "v1" }), false);
-  assert.deepEqual(failing.calls, ["hset"]);
+  assert.deepEqual(failing.calls, ["hsetex"]);
   assert.deepEqual(lines, ['kv {"op":"history","class":"timeout"}']);
 
   const empty = fakeKv();
@@ -968,7 +963,7 @@ test("command bound (HIST-04): 150 stories and 100 CVEs cost the commands record
 
   at = before();
   assert.equal(await store.history.commitEvents("20261221", { e1: "v1", e2: "v2", e3: "v3" }), true);
-  assert.equal(before() - at, 2, "commitEvents: HSET then EXPIRE");
+  assert.equal(before() - at, 1, "commitEvents: one HSETEX (WR-01)");
 });
 
 test("budget re-run (D-19, D-24): the stand-in high-volume day stays under every 60% tripwire", async (t) => {

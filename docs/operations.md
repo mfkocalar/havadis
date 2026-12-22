@@ -77,9 +77,9 @@ Key families, each under the `KV_NAMESPACE` prefix:
 | `h:c` | hash | One field per CVE, keyed by the CVE id |
 | `h:ev:<YYYYMMDD>` | hash | One field per event, keyed by the 16-hex event id, one key per UTC day |
 
-State expires after 90 days: HSETEX sets a 7,776,000 second TTL on each field it writes. Event day buckets are written with HSET and a whole-key EXPIRE of 91 days (7,862,400 seconds). `h:meta` has no TTL, because it records when history began.
+State expires after 90 days: HSETEX sets a 7,776,000 second TTL on each field it writes. Event day buckets are written with HSETEX too, with a 91-day TTL (7,862,400 seconds) on each event, so a write and its expiry can never come apart. `h:meta` has no TTL, because it records when history began.
 
-A regeneration sends 7 history reads and up to 4 writes, so 7 to 11 commands. At 3,795 regenerations a month that is 26,565 to 41,745 commands, 5.3% to 8.3% of the 500,000-command Free allotment. With the existing 5 to 6 commands per regeneration the total is 45,540 to 64,515 a month, 9.1% to 12.9% of the allotment.
+A regeneration sends 7 history reads and up to 3 writes, so 7 to 10 commands. At 3,795 regenerations a month that is 26,565 to 37,950 commands, 5.3% to 7.6% of the 500,000-command Free allotment. With the existing 5 to 6 commands per regeneration the total is 45,540 to 60,720 a month, 9.1% to 12.1% of the allotment.
 
 ### Where history is written
 
@@ -93,9 +93,9 @@ The first run, and the first run after the history keys are wiped, records state
 
 ### Measured cost
 
-The re-run on the recorded real day of 2026-12-05, a stand-in for the Phase 32 Patch Tuesday fixture, is the `budget re-run` test in `src/lib/state/kv.test.ts`. A regeneration that records changes costs 11 history commands (7 reads and 4 writes), a replay 7, so with the existing 6 worst-case commands the month is 64,515 commands (12.9% of 500,000, 21.5% of the 300,000 tripwire). Plan on the higher estimate of 49,000 to 70,000 history commands a month. The edition stays 18 Runtime Cache write units (68,310 a month, 34.2% of 200,000) and the history reads add about 680 MB a month of Upstash bandwidth (6.8% of 10 GB). `.planning/docs/platform-budget.md` holds the full "Phase 31 re-check" and its tripwires.
+The re-run on the recorded real day of 2026-12-05, a stand-in for the Phase 32 Patch Tuesday fixture, is the `budget re-run` test in `src/lib/state/kv.test.ts`. A regeneration that records changes costs 10 history commands (7 reads and 3 writes), a replay 7, so with the existing 6 worst-case commands the month is 60,720 commands (12.1% of 500,000, 20.2% of the 300,000 tripwire). Plan on the higher estimate of 49,000 to 70,000 history commands a month. The edition stays 18 Runtime Cache write units (68,310 a month, 34.2% of 200,000) and the history reads add about 680 MB a month of Upstash bandwidth (6.8% of 10 GB). `.planning/docs/platform-budget.md` holds the full "Phase 31 re-check" and its tripwires.
 
-After the first production regeneration, compare the edition budget line's `kvCmd` and `hSt` with the Upstash console's daily command count. `kvCmd` should be 16 to 17 on a regeneration that recorded changes and 12 to 13 on one that did not, and `hSt` is `baseline` on the very first run, then `ok`.
+After the first production regeneration, compare the edition budget line's `kvCmd` and `hSt` with the Upstash console's daily command count. `kvCmd` should be 15 to 16 on a regeneration that recorded changes and 12 to 13 on one that did not, and `hSt` is `baseline` on the very first run, then `ok`.
 
 ### Backup and export
 
