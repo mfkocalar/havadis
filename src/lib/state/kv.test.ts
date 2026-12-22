@@ -23,7 +23,7 @@ import { NULL_STORE, parseHealthRecord, serializeHealthRecord, serializeItemsRec
 import { makeArticle, makeSource } from "../../../test/fixtures/makeArticle.ts";
 import type { SourceConfig } from "../types.ts";
 import { buildEdition } from "../pipeline/getFrontPage.ts";
-import { serializeMeta } from "../history/record.ts";
+import { historyDays, serializeMeta } from "../history/record.ts";
 import { historyLine } from "../history/marks.ts";
 import { formatUtcDay } from "../formatUtcTime.ts";
 
@@ -98,6 +98,12 @@ type FakeOpts = {
   /** Rejects every history command (setnx, expire, hmget, hsetex and a history hset). */
   failHistory?: unknown;
   hmgetResult?: unknown;
+  /** Fields per HSCAN page (default: all in one page). */
+  hscanPage?: number;
+  /** Replaces every HSCAN reply. */
+  hscanResult?: unknown;
+  /** Rejects every HSCAN. */
+  failHscan?: unknown;
 };
 
 function fakeKv(opts: FakeOpts = {}) {
@@ -106,6 +112,7 @@ function fakeKv(opts: FakeOpts = {}) {
   const calls: string[] = [];
   const mgetKeys: string[][] = [];
   const hgetallKeys: string[] = [];
+  const hscanCounts: number[] = [];
   // History keys (`prod:v1:h:*`) are real hashes, one per key; the health hash above ignores its key.
   const hashes = new Map<string, Map<string, string>>();
   const ttls = new Map<string, number>();
@@ -149,6 +156,17 @@ function fakeKv(opts: FakeOpts = {}) {
       hashes.set(key, h);
       return 1;
     },
+    async hscan(key, cursor, count) {
+      calls.push("hscan");
+      hscanCounts.push(count);
+      if (opts.failHscan) throw opts.failHscan;
+      if ("hscanResult" in opts) return opts.hscanResult;
+      const flat = [...(hashes.get(key) ?? new Map<string, string>())].flat();
+      const start = Number(cursor);
+      const size = (opts.hscanPage ?? Infinity) * 2;
+      const next = start + size;
+      return [next >= flat.length ? "0" : String(next), flat.slice(start, next)];
+    },
     async mget(...keys) {
       calls.push("mget");
       mgetKeys.push(keys);
@@ -177,7 +195,7 @@ function fakeKv(opts: FakeOpts = {}) {
       return "OK";
     },
   };
-  return { client, calls, hash, strings, mgetKeys, hgetallKeys, hashes, ttls };
+  return { client, calls, hash, strings, mgetKeys, hgetallKeys, hashes, ttls, hscanCounts };
 }
 
 const never = (() => {
@@ -844,4 +862,108 @@ test("commitState resolves false when a command rejects, and false with zero com
   const badDay = fakeKv();
   assert.equal(await createStore(PROD, () => badDay.client).history.commitState("x", { stories: { [SID_A]: "s" }, cves: {} }), false);
   assert.deepEqual(badDay.calls, []);
+});
+
+// ---- history dump for the maintainer export (HIST-04, D-14) ----
+
+const CVE_A = "CVE-2026-40001";
+const CVE_B = "CVE-2026-40002";
+
+function seedDump(fake: ReturnType<typeof fakeKv>) {
+  fake.strings.set(KV_HIST_META_KEY, "meta-raw");
+  fake.hashes.set(`${KV_NAMESPACE}:h:i`, new Map([[SID_A, "sa"], [SID_B, "sb"], ["CCCCCCCCCCCC", "sc"]]));
+  fake.hashes.set(`${KV_NAMESPACE}:h:c`, new Map([[CVE_A, "ca"], [CVE_B, "cb"]]));
+  fake.hashes.set(`${KV_NAMESPACE}:h:ev:20261221`, new Map([["e1", "ev1"], ["e2", "ev2"]]));
+  fake.hashes.set(`${KV_NAMESPACE}:h:ev:20261219`, new Map([["e3", "ev3"]]));
+}
+
+test("dump: read-only mode lists every record with HSCAN pages and omits absent day buckets (HIST-04, D-14)", async () => {
+  const fake = fakeKv({ hscanPage: 2 });
+  seedDump(fake);
+  const store = createStore(readOnlyEnv, () => fake.client);
+  assert.equal(store.writable, false);
+  const dump = await store.history.dump(DAYS.slice(0, 3));
+  assert.deepEqual(dump, {
+    meta: "meta-raw",
+    stories: { [SID_A]: "sa", [SID_B]: "sb", CCCCCCCCCCCC: "sc" },
+    cves: { [CVE_A]: "ca", [CVE_B]: "cb" },
+    events: { "20261221": { e1: "ev1", e2: "ev2" }, "20261219": { e3: "ev3" } },
+  });
+  // meta, 2 story pages, 1 CVE page, 3 day buckets: reads only, none of them writes.
+  assert.deepEqual([...fake.calls].sort(), ["hgetall", "hgetall", "hgetall", "hscan", "hscan", "hscan", "mget"]);
+  assert.deepEqual(fake.hscanCounts, [1000, 1000, 1000]);
+  assert.equal(store.commands(), 7);
+});
+
+test("dump: an empty store gives empty records; a numeric 0 cursor ends the scan", async () => {
+  const empty = fakeKv();
+  assert.deepEqual(await createStore(readOnlyEnv, () => empty.client).history.dump(["20261221"]), { meta: null, stories: {}, cves: {}, events: {} });
+  const numeric = fakeKv({ hscanResult: [0, ["f", "v"]] });
+  const dump = await createStore(readOnlyEnv, () => numeric.client).history.dump([]);
+  assert.deepEqual(dump?.stories, { f: "v" });
+  assert.equal(numeric.calls.filter((c) => c === "hscan").length, 2, "one page per hash");
+});
+
+test("dump: a rejected command, a malformed reply or an invalid day resolves null and logs one fixed line (D-14, T-31-21)", async () => {
+  const cases: [string, FakeOpts, string[]][] = [
+    ["hscan rejects", { failHscan: timeoutError }, ["20261221"]],
+    ["hgetall rejects", { failHgetall: timeoutError }, ["20261221"]],
+    ["mget rejects", { failMget: timeoutError }, ["20261221"]],
+    ["hscan not a pair", { hscanResult: "nope" }, ["20261221"]],
+    ["hscan no field list", { hscanResult: ["0"] }, ["20261221"]],
+    ["hscan odd pair list", { hscanResult: ["0", ["a"]] }, ["20261221"]],
+    ["hscan non-string pair", { hscanResult: ["0", ["a", 1]] }, ["20261221"]],
+    ["hscan bad cursor", { hscanResult: [{}, []] }, ["20261221"]],
+    ["mget not an array", { mgetResult: "nope" }, ["20261221"]],
+    ["bucket not an array", { hgetallResult: "nope" }, ["20261221"]],
+    ["bucket odd length", { hgetallResult: ["a"] }, ["20261221"]],
+    ["invalid day", {}, ["2026-12-21"]],
+  ];
+  for (const [name, opts, days] of cases) {
+    const lines = warnSpy();
+    const fake = fakeKv(opts);
+    assert.equal(await createStore(readOnlyEnv, () => fake.client).history.dump(days), null, name);
+    assert.equal(lines.length, 1, name);
+    assert.match(lines[0], /^kv \{"op":"history","class":"(timeout|network|other)"\}$/, name);
+    mock.restoreAll();
+  }
+  const sent = fakeKv();
+  await createStore(readOnlyEnv, () => sent.client).history.dump(["2026-12-21"]);
+  assert.deepEqual(sent.calls, [], "an invalid day is rejected before the first command");
+});
+
+test("dump: a cursor that never returns to 0 stops after 10,000 iterations with null (T-31-21)", async () => {
+  const lines = warnSpy();
+  const fake = fakeKv({ hscanResult: ["7", []] });
+  assert.equal(await createStore(readOnlyEnv, () => fake.client).history.dump([]), null);
+  assert.equal(fake.calls.filter((c) => c === "hscan").length, 10_000);
+  assert.deepEqual(lines, ['kv {"op":"history","class":"other"}']);
+});
+
+test("dump: a client without the history methods resolves null with zero commands", async () => {
+  const client: KvClient = { hgetall: async () => null, mget: async () => [], hset: async () => 0, mset: async () => "OK" };
+  const store = createStore(readOnlyEnv, () => client);
+  assert.equal(await store.history.dump(["20261221"]), null);
+  assert.equal(store.commands(), 0);
+});
+
+test("command bound (HIST-04): 150 stories and 100 CVEs cost the commands recorded in the storage decision note", async () => {
+  const stories = Array.from({ length: 150 }, (_, i) => `S${String(i).padStart(11, "0")}`);
+  const cves = Array.from({ length: 100 }, (_, i) => `CVE-2026-${String(50000 + i)}`);
+  const fake = fakeKv();
+  const store = createStore(PROD, () => fake.client);
+  const before = () => store.commands();
+
+  let at = before();
+  assert.ok(await store.history.read({ stories, cves, days: historyDays(HIST_NOW) }));
+  assert.equal(before() - at, 7, "read: MGET, HMGET x2, HGETALL x4 days");
+
+  at = before();
+  const w = { stories: Object.fromEntries(stories.map((id) => [id, "s"])), cves: Object.fromEntries(cves.map((id) => [id, "c"])) };
+  assert.equal(await store.history.commitState("20261221", w), true);
+  assert.equal(before() - at, 2, "commitState: one HSETEX per hash");
+
+  at = before();
+  assert.equal(await store.history.commitEvents("20261221", { e1: "v1", e2: "v2", e3: "v3" }), true);
+  assert.equal(before() - at, 2, "commitEvents: HSET then EXPIRE");
 });
