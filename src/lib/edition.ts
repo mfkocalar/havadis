@@ -86,5 +86,10 @@ export async function produceEdition(
     rcW: 1,
     kvCmd: store.commands(),
     crit: edition.articles.filter((a) => a.importance === "critical").length,
+    hEv: edition.changes.filter((c) => c.at === Date.parse(edition.generatedAt)).length,
+    hSt:
+      edition.history.status !== "ok" ? "unavailable"
+      : edition.history.baselineAt === edition.generatedAt ? "baseline"
+      : "ok",
   }), undefined, () => ({ kvCmd: store.commands() }));
 }
