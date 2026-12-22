@@ -5,7 +5,7 @@
  * follower captures the lines; nothing here stores a counter anywhere.
  *
  * Format: the fixed prefix `budget ` and one JSON object whose keys always
- * appear in this order, ssvc lines adding `st` last and edition lines `crit` last:
+ * appear in this order, ssvc lines adding `st` last and edition lines `crit`, then `hEv` and `hSt`:
  *
  *   budget {"p":"edition","ok":1,"ms":812,"cpuMs":371,"n":143,"bytes":205367,"rcW":1,"rcR":0,"kvCmd":0}
  *
@@ -23,6 +23,9 @@
  *   st     ssvc only: assessed, not-assessed or failed
  *   crit   edition only: number of Critical stories; the share is crit / n (D-26);
  *          nothing in production reads it
+ *   hEv    edition only, after crit: exploitation events this edition recorded
+ *          (first-observed events are not in the edition, D-21)
+ *   hSt    edition only, after hEv: history status, ok, baseline or unavailable
  *
  * ms and cpuMs are UPPER BOUNDS (D-13): Fluid Compute can run concurrent work
  * in one instance, and the process-wide CPU delta then includes that work. The
@@ -44,6 +47,9 @@ export const BUDGET_PREFIX = "budget ";
 export type BudgetProducer = "edition" | "kev" | "ssvc" | "epss" | "cve" | "render";
 
 export type SsvcBudgetState = "assessed" | "not-assessed" | "failed";
+
+/** Edition history status: recorded, first run (baseline only), or the store could not be used. */
+export type HistoryBudgetState = "ok" | "baseline" | "unavailable";
 
 /** Key order of every line; ssvc lines append `st`. */
 export const BUDGET_KEYS = [
@@ -70,6 +76,8 @@ export type BudgetLine = {
   kvCmd: number;
   st?: SsvcBudgetState;
   crit?: number;
+  hEv?: number;
+  hSt?: HistoryBudgetState;
 };
 
 /** What a producer reports about its own result; timings are measured by the helper. */
@@ -82,10 +90,13 @@ export type BudgetCounts = {
   ok?: 0 | 1;
   st?: SsvcBudgetState;
   crit?: number;
+  hEv?: number;
+  hSt?: HistoryBudgetState;
 };
 
 const PRODUCERS: readonly BudgetProducer[] = ["edition", "kev", "ssvc", "epss", "cve", "render"];
 const SSVC_STATES: readonly SsvcBudgetState[] = ["assessed", "not-assessed", "failed"];
+const HIST_STATES: readonly HistoryBudgetState[] = ["ok", "baseline", "unavailable"];
 
 /** Whole non-negative integer, or 0 for anything else (NaN, Infinity, negative). */
 function count(v: number): number {
@@ -110,7 +121,13 @@ export function formatBudgetLine(line: BudgetLine): string {
   if (line.p === "ssvc") {
     out.st = line.st !== undefined && SSVC_STATES.includes(line.st) ? line.st : "failed";
   }
-  if (line.p === "edition" && line.crit !== undefined) out.crit = count(line.crit);
+  if (line.p === "edition" && line.crit !== undefined) {
+    out.crit = count(line.crit);
+    if (line.hSt !== undefined) {
+      out.hEv = count(line.hEv ?? 0);
+      out.hSt = HIST_STATES.includes(line.hSt) ? line.hSt : "unavailable";
+    }
+  }
   return BUDGET_PREFIX + JSON.stringify(out);
 }
 
@@ -132,7 +149,8 @@ export function parseBudgetLine(message: string): BudgetLine | null {
     const keys = Object.keys(obj);
     const fits = (expected: readonly string[]): boolean =>
       keys.length === expected.length && keys.every((k, i) => k === expected[i]);
-    const hasCrit = p === "edition" && fits([...BUDGET_KEYS, "crit"]);
+    const hasHist = p === "edition" && fits([...BUDGET_KEYS, "crit", "hEv", "hSt"]);
+    const hasCrit = hasHist || (p === "edition" && fits([...BUDGET_KEYS, "crit"]));
     if (!(p === "ssvc" ? fits([...BUDGET_KEYS, "st"]) : hasCrit || fits(BUDGET_KEYS))) return null;
 
     if (obj.ok !== 0 && obj.ok !== 1) return null;
@@ -178,6 +196,14 @@ export function parseBudgetLine(message: string): BudgetLine | null {
       const crit = num(obj.crit);
       if (crit === null) return null;
       parsed.crit = crit;
+    }
+    if (hasHist) {
+      const hEv = num(obj.hEv);
+      if (hEv === null || typeof obj.hSt !== "string" || !HIST_STATES.includes(obj.hSt as HistoryBudgetState)) {
+        return null;
+      }
+      parsed.hEv = hEv;
+      parsed.hSt = obj.hSt as HistoryBudgetState;
     }
     return parsed;
   } catch {
@@ -249,6 +275,8 @@ export async function withBudgetLine<T>(
         kvCmd: counts.kvCmd ?? 0,
         st: counts.st,
         crit: counts.crit,
+        hEv: counts.hEv,
+        hSt: counts.hSt,
       })
     );
   } catch {

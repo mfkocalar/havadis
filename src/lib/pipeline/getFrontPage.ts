@@ -6,11 +6,13 @@ import { unavailableSnapshot, uniqueCves } from "../enrichment/enrich.ts";
 import { orderCvesForLookup } from "../enrichment/lookupOrder.ts";
 import { fixtureArticles } from "../fixture/edition.ts";
 import { fixtureSourceViews } from "../fixture/health.ts";
+import { fixtureHistory } from "../fixture/history.ts";
 import { assessStory } from "../importance/assess.ts";
 import { type Detected, bestClaim, bestIncident, detectClaim, detectIncident } from "../importance/claims.ts";
 import { whyText } from "../importance/why.ts";
 import { collectorEnabled, readCollector } from "../ingest/collectorReader.ts";
 import { runIngest } from "../ingest/runIngest.ts";
+import { recordHistory } from "../history/record-history.ts";
 import { NULL_STORE, type Store } from "../state/store.ts";
 import type {
   Article,
@@ -122,6 +124,8 @@ export function composeFrontPage(
     sections,
     generatedAt: new Date(now).toISOString(),
     enrichment: snapshot,
+    changes: [],
+    history: { status: "unavailable", baselineAt: null },
   };
 }
 
@@ -134,7 +138,8 @@ export function composeFrontPage(
  * once and the same prepared stories feed `composeFrontPage` (ENR-18).
  * `loadSignals` is awaited here and never wrapped in a cache call: this runs
  * inside the edition callback, where a nested cache wrapper would be bypassed
- * (Phase 21 S1). Plan 26-09's CPU gate calls this same entry point.
+ * (Phase 21 S1). Plan 26-09's CPU gate calls this same entry point. History
+ * runs inside the edition callback too and never blocks publishing (D-16).
  */
 export async function buildEdition(
   articles: Article[],
@@ -154,7 +159,13 @@ export async function buildEdition(
     now
   );
   const enrichment = await loadSignals(ids, store, now, deps);
-  return composeFrontPage(articles, now, enrichment, prepared);
+  const composed = composeFrontPage(articles, now, enrichment, prepared);
+  const { changes, history } = await recordHistory(store, now, {
+    stories: composed.articles,
+    detected: prepared.detected,
+    byCve: enrichment.byCve,
+  });
+  return { ...composed, changes, history };
 }
 
 /**
@@ -182,7 +193,7 @@ export async function getFrontPage(
 ): Promise<SectionedFrontPageResult> {
   const enabled = SOURCES.filter((s) => s.enabled);
   if (fixtureEditionEnabled()) {
-    return { ...(await buildEdition(fixtureVariant() === "empty" ? [] : fixtureArticles(now), now, NULL_STORE)), archive: [], sources: fixtureSourceViews(enabled, now) };
+    return { ...(await buildEdition(fixtureVariant() === "empty" ? [] : fixtureArticles(now), now, NULL_STORE)), archive: [], sources: fixtureSourceViews(enabled, now), ...fixtureHistory(now) };
   }
   try {
     // With no store (the KV-down path) every status is unknown (SRC-14).

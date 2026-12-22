@@ -7,6 +7,7 @@ import { StoryTable } from "@/components/StoryTable";
 import { TriageKeys } from "@/components/TriageKeys";
 import { cvssUnavailableCount, enrichmentNoticeLines, uniqueCves } from "@/lib/enrichment/enrich";
 import { SECTION_DISPLAY_ORDER } from "@/lib/config/sections";
+import { NO_MARKS, changeMarks } from "@/lib/history/marks";
 import { signalContext } from "@/lib/signalTags";
 import { countStrip, tableRows } from "@/lib/storyTable";
 import type { FilterPill } from "@/lib/sectionFilter";
@@ -94,7 +95,13 @@ export function NewsFeed({ result, days = 0, children }: { result: ComposedFront
             bodies={Object.fromEntries(
               result.articles.map((article) => [
                 article.id,
-                <ArticleCard key={article.id} article={article} byCve={enrichment.byCve} signals={signals} />,
+                <ArticleCard
+                  key={article.id}
+                  article={article}
+                  byCve={enrichment.byCve}
+                  signals={signals}
+                  marks={days === 0 ? changeMarks(result.history, result.changes, article, result.generatedAt) : NO_MARKS}
+                />,
               ]),
             )}
           />

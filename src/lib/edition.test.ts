@@ -264,6 +264,15 @@ const PINNED_SHAPES: Record<
     byCve: ["cvss", "epss", "kev", "ssvc"],
     health: ["epss", "kev", "ssvc"],
   },
+  "havadis-snapshot-v9": {
+    edition: ["archive", "articles", "bulletins", "changes", "enrichment", "generatedAt", "history", "sections", "sources", "status"],
+    group: ["articles", "section"],
+    article: ["cves", "id", "importance", "importanceReason", "independentPublishers", "memberIds", "members", "mentionedCves", "publishedAt", "section", "source", "sourceTier", "sourceType", "summary", "title", "url", "why"],
+    source: ["id", "lastNewItemAt", "lastSuccessAt", "nextTryAt", "reason", "status"],
+    enrichment: ["byCve", "health"],
+    byCve: ["cvss", "epss", "kev", "ssvc"],
+    health: ["epss", "kev", "ssvc"],
+  },
 };
 
 test("schema pin: a shape change must ship with a new snapshot key (Pitfall 5)", async () => {
@@ -421,4 +430,18 @@ test("editionCacheKey: production is the bare schema key, every other environmen
     [{}, `${EDITION_SCHEMA_KEY}-local`],
   ];
   for (const [env, expected] of table) assert.equal(editionCacheKey(env), expected);
+});
+
+test("produceEdition logs hEv and hSt from the edition's changes and history (D-19)", async (t) => {
+  const info = t.mock.method(console, "info", () => {});
+  const composed = compose([makeArticle({ publishedAt: new Date(NOW - HOUR).toISOString() })], NOW);
+  const at = Date.parse(composed.generatedAt);
+  const ev = (id: string, when: number) => ({ id, t: "kev" as const, s: id, f: "2026-09-23", at: when });
+  const changes = [ev("a", at), ev("b", at), ev("c", at - HOUR)];
+  const earlier = new Date(at - 24 * HOUR).toISOString();
+  await produceEdition(NOW, async () => ({ ...composed, changes, history: { status: "ok", baselineAt: earlier } }));
+  await produceEdition(NOW, async () => ({ ...composed, changes: [], history: { status: "ok", baselineAt: composed.generatedAt } }));
+  await produceEdition(NOW, async () => ({ ...composed, changes: [], history: { status: "unavailable", baselineAt: null } }));
+  const lines = budgetLinesOf(info);
+  assert.deepStrictEqual(lines.map((l) => [l?.hEv, l?.hSt]), [[2, "ok"], [0, "baseline"], [0, "unavailable"]]);
 });

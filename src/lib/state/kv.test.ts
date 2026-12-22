@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   KV_HEALTH_KEY,
+  KV_HIST_META_KEY,
   KV_KEV_CHECK_KEY,
   KV_KEV_KEY,
   KV_NAMESPACE,
@@ -13,13 +14,21 @@ import {
   kvItemsKey,
   kvMode,
   type KvClient,
+  type KvHistoryClient,
 } from "./kv.ts";
 import { runIngest } from "../ingest/runIngest.ts";
 import type { FetchOutcome } from "../ingest/outcome.ts";
 import type { HealthRecord } from "../ingest/health.ts";
-import { parseHealthRecord, serializeHealthRecord, serializeItemsRecord, type ItemsRecord, type Store } from "./store.ts";
+import { NULL_STORE, parseHealthRecord, serializeHealthRecord, serializeItemsRecord, type ItemsRecord, type Store } from "./store.ts";
 import { makeArticle, makeSource } from "../../../test/fixtures/makeArticle.ts";
 import type { SourceConfig } from "../types.ts";
+import { buildEdition, clusterArticles, composeFrontPage } from "../pipeline/getFrontPage.ts";
+import { recordHistory } from "../history/record-history.ts";
+import { loadGoldenJson } from "../../../test/fixtures/golden/golden.ts";
+import type { EnrichmentSnapshot } from "../types.ts";
+import { historyDays, serializeMeta } from "../history/record.ts";
+import { historyLine } from "../history/marks.ts";
+import { formatUtcDay } from "../formatUtcTime.ts";
 
 /**
  * The Upstash adapter behind the Store seam (SRC-11, SRC-14): the mode gate,
@@ -89,6 +98,15 @@ type FakeOpts = {
   failMset?: unknown;
   hgetallResult?: unknown;
   mgetResult?: unknown;
+  /** Rejects every history command (setnx, hmget, hsetex and a history hset). */
+  failHistory?: unknown;
+  hmgetResult?: unknown;
+  /** Fields per HSCAN page (default: all in one page). */
+  hscanPage?: number;
+  /** Replaces every HSCAN reply. */
+  hscanResult?: unknown;
+  /** Rejects every HSCAN. */
+  failHscan?: unknown;
 };
 
 function fakeKv(opts: FakeOpts = {}) {
@@ -97,13 +115,54 @@ function fakeKv(opts: FakeOpts = {}) {
   const calls: string[] = [];
   const mgetKeys: string[][] = [];
   const hgetallKeys: string[] = [];
-  const client: KvClient = {
+  const hscanCounts: number[] = [];
+  // History keys (`prod:v1:h:*`) are real hashes, one per key; the health hash above ignores its key.
+  const hashes = new Map<string, Map<string, string>>();
+  const ttls = new Map<string, number>();
+  const isHist = (key: string) => key.startsWith(`${KV_NAMESPACE}:h:`);
+  const client: KvClient & KvHistoryClient = {
     async hgetall(key) {
       calls.push("hgetall");
       hgetallKeys.push(key);
       if (opts.failHgetall) throw opts.failHgetall;
       if ("hgetallResult" in opts) return opts.hgetallResult;
+      if (isHist(key)) return hashes.has(key) ? [...hashes.get(key)!].flat() : null;
       return [...hash].flat();
+    },
+    async setnx(key, value) {
+      calls.push("setnx");
+      if (opts.failHistory) throw opts.failHistory;
+      if (strings.has(key)) return null;
+      strings.set(key, value);
+      return "OK";
+    },
+    async hmget(key, ...fields) {
+      calls.push("hmget");
+      if (opts.failHistory) throw opts.failHistory;
+      if ("hmgetResult" in opts) return opts.hmgetResult;
+      return fields.map((f) => hashes.get(key)?.get(f) ?? null);
+    },
+    async hsetex(key, ttlSeconds, fields) {
+      calls.push("hsetex");
+      if (opts.failHistory) throw opts.failHistory;
+      const h = hashes.get(key) ?? new Map<string, string>();
+      for (const [f, v] of Object.entries(fields)) {
+        h.set(f, v);
+        ttls.set(`${key}#${f}`, ttlSeconds);
+      }
+      hashes.set(key, h);
+      return 1;
+    },
+    async hscan(key, cursor, count) {
+      calls.push("hscan");
+      hscanCounts.push(count);
+      if (opts.failHscan) throw opts.failHscan;
+      if ("hscanResult" in opts) return opts.hscanResult;
+      const flat = [...(hashes.get(key) ?? new Map<string, string>())].flat();
+      const start = Number(cursor);
+      const size = (opts.hscanPage ?? Infinity) * 2;
+      const next = start + size;
+      return [next >= flat.length ? "0" : String(next), flat.slice(start, next)];
     },
     async mget(...keys) {
       calls.push("mget");
@@ -112,9 +171,16 @@ function fakeKv(opts: FakeOpts = {}) {
       if ("mgetResult" in opts) return opts.mgetResult;
       return keys.map((k) => strings.get(k) ?? null);
     },
-    async hset(_key, fields) {
+    async hset(key, fields) {
       calls.push("hset");
       if (opts.failWrite) throw opts.failWrite;
+      if (isHist(key)) {
+        if (opts.failHistory) throw opts.failHistory;
+        const h = hashes.get(key) ?? new Map<string, string>();
+        for (const [f, v] of Object.entries(fields)) h.set(f, v);
+        hashes.set(key, h);
+        return Object.keys(fields).length;
+      }
       for (const [f, v] of Object.entries(fields)) hash.set(f, v);
       return Object.keys(fields).length;
     },
@@ -126,7 +192,7 @@ function fakeKv(opts: FakeOpts = {}) {
       return "OK";
     },
   };
-  return { client, calls, hash, strings, mgetKeys, hgetallKeys };
+  return { client, calls, hash, strings, mgetKeys, hgetallKeys, hashes, ttls, hscanCounts };
 }
 
 const never = (() => {
@@ -578,4 +644,390 @@ test("setMany: a failing MSET logs the class only and resolves", async () => {
   await store.setMany({ "prod:v1:kev": "secret feed text" });
   assert.equal(warn.mock.calls.length, 1);
   assert.equal(warn.mock.calls[0].arguments[0], 'kv {"op":"mset","class":"network"}');
+});
+
+// ---- change history (Phase 31, layout hash-hsetex) ----
+
+const HIST_NOW = Date.parse("2026-12-21T12:00:00.000Z");
+const histStory = (n: number) =>
+  makeArticle({ title: `Relay flaw CVE-2026-4000${n} exploited`, url: `https://hist.test/story-${n}`, publishedAt: new Date(HIST_NOW - HOUR).toISOString() });
+const offline = (async () => {
+  throw new Error("offline");
+}) as never;
+
+test("tracer: two production regenerations through buildEdition record one baseline and the second edition reads it back (HIST-06, D-17)", async () => {
+  const fake = fakeKv();
+  const articles = [histStory(1), histStory(2)];
+
+  const first = await buildEdition(articles, HIST_NOW, createStore(PROD, () => fake.client), { fetcher: offline });
+  assert.deepEqual(first.history, { status: "ok", baselineAt: new Date(HIST_NOW).toISOString() });
+  assert.deepEqual(first.changes, []);
+  assert.equal(fake.strings.get(KV_HIST_META_KEY), serializeMeta(HIST_NOW));
+  assert.equal(fake.calls.filter((c) => c === "setnx").length, 1);
+
+  const second = await buildEdition(articles, HIST_NOW + HOUR, createStore(PROD, () => fake.client), { fetcher: offline });
+  assert.equal(second.history.baselineAt, new Date(HIST_NOW).toISOString(), "the first baselineAt is kept");
+  assert.equal(fake.calls.filter((c) => c === "setnx").length, 1, "no second baseline write");
+  assert.equal(historyLine(second.history).text, `History since ${formatUtcDay(new Date(HIST_NOW).toISOString())}`);
+
+  const none = await buildEdition(articles, HIST_NOW, NULL_STORE, { fetcher: offline });
+  assert.equal(none.history.status, "unavailable");
+});
+
+test("a client with only the four existing methods makes history unavailable with zero commands", async () => {
+  const calls: string[] = [];
+  const client: KvClient = {
+    hgetall: async () => (calls.push("hgetall"), null),
+    mget: async () => (calls.push("mget"), []),
+    hset: async () => (calls.push("hset"), 0),
+    mset: async () => (calls.push("mset"), "OK"),
+  };
+  const store = createStore(PROD, () => client);
+  assert.equal(await store.history.read({ stories: [], cves: [], days: ["20261221"] }), null);
+  assert.equal(await store.history.commitMeta("x"), false);
+  assert.deepEqual(calls, []);
+  assert.equal(store.commands(), 0);
+});
+
+// ---- history failure handling (D-16, T-31-05, T-31-06, T-31-08) ----
+
+const SID_A = "AAAAAAAAAAAA";
+const SID_B = "BBBBBBBBBBBB";
+const DAYS = ["20261221", "20261220", "20261219", "20261218"];
+const timeoutError = Object.assign(new Error("secret https://kv.invalid feed title"), { name: "TimeoutError" });
+
+function warnSpy() {
+  const lines: string[] = [];
+  mock.method(console, "warn", (line: unknown) => void lines.push(String(line)));
+  return lines;
+}
+
+test("history failure: read sends the hash-hsetex commands and returns aligned arrays (a)", async () => {
+  const fake = fakeKv();
+  fake.hashes.set(`${KV_NAMESPACE}:h:i`, new Map([[SID_B, "state-b"]]));
+  fake.hashes.set(`${KV_NAMESPACE}:h:ev:20261220`, new Map([["e1", "ev-1"]]));
+  fake.strings.set(KV_HIST_META_KEY, "meta");
+  const store = createStore(PROD, () => fake.client);
+  const read = await store.history.read({ stories: [SID_A, SID_B], cves: ["CVE-2026-40001"], days: DAYS });
+  assert.deepEqual(read, { meta: "meta", stories: [null, "state-b"], cves: [null], events: ["ev-1"] });
+  assert.deepEqual([...fake.calls].sort(), ["hgetall", "hgetall", "hgetall", "hgetall", "hmget", "hmget", "mget"]);
+  assert.equal(store.commands(), 7);
+
+  const empty = fakeKv();
+  const none = await createStore(PROD, () => empty.client).history.read({ stories: [], cves: [], days: DAYS });
+  assert.deepEqual(none, { meta: null, stories: [], cves: [], events: [] });
+  assert.ok(!empty.calls.includes("hmget"), "no HMGET for an empty list");
+});
+
+test("history failure: a TimeoutError resolves null and logs exactly the fixed timeout line (b)", async () => {
+  const lines = warnSpy();
+  const store = createStore(PROD, () => fakeKv({ failHistory: timeoutError }).client);
+  assert.equal(await store.history.read({ stories: [SID_A], cves: [], days: DAYS }), null);
+  assert.deepEqual(lines, ['kv {"op":"history","class":"timeout"}']);
+});
+
+test("history failure: a malformed reply resolves null and logs class other; a null bucket has no events (c)", async () => {
+  for (const opts of [
+    { mgetResult: "nope" },
+    { mgetResult: [] },
+    { hmgetResult: { [SID_A]: "x" } },
+    { hmgetResult: ["a", "b"] },
+    { hgetallResult: "nope" },
+    { hgetallResult: { f: "v" } },
+  ]) {
+    const lines = warnSpy();
+    const store = createStore(PROD, () => fakeKv(opts).client);
+    assert.equal(await store.history.read({ stories: [SID_A], cves: [], days: DAYS }), null, JSON.stringify(opts));
+    assert.deepEqual(lines, ['kv {"op":"history","class":"other"}'], JSON.stringify(opts));
+    mock.restoreAll();
+  }
+  const fresh = createStore(PROD, () => fakeKv({ hgetallResult: null }).client);
+  assert.deepEqual((await fresh.history.read({ stories: [], cves: [], days: DAYS }))?.events, []);
+});
+
+test("history failure: an invalid id or day never reaches the client (d)", async () => {
+  for (const q of [
+    { stories: ["short"], cves: [], days: DAYS },
+    { stories: [SID_A], cves: ["cve-2026-1"], days: DAYS },
+    { stories: [SID_A], cves: [], days: ["2026-12-21"] },
+    { stories: ["a:b:c:d:e:f:g"], cves: [], days: DAYS },
+  ]) {
+    const fake = fakeKv();
+    const store = createStore(PROD, () => fake.client);
+    assert.equal(await store.history.read(q), null);
+    assert.deepEqual(fake.calls, []);
+    assert.equal(store.commands(), 0);
+  }
+});
+
+test("history failure: commitMeta sends setnx, treats an NX no-op as success, and reports a rejection (g)", async () => {
+  const fake = fakeKv();
+  const store = createStore(PROD, () => fake.client);
+  assert.equal(await store.history.commitMeta("first"), true);
+  assert.equal(await store.history.commitMeta("second"), true, "an NX reply that set nothing is still success");
+  assert.equal(fake.strings.get(KV_HIST_META_KEY), "first");
+  assert.deepEqual(fake.calls, ["setnx", "setnx"]);
+
+  const lines = warnSpy();
+  const down = createStore(PROD, () => fakeKv({ failHistory: timeoutError }).client);
+  assert.equal(await down.history.commitMeta("x"), false);
+  assert.deepEqual(lines, ['kv {"op":"history","class":"timeout"}']);
+  mock.restoreAll();
+
+  const ro = fakeKv();
+  const readOnly = createStore(
+    { KV_REST_API_URL: "https://kv.invalid", KV_REST_API_READ_ONLY_TOKEN: "t-ro", [KV_READ_OPT_IN]: "1" },
+    () => ro.client
+  );
+  assert.equal(await readOnly.history.commitMeta("x"), false);
+  assert.deepEqual(ro.calls, []);
+});
+
+// ---- history writes (HIST-04, D-13, D-15) ----
+
+const EVENT_DAY = "20261221";
+const readOnlyEnv = { KV_REST_API_URL: "https://kv.invalid", KV_REST_API_READ_ONLY_TOKEN: "t-ro", [KV_READ_OPT_IN]: "1" };
+
+test("commitEvents sends one hsetex with the 91-day TTL on every field of the day bucket (WR-01)", async () => {
+  const fake = fakeKv();
+  const store = createStore(PROD, () => fake.client);
+  assert.equal(await store.history.commitEvents(EVENT_DAY, { e1: "v1", e2: "v2" }), true);
+  assert.deepEqual(fake.calls, ["hsetex"]);
+  const key = `${KV_NAMESPACE}:h:ev:${EVENT_DAY}`;
+  assert.deepEqual([...fake.hashes.get(key)!], [["e1", "v1"], ["e2", "v2"]]);
+  assert.equal(fake.ttls.get(`${key}#e1`), 7_862_400);
+  assert.equal(fake.ttls.get(`${key}#e2`), 7_862_400);
+  assert.equal(store.commands(), 1);
+});
+
+test("commitEvents: a failed hsetex resolves false and logs one line; an empty map sends nothing", async () => {
+  const lines = warnSpy();
+  const failing = fakeKv({ failHistory: timeoutError });
+  assert.equal(await createStore(PROD, () => failing.client).history.commitEvents(EVENT_DAY, { e1: "v1" }), false);
+  assert.deepEqual(failing.calls, ["hsetex"]);
+  assert.deepEqual(lines, ['kv {"op":"history","class":"timeout"}']);
+
+  const empty = fakeKv();
+  assert.equal(await createStore(PROD, () => empty.client).history.commitEvents(EVENT_DAY, {}), true);
+  assert.deepEqual(empty.calls, []);
+});
+
+test("commitEvents: read-only mode and an invalid day send nothing and resolve false", async () => {
+  const ro = fakeKv();
+  assert.equal(await createStore(readOnlyEnv, () => ro.client).history.commitEvents(EVENT_DAY, { e1: "v1" }), false);
+  assert.deepEqual(ro.calls, []);
+  const bad = fakeKv();
+  assert.equal(await createStore(PROD, () => bad.client).history.commitEvents("2026-12-21", { e1: "v1" }), false);
+  assert.deepEqual(bad.calls, []);
+});
+
+test("commitState sends one hsetex per non-empty hash with the 90-day TTL", async () => {
+  const fake = fakeKv();
+  const store = createStore(PROD, () => fake.client);
+  assert.equal(await store.history.commitState(EVENT_DAY, { stories: { [SID_A]: "s" }, cves: { "CVE-2026-40001": "c" } }), true);
+  assert.deepEqual(fake.calls, ["hsetex", "hsetex"]);
+  assert.equal(fake.ttls.get(`${KV_NAMESPACE}:h:i#${SID_A}`), 7_776_000);
+  assert.equal(fake.ttls.get(`${KV_NAMESPACE}:h:c#CVE-2026-40001`), 7_776_000);
+  assert.equal(fake.hashes.get(`${KV_NAMESPACE}:h:i`)!.get(SID_A), "s");
+
+  const onlyCves = fakeKv();
+  assert.equal(await createStore(PROD, () => onlyCves.client).history.commitState(EVENT_DAY, { stories: {}, cves: { "CVE-2026-40001": "c" } }), true);
+  assert.deepEqual(onlyCves.calls, ["hsetex"]);
+  const nothing = fakeKv();
+  assert.equal(await createStore(PROD, () => nothing.client).history.commitState(EVENT_DAY, { stories: {}, cves: {} }), true);
+  assert.deepEqual(nothing.calls, []);
+});
+
+test("commitState resolves false when a command rejects, and false with zero commands when read-only or given an invalid id", async () => {
+  const lines = warnSpy();
+  const down = fakeKv({ failHistory: timeoutError });
+  assert.equal(await createStore(PROD, () => down.client).history.commitState(EVENT_DAY, { stories: { [SID_A]: "s" }, cves: {} }), false);
+  assert.deepEqual(lines, ['kv {"op":"history","class":"timeout"}']);
+
+  const ro = fakeKv();
+  assert.equal(await createStore(readOnlyEnv, () => ro.client).history.commitState(EVENT_DAY, { stories: { [SID_A]: "s" }, cves: {} }), false);
+  assert.deepEqual(ro.calls, []);
+
+  const invalid: { stories: Record<string, string>; cves: Record<string, string> }[] = [
+    { stories: { short: "s" }, cves: {} },
+    { stories: { [SID_A]: "s" }, cves: { "not-a-cve": "c" } },
+  ];
+  for (const w of invalid) {
+    const bad = fakeKv();
+    assert.equal(await createStore(PROD, () => bad.client).history.commitState(EVENT_DAY, w), false);
+    assert.deepEqual(bad.calls, [], "validation runs before the first command");
+  }
+  const badDay = fakeKv();
+  assert.equal(await createStore(PROD, () => badDay.client).history.commitState("x", { stories: { [SID_A]: "s" }, cves: {} }), false);
+  assert.deepEqual(badDay.calls, []);
+});
+
+// ---- history dump for the maintainer export (HIST-04, D-14) ----
+
+const CVE_A = "CVE-2026-40001";
+const CVE_B = "CVE-2026-40002";
+
+function seedDump(fake: ReturnType<typeof fakeKv>) {
+  fake.strings.set(KV_HIST_META_KEY, "meta-raw");
+  fake.hashes.set(`${KV_NAMESPACE}:h:i`, new Map([[SID_A, "sa"], [SID_B, "sb"], ["CCCCCCCCCCCC", "sc"]]));
+  fake.hashes.set(`${KV_NAMESPACE}:h:c`, new Map([[CVE_A, "ca"], [CVE_B, "cb"]]));
+  fake.hashes.set(`${KV_NAMESPACE}:h:ev:20261221`, new Map([["e1", "ev1"], ["e2", "ev2"]]));
+  fake.hashes.set(`${KV_NAMESPACE}:h:ev:20261219`, new Map([["e3", "ev3"]]));
+}
+
+test("dump: read-only mode lists every record with HSCAN pages and omits absent day buckets (HIST-04, D-14)", async () => {
+  const fake = fakeKv({ hscanPage: 2 });
+  seedDump(fake);
+  const store = createStore(readOnlyEnv, () => fake.client);
+  assert.equal(store.writable, false);
+  const dump = await store.history.dump(DAYS.slice(0, 3));
+  assert.deepEqual(dump, {
+    meta: "meta-raw",
+    stories: { [SID_A]: "sa", [SID_B]: "sb", CCCCCCCCCCCC: "sc" },
+    cves: { [CVE_A]: "ca", [CVE_B]: "cb" },
+    events: { "20261221": { e1: "ev1", e2: "ev2" }, "20261219": { e3: "ev3" } },
+  });
+  // meta, 2 story pages, 1 CVE page, 3 day buckets: reads only, none of them writes.
+  assert.deepEqual([...fake.calls].sort(), ["hgetall", "hgetall", "hgetall", "hscan", "hscan", "hscan", "mget"]);
+  assert.deepEqual(fake.hscanCounts, [1000, 1000, 1000]);
+  assert.equal(store.commands(), 7);
+});
+
+test("dump: an empty store gives empty records; a numeric 0 cursor ends the scan", async () => {
+  const empty = fakeKv();
+  assert.deepEqual(await createStore(readOnlyEnv, () => empty.client).history.dump(["20261221"]), { meta: null, stories: {}, cves: {}, events: {} });
+  const numeric = fakeKv({ hscanResult: [0, ["f", "v"]] });
+  const dump = await createStore(readOnlyEnv, () => numeric.client).history.dump([]);
+  assert.deepEqual(dump?.stories, { f: "v" });
+  assert.equal(numeric.calls.filter((c) => c === "hscan").length, 2, "one page per hash");
+});
+
+test("dump: a rejected command, a malformed reply or an invalid day resolves null and logs one fixed line (D-14, T-31-21)", async () => {
+  const cases: [string, FakeOpts, string[]][] = [
+    ["hscan rejects", { failHscan: timeoutError }, ["20261221"]],
+    ["hgetall rejects", { failHgetall: timeoutError }, ["20261221"]],
+    ["mget rejects", { failMget: timeoutError }, ["20261221"]],
+    ["hscan not a pair", { hscanResult: "nope" }, ["20261221"]],
+    ["hscan no field list", { hscanResult: ["0"] }, ["20261221"]],
+    ["hscan odd pair list", { hscanResult: ["0", ["a"]] }, ["20261221"]],
+    ["hscan non-string pair", { hscanResult: ["0", ["a", 1]] }, ["20261221"]],
+    ["hscan bad cursor", { hscanResult: [{}, []] }, ["20261221"]],
+    ["mget not an array", { mgetResult: "nope" }, ["20261221"]],
+    ["bucket not an array", { hgetallResult: "nope" }, ["20261221"]],
+    ["bucket odd length", { hgetallResult: ["a"] }, ["20261221"]],
+    ["invalid day", {}, ["2026-12-21"]],
+  ];
+  for (const [name, opts, days] of cases) {
+    const lines = warnSpy();
+    const fake = fakeKv(opts);
+    assert.equal(await createStore(readOnlyEnv, () => fake.client).history.dump(days), null, name);
+    assert.equal(lines.length, 1, name);
+    assert.match(lines[0], /^kv \{"op":"history","class":"(timeout|network|other)"\}$/, name);
+    mock.restoreAll();
+  }
+  const sent = fakeKv();
+  await createStore(readOnlyEnv, () => sent.client).history.dump(["2026-12-21"]);
+  assert.deepEqual(sent.calls, [], "an invalid day is rejected before the first command");
+});
+
+test("dump: a cursor that never returns to 0 stops after 10,000 iterations with null (T-31-21)", async () => {
+  const lines = warnSpy();
+  const fake = fakeKv({ hscanResult: ["7", []] });
+  assert.equal(await createStore(readOnlyEnv, () => fake.client).history.dump([]), null);
+  assert.equal(fake.calls.filter((c) => c === "hscan").length, 10_000);
+  assert.deepEqual(lines, ['kv {"op":"history","class":"other"}']);
+});
+
+test("dump: a client without the history methods resolves null with zero commands", async () => {
+  const client: KvClient = { hgetall: async () => null, mget: async () => [], hset: async () => 0, mset: async () => "OK" };
+  const store = createStore(readOnlyEnv, () => client);
+  assert.equal(await store.history.dump(["20261221"]), null);
+  assert.equal(store.commands(), 0);
+});
+
+test("command bound (HIST-04): 150 stories and 100 CVEs cost the commands recorded in the storage decision note", async () => {
+  const stories = Array.from({ length: 150 }, (_, i) => `S${String(i).padStart(11, "0")}`);
+  const cves = Array.from({ length: 100 }, (_, i) => `CVE-2026-${String(50000 + i)}`);
+  const fake = fakeKv();
+  const store = createStore(PROD, () => fake.client);
+  const before = () => store.commands();
+
+  let at = before();
+  assert.ok(await store.history.read({ stories, cves, days: historyDays(HIST_NOW) }));
+  assert.equal(before() - at, 7, "read: MGET, HMGET x2, HGETALL x4 days");
+
+  at = before();
+  const w = { stories: Object.fromEntries(stories.map((id) => [id, "s"])), cves: Object.fromEntries(cves.map((id) => [id, "c"])) };
+  assert.equal(await store.history.commitState("20261221", w), true);
+  assert.equal(before() - at, 2, "commitState: one HSETEX per hash");
+
+  at = before();
+  assert.equal(await store.history.commitEvents("20261221", { e1: "v1", e2: "v2", e3: "v3" }), true);
+  assert.equal(before() - at, 1, "commitEvents: one HSETEX (WR-01)");
+});
+
+test("budget re-run (D-19, D-24): the stand-in high-volume day stays under every 60% tripwire", async (t) => {
+  // Stand-in for the Phase 32 Patch Tuesday fixture: the recorded real day of 2026-12-05 with its recorded signals.
+  const golden = loadGoldenJson("./real-2026-12-05.json");
+  const record = JSON.parse(
+    readFileSync(new URL("../../../test/fixtures/importance/signals-2026-12-05.json", import.meta.url), "utf8")
+  ) as { enrichment: EnrichmentSnapshot };
+  // shortcut: the capture kept titles only, so subject CVEs ride in summary (same as criticalShare.test.ts)
+  const rows = golden.rows.map((row) => ({ ...row, summary: row.cves.join(" ") }));
+  const now = Date.parse(golden.now);
+  const fake = fakeKv();
+  const store = createStore(PROD, () => fake.client);
+
+  const run = async (at: number, only: typeof rows) => {
+    const prepared = clusterArticles(only, at);
+    const composed = composeFrontPage(only, at, record.enrichment, prepared);
+    const result = await recordHistory(store, at, { stories: composed.articles, detected: prepared.detected, byCve: record.enrichment.byCve });
+    assert.equal(result.history.status, "ok");
+    return { composed, result };
+  };
+  const eventCount = () => [...fake.hashes].filter(([k]) => k.includes(":h:ev:")).reduce((n, [, h]) => n + h.size, 0);
+
+  await run(now - 24 * HOUR, rows.filter((r) => Date.parse(r.publishedAt) <= now - 24 * HOUR));
+  let at = store.commands();
+  const day = await run(now, rows);
+  const cmdDay = store.commands() - at;
+  const events = eventCount();
+  const editionBytes = Buffer.byteLength(JSON.stringify({ ...day.composed, ...day.result }), "utf-8");
+  at = store.commands();
+  const replayAt = now + 900_000;
+  const replay = await run(replayAt, rows);
+  const cmdReplay = store.commands() - at;
+
+  const q = {
+    stories: [...new Set(replay.composed.articles.flatMap((a) => a.memberIds))],
+    cves: [...new Set(replay.composed.articles.flatMap((a) => a.cves))],
+    days: historyDays(replayAt),
+  };
+  const read = await store.history.read(q);
+  assert.ok(read);
+  const readBytes = [read.meta, ...read.stories, ...read.cves, ...read.events].reduce((n, v) => n + (v === null ? 0 : Buffer.byteLength(v, "utf-8")), 0);
+
+  const REGEN = 3_795; // 126.5 a day x 30, platform-budget.md
+  const writeUnits = Math.ceil(editionBytes / 8_192);
+  const kvMonth = (6 + cmdDay) * REGEN;
+  const rcWritesMonth = writeUnits * REGEN;
+  const bandwidthMonth = (162_000 + readBytes) * REGEN;
+  t.diagnostic(
+    `budget-rerun ${JSON.stringify({
+      stories: q.stories.length,
+      cves: q.cves.length,
+      editionBytes,
+      writeUnits,
+      cmdDay,
+      cmdReplay,
+      events,
+      readBytes,
+      kvMonth,
+      rcWritesMonth,
+      bandwidthMonthMB: Math.round(bandwidthMonth / 1e6),
+    })}`
+  );
+  assert.ok(kvMonth <= 300_000, "Upstash commands are over the 60% tripwire");
+  assert.ok(rcWritesMonth <= 120_000, "Runtime Cache writes are over the 60% tripwire");
+  assert.ok(bandwidthMonth <= 6_000_000_000, "Upstash bandwidth is over the 60% tripwire");
 });

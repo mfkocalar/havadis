@@ -70,6 +70,8 @@ const RESULT: SectionedFrontPageResult = {
   sections: [],
   generatedAt: "2026-10-22T09:30:00.000Z",
   enrichment: unavailableSnapshot([]),
+  changes: [],
+  history: { status: "unavailable", baselineAt: null },
   bulletins: [],
   sources: [],
 };
@@ -196,6 +198,8 @@ test("a mixed section lists Critical, High, normal on the page and in both secti
     sections,
     generatedAt: new Date(now).toISOString(),
     enrichment: unavailableSnapshot([]),
+    changes: [],
+    history: { status: "unavailable", baselineAt: null },
     bulletins: [],
     sources: [],
   };
@@ -274,4 +278,64 @@ test("feed sentences follow the card's lead-part rule: none for one subject CVE,
   assert.ok(!/^CVE-/.test(one.importanceReason ?? ""));
   assert.match(three.importanceReason ?? "", /^CVE-2099-\d+ \(\+2 more CVEs\) · /);
   assert.equal(JSON.parse(toJsonFeed(ctx("all", [three]))).items[0]._havadis.importance_reason, three.importanceReason);
+});
+
+// Captured by running this extraction on unmodified main (b80f2e7); never recompute the expected list in the test.
+// The fixture holds two stories published at the same minute (08:42), so the stable-order edge is covered.
+const GOLDEN_FEED_IDS = [
+    "6J-QxiQCsrL8",
+    "KfIc4AoITsay",
+    "qmP7CrAvc6yQ",
+    "Qj8Y6syTQoim",
+    "8OqDkVZXijdx",
+    "GZL70VahyePF",
+    "X3TfphB5Y3ue",
+    "U93qEX5pabVL",
+    "zilQS9H8gXyk",
+    "Yr8-2UWyC_Hd",
+    "W4KDXdMl7GnV",
+    "cUXchddVexzd",
+    "anzbXLC-KJdo",
+    "xDivFbYoAz1P",
+    "IVYYT_6KH8Gb",
+    "XsWLjynMZJWV",
+    "USiFVBmLPHda",
+    "NW5fnLgfoWxd",
+    "NlsYUdtHVR8s",
+    "84oTod6C7h6I",
+    "x5ptRwUvzErU",
+    "6iiipbDQzKco",
+    "oB--hDX0aaFo",
+    "9U4g8nohY3hj",
+    "LW5m23lHBCmR",
+    "UhpnfsSOD4RN",
+    "qCY71LZfXX4J",
+    "-I9gJSaqvNYf",
+    "WwDVIC3SPj9q",
+    "tZqoJ0GFXn3q",
+    "XUtcmVe_w872",
+    "9w3K8_yC7ZMc",
+    "UCvTW9haASi0",
+    "zcWrqIfYIu84",
+    "IFr2cV8agGVe",
+    "mTtwogv-mjEd",
+    "h0KFy4ltPhDL",
+    "1mE9Q4F_Bgjc",
+    "gIb_AQmfziKu",
+    "1miCKl3pQsWg",
+    "xAnqRBUdAauN",
+    "GJICIUDbuJas",
+    "ryWJY-wJqUNg",
+];
+
+test("golden: the fixture edition's RSS guids and JSON Feed ids are byte-identical to main, in order (HIST-05)", () => {
+  const articles = fixtureArticles(NOW);
+  const cveIds = [...new Set(articles.flatMap((a) => a.title.match(/CVE-\d+-\d+/g) ?? []))];
+  const composed = composeFrontPage(articles, NOW, fixtureSignals(cveIds, NOW));
+  const variant = ctx("all", selectFeedArticles({ ...composed, sources: [] }, { kind: "all" }));
+  const rssIds = [...toRss(variant).matchAll(/<guid isPermaLink="false">([^<]+)<\/guid>/g)].map((m) => m[1]);
+  const jsonIds = JSON.parse(toJsonFeed(variant)).items.map((i: { id: string }) => i.id);
+  assert.deepStrictEqual(rssIds, GOLDEN_FEED_IDS);
+  assert.deepStrictEqual(jsonIds, GOLDEN_FEED_IDS);
+  assert.deepStrictEqual(rssIds, jsonIds);
 });

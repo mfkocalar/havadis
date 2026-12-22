@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import {
   BUDGET_PREFIX,
@@ -361,4 +362,64 @@ test("withBudgetLine: the default emit writes one console.info line", async (t) 
   );
   assert.equal(info.mock.calls.length, 1);
   assert.equal(parseBudgetLine(String(info.mock.calls[0].arguments[0]))?.p, "kev");
+});
+
+test("format: an edition line with crit, hEv and hSt ends with them in order, and bad values are sanitised (D-19)", () => {
+  const line: BudgetLine = { ...BASE, crit: 3, hEv: 2, hSt: "ok" };
+  const text = formatBudgetLine(line);
+  assert.ok(text.endsWith('"crit":3,"hEv":2,"hSt":"ok"}'));
+  assert.deepStrictEqual(parseBudgetLine(text), line);
+  for (const [given, written] of [[-1, 0], [Number.NaN, 0], [2.6, 3]] as const) {
+    assert.equal(parseBudgetLine(formatBudgetLine({ ...line, hEv: given }))?.hEv, written);
+  }
+  const bad = { ...line, hSt: "reset" } as unknown as BudgetLine;
+  assert.equal(parseBudgetLine(formatBudgetLine(bad))?.hSt, "unavailable");
+});
+
+test("format: hEv and hSt on another producer, or on an edition line without crit, are dropped (D-19)", () => {
+  for (const p of ["kev", "ssvc", "epss", "cve", "render"] as const) {
+    const text = formatBudgetLine({ ...BASE, p, hEv: 1, hSt: "ok" });
+    assert.equal(text.includes("hEv") || text.includes("hSt"), false);
+  }
+  const text = formatBudgetLine({ ...BASE, hEv: 1, hSt: "ok" });
+  assert.equal(text.includes("hEv") || text.includes("hSt"), false);
+});
+
+test("parse: hEv and hSt need each other and crit, in order, with integer and enum values only (D-19, T-31-20)", () => {
+  const full = { ...BASE, crit: 3, hEv: 2, hSt: "baseline" } as Record<string, unknown>;
+  assert.equal(parseBudgetLine(wire(full))?.hSt, "baseline");
+  const { hSt, ...noSt } = full;
+  assert.equal(parseBudgetLine(wire(noSt)), null);
+  assert.equal(parseBudgetLine(wire({ ...full, hSt: "reset" })), null);
+  assert.equal(parseBudgetLine(wire({ ...full, hEv: -1 })), null);
+  assert.equal(parseBudgetLine(wire({ ...full, hEv: 1.5 })), null);
+  assert.equal(parseBudgetLine(wire({ ...full, extra: 1 })), null);
+  const { hEv, ...rest } = full;
+  assert.equal(parseBudgetLine(wire({ ...rest, hSt, hEv })), null);
+  assert.equal(parseBudgetLine(wire({ ...BASE, hEv: 1, hSt: "ok" })), null);
+});
+
+test("parse: every budget line in the recorded runtime capture still parses (D-19)", () => {
+  const rows = readFileSync(new URL("../../scripts/fixtures/budget-runtime-record.jsonl", import.meta.url), "utf-8")
+    .split("\n")
+    .filter((l) => l.trim() !== "");
+  let seen = 0;
+  for (const row of rows) {
+    const message: unknown = JSON.parse(row)?.data?.message;
+    if (typeof message !== "string" || !message.startsWith(BUDGET_PREFIX)) continue;
+    seen += 1;
+    assert.notEqual(parseBudgetLine(message), null);
+  }
+  assert.ok(seen > 0);
+});
+
+test("withBudgetLine: hEv and hSt from describe are emitted on success and never on failure (D-19)", async () => {
+  const lines: string[] = [];
+  const counts = { n: 5, bytes: 1, rcW: 1, crit: 2, hEv: 4, hSt: "ok" as const };
+  await withBudgetLine("edition", async () => 1, () => counts, (l) => lines.push(l));
+  await assert.rejects(
+    withBudgetLine("edition", async () => { throw new Error("x"); }, () => counts, (l) => lines.push(l))
+  );
+  assert.equal(parseBudgetLine(lines[0])?.hEv, 4);
+  assert.equal(lines[1].includes("hSt"), false);
 });

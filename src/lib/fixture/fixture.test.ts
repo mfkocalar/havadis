@@ -5,6 +5,9 @@ import { composeFrontPage } from "../pipeline/getFrontPage.ts";
 import { planCveChips } from "../cveChips.ts";
 import { SOURCES } from "../config/sources.ts";
 import { fixtureSourceViews } from "./health.ts";
+import { fixtureHistory } from "./history.ts";
+import { NO_MARKS, changeMarks } from "../history/marks.ts";
+import { eventId } from "../history/record.ts";
 import { fixtureEpssStates, fixtureKevMap, fixtureSignals, fixtureSsvcState } from "./enrichment.ts";
 import { cvssUnavailableCount, enrichmentNoticeLines, uniqueCves } from "../enrichment/enrich.ts";
 import { extractCves } from "../pipeline/extractCves.ts";
@@ -353,4 +356,64 @@ test("band-first order: the Vulnerabilities section lists Critical, then High, t
   const bands = vulns.map((a) => a.importance);
   assert.deepEqual(bands, [...bands].sort((a, b) => rank[a] - rank[b]));
   assert.deepEqual([...new Set(bands)], ["critical", "high", "normal"]);
+});
+
+const H = 3_600_000;
+const D = 24 * H;
+const ADVISORY_TITLE = "Fixture Advisory Desk tracks CVE-2099-10002 in a demo product";
+const MINISTRY = "Fixture Ministry of Digital Affairs Security Directorate";
+const MARKED_CVES = ["CVE-2099-10101", "CVE-2099-10002", "CVE-2099-10201", "CVE-2099-10202"];
+const GEN_ISO = new Date(NOW).toISOString();
+const fh = fixtureHistory(NOW, "default");
+
+test("fixtureHistory default: baseline four days back and exactly five events, newest first", () => {
+  assert.deepEqual(fh.history, { status: "ok", baselineAt: new Date(NOW - 4 * D).toISOString() });
+  const expected = [
+    ["claim", "CVE-2099-10202", MINISTRY, 2 * H],
+    ["claim", "CVE-2099-10201", "Fixture CERT", 8 * H],
+    ["ssvc-active", "CVE-2099-10201", "active", 10 * H],
+    ["ssvc-active", "CVE-2099-10002", "active", 20 * H],
+    ["kev", "CVE-2099-10101", new Date(NOW - 2 * D).toISOString().slice(0, 10), 30 * H],
+  ] as const;
+  assert.deepEqual(
+    fh.changes,
+    expected.map(([t, s, f, ago]) => ({ id: eventId(t, s, f), t, s, f, at: NOW - ago })),
+  );
+});
+
+test("fixtureHistory: every event is inside the 72 h window and none is a first event (D-21)", () => {
+  for (const e of fh.changes) {
+    assert.ok(e.at >= NOW - 72 * H && e.at <= NOW);
+    assert.notEqual(e.t, "first");
+  }
+});
+
+test("fixtureHistory outage: unavailable and no changes; empty: a baseline run at now", () => {
+  assert.deepEqual(fixtureHistory(NOW, "outage"), { changes: [], history: { status: "unavailable", baselineAt: null } });
+  assert.deepEqual(fixtureHistory(NOW, "empty"), { changes: [], history: { status: "ok", baselineAt: GEN_ISO } });
+});
+
+test("fixture marks: the pinned stories get the pinned marks, every other story none", () => {
+  const byTitle = (title: string) => rows.find((a) => a.title === title)!;
+  const marks = (title: string) => changeMarks(fh.history, fh.changes, byTitle(title), GEN_ISO);
+
+  const kev = byTitle(FIXTURE_KEV_CRITIQUE_TITLE);
+  assert.deepEqual(kev.cves, ["CVE-2099-10101"]);
+  assert.deepEqual(marks(FIXTURE_KEV_CRITIQUE_TITLE).marks.map((m) => m.kind), ["kev"]);
+  assert.equal(marks(FIXTURE_KEV_CRITIQUE_TITLE).more, 0);
+
+  assert.deepEqual(byTitle(ADVISORY_TITLE).cves, ["CVE-2099-10002"]);
+  assert.deepEqual(marks(ADVISORY_TITLE).marks.map((m) => m.kind), ["ssvc-active"]);
+  assert.equal(marks(ADVISORY_TITLE).more, 0);
+
+  assert.deepEqual(byTitle(FIXTURE_EVERY_PART_TITLE).cves, ["CVE-2099-10201", "CVE-2099-10202"]);
+  const every = marks(FIXTURE_EVERY_PART_TITLE);
+  assert.deepEqual(every.marks.map((m) => m.kind), ["ssvc-active", "claim"]);
+  assert.equal(every.marks[1].text, "Newly exploited · Fixture Ministry of Digital Affairs Sec…");
+  assert.equal(every.more, 1);
+
+  for (const a of rows) {
+    if (a.cves.some((c) => MARKED_CVES.includes(c))) continue;
+    assert.equal(changeMarks(fh.history, fh.changes, a, GEN_ISO), NO_MARKS, a.title);
+  }
 });

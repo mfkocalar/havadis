@@ -58,6 +58,55 @@ The hourly freshness trigger described below is separate from the [experimental 
 
 `SITE_URL` sets the public origin used for absolute links in feeds and metadata (e.g. `https://havadis-news.vercel.app`). It falls back to `http://localhost:4000`; set it in production. The crawler's contact URL points at this site's `/about` page.
 
+## Change history
+
+Havadis keeps 90 days of story and CVE change history in the existing Upstash database.
+
+### Storage decision
+
+Approved layout: hash-hsetex
+
+The maintainer approved this layout on 2026-12-21 because it is the cheapest, writes the TTL atomically, and Redis 8.4 supports it.
+
+Key families, each under the `KV_NAMESPACE` prefix:
+
+| Key | Type | Content |
+|-----|------|---------|
+| `h:meta` | string | JSON with the schema version and the time history began |
+| `h:i` | hash | One field per story, keyed by the 12-character story id |
+| `h:c` | hash | One field per CVE, keyed by the CVE id |
+| `h:ev:<YYYYMMDD>` | hash | One field per event, keyed by the 16-hex event id, one key per UTC day |
+
+State expires after 90 days: HSETEX sets a 7,776,000 second TTL on each field it writes. Event day buckets are written with HSETEX too, with a 91-day TTL (7,862,400 seconds) on each event, so a write and its expiry can never come apart. `h:meta` has no TTL, because it records when history began.
+
+A regeneration sends 7 history reads and up to 3 writes, so 7 to 10 commands. At 3,795 regenerations a month that is 26,565 to 37,950 commands, 5.3% to 7.6% of the 500,000-command Free allotment. With the existing 5 to 6 commands per regeneration the total is 45,540 to 60,720 a month, 9.1% to 12.1% of the allotment.
+
+### Where history is written
+
+Only production writes the history keys (`src/lib/history/record-history.ts` through the store in `src/lib/state/kv.ts`). A Vercel preview uses no store, so its Briefing shows "History unavailable right now. Change marks are paused." CI and fixture builds also use no store and show the fixture history instead. A history failure never blocks publishing: the edition goes out with the unavailable line and the next regeneration tries again. The log then carries one fixed `kv {"op":"history","class":...}` line and no id or value.
+
+The first production regeneration is the first time HSETEX runs against the real database (the layout probe skipped the write test). If it errors, the page still publishes, no `h:meta` is written, history stays in the baseline state and the next regeneration retries; the log shows `kv {"op":"history","class":"other"}`.
+
+### The baseline rule
+
+The first run, and the first run after the history keys are wiped, records state only: no change events are written and the Briefing says "History since <date>", the day the baseline was recorded. Marks appear for changes observed after that day, never for the stories that were already there.
+
+### Measured cost
+
+The re-run on the recorded real day of 2026-12-05, a stand-in for the Phase 32 Patch Tuesday fixture, is the `budget re-run` test in `src/lib/state/kv.test.ts`. A regeneration that records changes costs 10 history commands (7 reads and 3 writes), a replay 7, so with the existing 6 worst-case commands the month is 60,720 commands (12.1% of 500,000, 20.2% of the 300,000 tripwire). Plan on the higher estimate of 49,000 to 70,000 history commands a month. The edition stays 18 Runtime Cache write units (68,310 a month, 34.2% of 200,000) and the history reads add about 680 MB a month of Upstash bandwidth (6.8% of 10 GB). `.planning/docs/platform-budget.md` holds the full "Phase 31 re-check" and its tripwires.
+
+After the first production regeneration, compare the edition budget line's `kvCmd` and `hSt` with the Upstash console's daily command count. `kvCmd` should be 15 to 16 on a regeneration that recorded changes and 12 to 13 on one that did not, and `hSt` is `baseline` on the very first run, then `ok`.
+
+### Backup and export
+
+The Upstash Backups tab is missing for this Free-plan database, so history has no database-side backup. The export is the recovery path. It reads every stored history record with the read-only token (`src/lib/history/export.ts`) and writes one JSON file:
+
+```bash
+HAVADIS_KV_READ=1 KV_REST_API_URL=... KV_REST_API_READ_ONLY_TOKEN=... node --experimental-strip-types scripts/history-export.ts --out <file>
+```
+
+It costs about one command per stored day plus the state listing, never overwrites an existing file, writes the file with mode 0600, and prints counts only. Keep the file out of the repository. The read-only token's permission to list hashes (HSCAN) and read event buckets (HGETALL) has not been verified against production: run the export once after the first production HSETEX has written state. If the token refuses, the script exits 1 without a file; do not fall back to the read-write token without a decision.
+
 ## Development
 
 | Command | What it does |

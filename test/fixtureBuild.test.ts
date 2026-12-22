@@ -493,3 +493,39 @@ test("the count strip shows four tiles whose Critical and High values match the 
   assert.match(strip, /data-importance-stat="critical"/);
   assert.match(strip, /data-importance-stat="high"/);
 });
+
+test("the history line and the exploitation marks reach the built home page (CHG-02, D-01)", (t) => {
+  if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
+  assert.ok(html.includes("History since"), "the history line");
+  assert.match(
+    html,
+    /History since[^<]*<span class="sr-only">\. Havadis has recorded changes since this date\. First-seen times are not earlier than this\.<\/span>/,
+    "the history line explanation is DOM text, not a title only (WR-03)",
+  );
+  const main = mainHtml(html);
+
+  const kev = storyOf(main, FIXTURE_KEV_CRITIQUE_TITLE);
+  assert.ok(kev.includes('data-change-mark="kev"') && kev.includes("Newly exploited · KEV"));
+  assert.match(kev, /Newly exploited · KEV<span class="sr-only">\. First recorded [^<]+ UTC for CVE-2099-\d+<\/span>/, "time and CVE are DOM text (WR-03)");
+
+  const advisory = storyOf(main, "Fixture Advisory Desk tracks CVE-2099-10002 in a demo product");
+  assert.ok(advisory.includes('data-change-mark="ssvc-active"'));
+
+  const every = storyOf(main, FIXTURE_EVERY_PART_TITLE);
+  assert.equal(every.match(/data-change-mark=/g)?.length, 2);
+  assert.ok(every.includes('data-change-mark="ssvc-active"') && every.includes('data-change-mark="claim"'));
+  assert.ok(every.includes("+1 more"));
+  assert.match(every, /\+1 more<span class="sr-only">: Newly exploited · [^<]+\. First recorded [^<]+<\/span>/, "the omitted mark is DOM text (WR-03)");
+  assert.ok(every.includes("Newly exploited · Fixture Ministry of Digital Affairs Sec…"));
+
+  for (const chunk of storyChunks(main)) {
+    assert.ok(!chunk.includes("Newly exploited · reported by source"), "the fixture has no empty speaker");
+  }
+});
+
+test("the archive pages render no change marks (D-05)", (t) => {
+  if (!isFixtureBuild) return t.skip(NOT_FIXTURE);
+  const archive = readBuilt("archive/3d.html");
+  assert.ok(archive.length > 0, "archive/3d.html is built");
+  assert.ok(!archive.includes("data-change-mark"));
+});

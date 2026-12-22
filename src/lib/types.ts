@@ -255,6 +255,19 @@ export type Story = ClassifiedArticle & {
 /** One non-empty section's ranked stories, in `SECTION_DISPLAY_ORDER` position. */
 export type SectionGroup = { section: Section; articles: Story[] };
 
+/** What changed about a subject (Phase 31): first seen, KEV listing, SSVC exploitation state, or a new claim. */
+export type ChangeType = "first" | "kev" | "ssvc-poc" | "ssvc-active" | "claim";
+
+/**
+ * One recorded change. `s` is a CVE id or a story id. `f` is the upstream fact that makes the
+ * event unique: "" (first), the KEV dateAdded, "poc", "active", or the claim speaker. `at` is
+ * the epoch ms the event was first recorded; it is not part of `id` (D-15).
+ */
+export type ChangeEvent = { id: string; t: ChangeType; s: string; f: string; at: number };
+
+/** Whether change history could be read for this edition; `baselineAt` is the ISO time history began, null when unavailable (D-16, D-17). */
+export type EditionHistory = { status: "ok" | "unavailable"; baselineAt: string | null };
+
 /**
  * The discriminated result `getFrontPage` returns (Phase 3, 03-01). Must
  * never throw — same never-throws contract as `FrontPageResult` (CONTEXT.md
@@ -282,6 +295,10 @@ export type SectionedFrontPageResult =
       generatedAt: string;
       /** The exploitation signals the bands were assessed from, for every subject CVE of the edition (D-03). */
       enrichment: EnrichmentSnapshot;
+      /** Exploitation events recorded in the 72 h before `generatedAt` (D-21). */
+      changes: ChangeEvent[];
+      /** The change-history state of this edition (D-16, D-17). */
+      history: EditionHistory;
       /**
        * One entry per enabled registry source: derived health only (never raw
        * upstream text), all `unknown` when no health store answered (SRC-14).
