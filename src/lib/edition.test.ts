@@ -7,11 +7,12 @@ import { unknownSourceView } from "./ingest/health.ts";
 import { parseBudgetLine } from "./budgetLine.ts";
 import { SECTION_DISPLAY_ORDER } from "./config/sections.ts";
 import { composeFrontPage } from "./pipeline/getFrontPage.ts";
+import { unavailableCveStatus } from "./cve/collect.ts";
 import type { Article, SectionedFrontPageResult } from "./types.ts";
 
-/** composeFrontPage output with the sources view the loader attaches. */
+/** composeFrontPage output with the sources view and the CVE collector status the loader attaches. */
 function compose(articles: Article[], now: number) {
-  return { ...composeFrontPage(articles, now), archive: [], sources: [unknownSourceView("pin")] };
+  return { ...composeFrontPage(articles, now), archive: [], sources: [unknownSourceView("pin")], cves: unavailableCveStatus(now) };
 }
 
 /**
@@ -222,6 +223,7 @@ const PINNED_SHAPES: Record<
     enrichment?: string[];
     byCve?: string[];
     health?: string[];
+    cves?: string[];
   }
 > = {
   "havadis-snapshot-v1": {
@@ -273,7 +275,21 @@ const PINNED_SHAPES: Record<
     byCve: ["cvss", "epss", "kev", "ssvc"],
     health: ["epss", "kev", "ssvc"],
   },
+  "havadis-snapshot-v10": {
+    edition: ["archive", "articles", "bulletins", "changes", "cves", "enrichment", "generatedAt", "history", "sections", "sources", "status"],
+    group: ["articles", "section"],
+    article: ["cves", "id", "importance", "importanceReason", "independentPublishers", "memberIds", "members", "mentionedCves", "publishedAt", "section", "source", "sourceTier", "sourceType", "summary", "title", "url", "why"],
+    source: ["id", "lastNewItemAt", "lastSuccessAt", "nextTryAt", "reason", "status"],
+    enrichment: ["byCve", "health"],
+    byCve: ["cvss", "epss", "kev", "ssvc"],
+    health: ["epss", "kev", "ssvc"],
+    cves: ["counts24h", "days", "failAt", "lastReadAt", "missingDays", "okAt", "skipped", "state", "vendorCount", "vendors", "windowDays"],
+  },
 };
+
+test("the edition schema key is v10: the edition now carries the CVE collector status (Phase 32)", () => {
+  assert.equal(EDITION_SCHEMA_KEY, "havadis-snapshot-v10");
+});
 
 test("schema pin: a shape change must ship with a new snapshot key (Pitfall 5)", async () => {
   const pinned = PINNED_SHAPES[EDITION_SCHEMA_KEY];
@@ -286,6 +302,7 @@ test("schema pin: a shape change must ship with a new snapshot key (Pitfall 5)",
   const keys = (o: object): string[] => Object.keys(o).sort();
 
   assert.deepStrictEqual(keys(edition), pinned.edition);
+  if (pinned.cves) assert.deepStrictEqual(keys(edition.cves), pinned.cves);
   assert.ok(edition.sources.length > 0);
   for (const source of edition.sources) {
     assert.deepStrictEqual(keys(source), pinned.source);
