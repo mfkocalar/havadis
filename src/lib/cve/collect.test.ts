@@ -58,7 +58,7 @@ test("tracer: one regeneration reads the newest hourly zip through the allowlist
 // --- closed outcomes, with an injected fetcher ------------------------------------
 
 type Fetcher = typeof fetchWithValidatedRedirect;
-const DIAG_KEYS = ["kind", "hour", "ageMin", "http", "fail", "entries", "bytes"];
+const DIAG_KEYS = ["kind", "hour", "ageMin", "http", "fail", "entries", "bytes", "bad"];
 const ONE_ZIP = () => Buffer.from(zipOf(["deltaCves/CVE-2099-0001.json"]));
 
 async function run(
@@ -582,6 +582,22 @@ test("two runs at once that read different releases end with the newest release'
   assert.deepEqual(rows.map((r) => r.i), ["CVE-2026-1001", "CVE-2026-1002"]);
   // observedAt may differ by one release cut between the two orders; both are accepted.
   assert.ok(rows[0].ob === at(15) || rows[0].ob === at(16));
+});
+
+test("a poison record is skipped and counted: the valid record beside it is stored and the cursor advances", async () => {
+  const w = world();
+  const n = 200_000;
+  const deep = JSON.stringify(record("CVE-2026-1002", at(14), { cna: { x_deep: 0 } })).replace('"x_deep":0', `"x_deep":${"[".repeat(n)}${"]".repeat(n)}`);
+  const zip = zipSync({
+    "deltaCves/CVE-2026-1001.json": strToU8(JSON.stringify(record("CVE-2026-1001", at(14)))),
+    "deltaCves/CVE-2026-1002.json": strToU8(deep),
+  });
+  const r = await go(w, NOW, { [tagOf(15)]: zip });
+  assert.deepEqual(rowsOf(w).map((x) => x.i), ["CVE-2026-1001"]);
+  assert.equal(cursorOf(w)?.hour, at(15));
+  assert.equal(r.status.state, "ok");
+  const d = JSON.parse(r.lines.find((l) => l.startsWith("vcve "))!.slice(5)) as { bad: number; fail: string };
+  assert.deepEqual([d.bad, d.fail], [1, "none"]);
 });
 
 test("a stored row is never duplicated by a second read of the same record", async () => {

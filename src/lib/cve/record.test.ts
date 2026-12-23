@@ -42,6 +42,13 @@ test("parseRecord: a time without an offset is read as UTC, and a bad date is nu
   assert.equal(parseRecord(record({}, { datePublished: undefined }))?.datePublished, null);
 });
 
+test("parseRecord: a record nested deeper than 64 levels is invalid, never a stack overflow (CNA x_ fields are free-form)", () => {
+  const nested = (n: number) => JSON.parse(JSON.stringify(record({ x_deep: 0 })).replace('"x_deep":0', `"x_deep":${"[".repeat(n)}${"]".repeat(n)}`));
+  assert.ok(parseRecord(nested(40)));
+  assert.equal(parseRecord(nested(100)), null);
+  assert.equal(parseRecord(nested(200_000)), null);
+});
+
 test("title: the CNA title with whitespace collapsed", () => {
   assert.equal(rowOf({ title: "  A   title\n with\tspace " }).t, "A title with space");
 });
