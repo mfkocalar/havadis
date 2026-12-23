@@ -266,12 +266,15 @@ async function runWritable(store: Store, now: number, deps: CollectDeps, diag: C
 
   const stored = new Map<string, string>();
   const rows = new Map<string, StoredRow>();
-  window.forEach((day, n) => {
+  for (const [n, day] of window.entries()) {
     const raw = got[n];
-    if (raw === null) return;
+    if (raw === null) continue;
+    // A stored day that does not parse is not an empty day: rebuilding it would drop its rows and observedAt.
+    const blob = parseDayBlob(raw);
+    if (blob === null) return failed();
     stored.set(day, raw);
-    for (const r of parseDayBlob(raw)?.rows ?? []) rows.set(r.i, r);
-  });
+    for (const r of blob.rows) rows.set(r.i, r);
+  }
 
   const observedAt = (published: number) => Math.min(Math.max(used.cut, published), now);
   const inWindow = (published: number | null): published is number => published !== null && dayKey(published) >= oldest;
@@ -334,6 +337,10 @@ async function runWritable(store: Store, now: number, deps: CollectDeps, diag: C
     if (list === undefined) continue;
     list.sort((a, b) => compareCveId(a.i, b.i));
     const value = serializeDayBlob({ v: 1, day, epssDate: usable?.scoreDate.slice(0, 10) ?? null, rows: list });
+    if (value === null) {
+      diag.fail = "cap";
+      return failed();
+    }
     if (value !== stored.get(day)) writes.push({ key: kvCveDayKey(day), value, ttlSeconds: BLOB_TTL_SECONDS });
   }
   for (const [key, value] of Object.entries(epss.writes)) writes.push({ key, value, ttlSeconds: null });

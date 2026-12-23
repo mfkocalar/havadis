@@ -208,10 +208,14 @@ export type DayBlob = { v: 1; day: string; epssDate: string | null; rows: Stored
 /** The unzipped size of one day blob that every reader accepts (T-32-16). */
 export const DAY_BLOB_MAX_BYTES = 8_388_608;
 
-/** base64 of gzip of the JSON; rows are written in canonical key order, so equal rows give equal bytes. */
-export function serializeDayBlob(blob: DayBlob): string {
+/**
+ * base64 of gzip of the JSON; rows are written in canonical key order, so equal rows give equal bytes.
+ * Null when the JSON is over DAY_BLOB_MAX_BYTES: such a blob would read back as no blob at all.
+ */
+export function serializeDayBlob(blob: DayBlob): string | null {
   const rows = blob.rows.map((r) => ({ ...orderRow(r), h: r.h, u: r.u }));
-  return gzipSync(JSON.stringify({ v: 1, day: blob.day, epssDate: blob.epssDate, rows })).toString("base64");
+  const json = JSON.stringify({ v: 1, day: blob.day, epssDate: blob.epssDate, rows });
+  return Buffer.byteLength(json, "utf-8") > DAY_BLOB_MAX_BYTES ? null : gzipSync(json).toString("base64");
 }
 
 /** A stored blob, or null for anything that is not exactly one; the unzipped size is capped. */

@@ -187,7 +187,7 @@ test("u: the row keeps the record's dateUpdated, 0 when it has none, so an older
 test("day blob: round trip, byte-identical serialization, public rows drop the hash", () => {
   const rows = [rowOf({ title: "one" }), { ...rowOf({ title: "two" }), i: "CVE-2026-1001" }];
   const blob = { v: 1 as const, day: "20261208", epssDate: "2026-12-08", rows };
-  const raw = serializeDayBlob(blob);
+  const raw = serializeDayBlob(blob)!;
   assert.equal(raw, serializeDayBlob(JSON.parse(JSON.stringify(blob))));
   assert.deepEqual(parseDayBlob(raw), blob);
   assert.equal(parseDayBlob(raw)?.rows[0].u, Date.UTC(2026, 11, 8, 10));
@@ -199,7 +199,7 @@ test("day blob: anything but exactly a blob is null, and the unzipped size is ca
   assert.equal(parseDayBlob(gzipSync("[]").toString("base64")), null);
   const bad = gzipSync(JSON.stringify({ v: 1, day: "20261208", epssDate: null, rows: [{ i: "CVE-2026-1" }] })).toString("base64");
   assert.equal(parseDayBlob(bad), null);
-  const raw = serializeDayBlob({ v: 1, day: "20261208", epssDate: null, rows: [rowOf({ title: "one" })] });
+  const raw = serializeDayBlob({ v: 1, day: "20261208", epssDate: null, rows: [rowOf({ title: "one" })] })!;
   assert.ok(parseDayBlob(raw));
   assert.equal(parseDayBlob(raw, 10), null);
 });
