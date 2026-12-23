@@ -72,6 +72,18 @@ test("parseDayRows rejects a non-http URL, userinfo, an id that is not a CVE id,
   for (const b of bad) assert.equal(parseDayRows(payload([row(b)])), null, JSON.stringify(b));
 });
 
+test("parseDayRows rejects a format character in any text field, so the reader never trusts a row the writer would not write (WR-06)", () => {
+  for (const bad of ["\u202E", "\u2066", "\u2069", "\u200B", "\uFEFF"]) {
+    const rows: Partial<CveRow>[] = [
+      { t: `a${bad}b` }, { d: `a${bad}b` }, { o: `a${bad}b` },
+      { a: [[`a${bad}b`, "Windows", "1"]] }, { a: [["Microsoft", `a${bad}b`, "1"]] }, { a: [["Microsoft", "Windows", `1${bad}0`]] },
+      { r: [[`Cisco${bad}`, "https://msrc.microsoft.com/x"]] },
+    ];
+    for (const b of rows) assert.equal(parseDayRows(payload([row(b)])), null, JSON.stringify(b));
+  }
+  assert.ok(parseDayRows(payload([row({ t: "ok" })])), "a clean row still parses");
+});
+
 test("parseDayRows accepts the absent and the zero forms of kv, e and s", () => {
   const lean = row({ kv: undefined, e: undefined, s: 0 });
   delete lean.kv;

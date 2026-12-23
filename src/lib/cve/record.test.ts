@@ -60,6 +60,22 @@ test("title: without one, the first sentence of the first English description ('
   assert.equal(rowOf({ descriptions: [en("No full stop here")] }).t, "No full stop here");
 });
 
+test("format characters (bidi override and isolates, zero width space, BOM) are stripped from every row text, newlines still collapse (WR-06)", () => {
+  const bidi = (s: string) => `\u202E${s.slice(0, 2)}\u2066${s.slice(2)}\u2069\u200B\uFEFF`;
+  const r = rowOf({
+    title: bidi("Title"),
+    descriptions: [en(bidi("Desc") + "\n second\tline")],
+    affected: [{ vendor: bidi("Vendor"), product: bidi("Product"), versions: [{ version: bidi("1.0"), lessThan: bidi("2.0"), status: "affected" }] }],
+    references: [{ url: "https://x.test/ok", name: bidi("Name"), tags: ["patch"] }],
+  });
+  assert.equal(r.t, "Title");
+  assert.equal(r.d, "Desc second line");
+  assert.deepEqual(r.a[0].slice(0, 2), ["Vendor", "Product"]);
+  assert.ok(r.a[0][2].includes("1.0") && !/\p{Cf}/u.test(r.a[0][2]), r.a[0][2]);
+  assert.equal(r.r[0][0], "Name");
+  assert.doesNotMatch(JSON.stringify(r), /\\u(202e|2066|2069|200b|feff)/i);
+});
+
 test("title: neither a title nor an English description gives an empty title; a 200-point title is cut to 160 with an ellipsis", () => {
   assert.equal(rowOf({ descriptions: [en("Une phrase.", "fr")] }).t, "");
   const cut = rowOf({ title: "x".repeat(200) }).t;
