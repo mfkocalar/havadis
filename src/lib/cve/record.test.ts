@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 import { CISA_ADP_ORG_ID } from "../enrichment/config.ts";
 import { DAY_BLOB_MAX_BYTES, canonicalHash, parseDayBlob, parseRecord, rowFromRecord, serializeDayBlob, versionSummary, withdrawnRow, publicRows } from "./record.ts";
+import { VENDOR_NAMES } from "./vendorNames.data.ts";
 import { VENDOR_ORGS } from "./vendorOrgs.data.ts";
 
 /** Real cvelistV5 shapes, inline. Untrusted input: the hostile cases are as important as the happy ones (T-32-10, T-32-11). */
@@ -211,4 +212,53 @@ test("day blob: the writer refuses a day over the reader's cap, so a stored day 
   assert.equal(serializeDayBlob({ v: 1, day: "20261208", epssDate: null, rows }), null);
   const fits = serializeDayBlob({ v: 1, day: "20261208", epssDate: null, rows: rows.slice(0, Math.floor((DAY_BLOB_MAX_BYTES - 100) / per)) });
   assert.ok(fits !== null && parseDayBlob(fits) !== null, "a day just under the cap is written and read back");
+});
+
+// --- every recognised vendor of a record (32-05 amendment) -----------------------------------------
+
+const vendors = (...names: string[]) => names.map((vendor, n) => ({ vendor, product: `p${n}`, versions: [] }));
+
+test("a record naming two vendors keeps both keys, k first, and ow holds the keys the assigner owns", () => {
+  const ab = rowOf({ affected: vendors("Cisco", "Microsoft") });
+  assert.deepEqual([ab.k, ab.own, ab.ks, ab.ow], ["cisco", 0, ["cisco", "microsoft"], ["microsoft"]]);
+  const ba = rowOf({ affected: vendors("Microsoft", "Cisco") });
+  assert.deepEqual([ba.k, ba.own, ba.ks, ba.ow], ["microsoft", 1, ["microsoft", "cisco"], ["microsoft"]]);
+});
+
+test("a vendor named after the sixth affected entry still counts: ks reads the full list, a is capped at six", () => {
+  const row = rowOf({ affected: [...vendors("Microsoft", "Microsoft", "Microsoft", "Microsoft", "Microsoft", "Microsoft"), { vendor: "Fortinet", product: "x", versions: [] }] });
+  assert.equal(row.a.length, 6);
+  assert.equal(row.an, 7);
+  assert.deepEqual(row.ks, ["microsoft", "fortinet"]);
+});
+
+test("a record with one recognised vendor carries neither ks nor ow, so the common row stays as small as before", () => {
+  for (const cna of [{ affected: vendors("Microsoft") }, { affected: vendors("Microsoft", "Acme", "Microsoft Corporation") }, {}]) {
+    const row = rowOf(cna);
+    assert.equal(Object.hasOwn(row, "ks"), false);
+    assert.equal(Object.hasOwn(row, "ow"), false);
+  }
+  assert.equal(rowOf({ affected: vendors("Acme", "Zzzz") }).k, "unmapped");
+});
+
+test("ks is capped at 64 keys; a record naming more keeps the first 64 in order", () => {
+  const names = VENDOR_NAMES.slice(0, 80).map(([key]) => key);
+  const row = rowOf({ affected: vendors(...names) });
+  assert.deepEqual(row.ks, names.slice(0, 64));
+  assert.equal(row.k, names[0]);
+});
+
+test("ks and ow survive a stored blob, a withdrawn replacement, and publicRows", () => {
+  const stored = rowOf({ affected: vendors("Cisco", "Microsoft") });
+  const blob = { v: 1 as const, day: "20261208", epssDate: null, rows: [stored, withdrawnRow(stored, "Duplicate.", "0123456789ab", 5)] };
+  const back = parseDayBlob(serializeDayBlob(blob)!)!;
+  assert.deepEqual(back.rows.map((r) => [r.ks, r.ow]), [[["cisco", "microsoft"], ["microsoft"]], [["cisco", "microsoft"], ["microsoft"]]]);
+  assert.equal(back.rows[1].w, 1);
+  assert.deepEqual(publicRows(back).rows.map((r) => r.ks), [["cisco", "microsoft"], ["cisco", "microsoft"]]);
+});
+
+test("a blob written before ks existed is read unchanged: no ks, and the row is still valid", () => {
+  const old = rowOf({ affected: vendors("Microsoft") });
+  const back = parseDayBlob(serializeDayBlob({ v: 1, day: "20261208", epssDate: null, rows: [old] })!)!;
+  assert.deepEqual(back.rows[0], old);
 });

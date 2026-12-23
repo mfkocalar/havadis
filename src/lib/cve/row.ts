@@ -16,6 +16,10 @@ export type CveRow = {
   k: string;
   /** 1 when the assigning CNA is the vendor's own. */
   own: 0 | 1;
+  /** Every recognised vendor key of the record, `k` first; present only when there are two or more. */
+  ks?: string[];
+  /** The keys of `ks` the assigning CNA owns; present exactly when `ks` is. */
+  ow?: string[];
   /** Observed at, epoch ms. */
   ob: number;
   /** Withdrawn (rejected). */
@@ -64,6 +68,16 @@ const length = (s: string): number => Array.from(s).length;
 export function capText(s: string, max: number): string {
   const points = Array.from(s);
   return points.length <= max ? s : points.slice(0, max - 1).join("") + "…";
+}
+
+/** RED stub (32-05 amendment). */
+export function rowKeys(_row: CveRow): string[] {
+  return [];
+}
+
+/** RED stub (32-05 amendment). */
+export function rowOwns(_row: CveRow, _key: string): boolean {
+  return false;
 }
 
 /** Year, then sequence number, both as numbers ("CVE-2026-999" before "CVE-2026-1000"). */

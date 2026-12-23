@@ -31,6 +31,11 @@ export function vendorKeyOf(input: { assignerOrgId: string; affectedVendors: rea
   return UNMAPPED;
 }
 
+/** RED stub (32-05 amendment). */
+export function vendorKeysOf(_input: { assignerOrgId: string; affectedVendors: readonly (string | undefined)[] }): string[] {
+  return [];
+}
+
 export function isOwnRecord(key: string, assignerOrgId: string): boolean {
   return key !== UNMAPPED && (OWNERS.get(assignerOrgId.toLowerCase())?.includes(key) ?? false);
 }

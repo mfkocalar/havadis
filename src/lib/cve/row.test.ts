@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CVE_ROW_CAPS, capText, compareCveId, parseDayRows, type CveRow, type DayPayload } from "./row.ts";
+import { CVE_ROW_CAPS, capText, compareCveId, parseDayRows, rowKeys, rowOwns, type CveRow, type DayPayload } from "./row.ts";
 import { publicRows } from "./record.ts";
 
 /** The browser parser is the last gate before a stored row is rendered (CVE-08, T-32-11). */
@@ -84,4 +84,47 @@ test("parseDayRows rejects a non-object and a malformed envelope", () => {
   for (const bad of [null, "x", 1, [], { v: 1 }, { v: 2, day: "20261223", epssDate: null, rows: [] }, { v: 1, day: "2026-12-23", epssDate: null, rows: [] }]) {
     assert.equal(parseDayRows(bad), null, JSON.stringify(bad));
   }
+});
+
+// --- every vendor key of a row (32-05 amendment) -------------------------------------------------
+
+const multi = (over: Partial<CveRow> = {}) => row({ k: "cisco", own: 0, ks: ["cisco", "microsoft", "fortinet"], ow: ["microsoft"], ...over });
+
+test("a row stored before ks existed still parses: its keys are [k], and it owns k only when own is 1", () => {
+  const old = row();
+  assert.ok(parseDayRows(payload([old])));
+  assert.deepEqual(rowKeys(old), ["microsoft"]);
+  assert.equal(rowOwns(old, "microsoft"), true);
+  assert.equal(rowOwns(old, "cisco"), false);
+  assert.equal(rowOwns(row({ own: 0 }), "microsoft"), false);
+  assert.deepEqual(rowKeys(row({ k: "unmapped", own: 0 })), []);
+});
+
+test("a multi-vendor row parses and round-trips with ks and ow in canonical order; ow says which key the CNA owns", () => {
+  const m = multi();
+  const parsed = parseDayRows(JSON.parse(JSON.stringify(payload([m]))));
+  assert.deepEqual(parsed?.rows[0], m);
+  assert.deepEqual(Object.keys(parsed!.rows[0]).slice(0, 7), ["i", "o", "k", "own", "ks", "ow", "ob"]);
+  assert.deepEqual(rowKeys(m), ["cisco", "microsoft", "fortinet"]);
+  assert.equal(rowOwns(m, "microsoft"), true);
+  assert.equal(rowOwns(m, "cisco"), false);
+  assert.equal(rowOwns(m, "linux"), false);
+});
+
+test("parseRow rejects an inconsistent ks or ow, and any key list on an unmapped row", () => {
+  const bad: Partial<CveRow>[] = [
+    { ks: ["cisco"], ow: [] },
+    { ks: ["cisco", "microsoft"] },
+    { ow: ["cisco"] },
+    { ks: ["microsoft", "cisco"], ow: [] },
+    { ks: ["cisco", "cisco"], ow: [] },
+    { ks: ["cisco", "unmapped"], ow: [] },
+    { ks: ["cisco", "Bad Key"], ow: [] },
+    { ks: ["cisco", "microsoft"], ow: ["fortinet"] },
+    { ks: ["cisco", "microsoft"], ow: ["microsoft", "microsoft"] },
+    { ks: ["cisco", ...Array.from({ length: 64 }, (_, n) => `v${n}`)], ow: [] },
+    { k: "unmapped", ks: ["unmapped", "cisco"], ow: [] },
+  ];
+  for (const b of bad) assert.equal(parseDayRows(payload([multi(b)])), null, JSON.stringify(b));
+  assert.ok(parseDayRows(payload([multi({ ks: ["cisco", ...Array.from({ length: 63 }, (_, n) => `v${n}`)], ow: [] })])));
 });

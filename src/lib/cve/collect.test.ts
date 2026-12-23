@@ -613,6 +613,33 @@ test("status: counts24h holds only mapped keys observed in the last 24 h, vendor
   assert.deepEqual(r.status.days.slice(0, 3).map((d) => d.n), [4, 0, 1]);
 });
 
+test("status: a CVE naming two vendors counts once for each, in counts24h and in vendors, and is one row (criterion 6)", async () => {
+  const w = world();
+  const two = (id: string, t: number, ...names: string[]) =>
+    record(id, t, { cna: { affected: names.map((vendor) => ({ vendor, product: "x", versions: [] })) } });
+  const r = await go(w, NOW, {
+    [tagOf(15)]: zipRecords([two("CVE-2026-1001", at(14), "Microsoft", "Oracle"), two("CVE-2026-1002", at(14), "Oracle", "Microsoft", "Oracle Corporation"), record("CVE-2026-1003", at(14))]),
+  });
+  assert.deepEqual(r.status.counts24h, [["microsoft", 3], ["oracle", 2]]);
+  assert.deepEqual(r.status.vendors, [["microsoft", 3], ["oracle", 2]]);
+  assert.equal(r.status.days[0].n, 3, "the day counts rows, not vendor matches");
+  assert.equal(rowsOf(w).length, 3);
+});
+
+test("an older stored row without ks is kept through a run, and a newer version of its record rebuilds it with ks", async () => {
+  const w = world();
+  await go(w, at(15, 25), { [tagOf(15)]: zipRecords([record("CVE-2026-1001", at(14))]) });
+  const [single] = rowsOf(w);
+  assert.equal(Object.hasOwn(single, "ks"), false);
+  const newer = record("CVE-2026-1001", at(14), {
+    meta: { dateUpdated: iso(at(16, 10)) },
+    cna: { affected: [{ vendor: "Microsoft", product: "a", versions: [] }, { vendor: "Oracle", product: "b", versions: [] }] },
+  });
+  await go(w, at(16, 25), { [tagOf(16)]: zipRecords([newer]) });
+  const [rebuilt] = rowsOf(w);
+  assert.deepEqual([rebuilt.k, rebuilt.ks, rebuilt.ob], ["microsoft", ["microsoft", "oracle"], single.ob]);
+});
+
 test("the budget line counts the store commands of the run, and no line carries an id, a URL or a title", async () => {
   const w = world();
   const r = await go(w, NOW, { [tagOf(15)]: zipRecords([record("CVE-2026-1001", at(14))]) });

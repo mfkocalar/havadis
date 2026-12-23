@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cnaShortName, isOwnRecord, vendorKeyOf } from "./vendorMap.ts";
+import { cnaShortName, isOwnRecord, vendorKeyOf, vendorKeysOf } from "./vendorMap.ts";
 import { VENDOR_KEYS } from "./vendors.ts";
 import { BROAD_CNA_ORGS, VENDOR_ORGS } from "./vendorOrgs.data.ts";
 
@@ -120,4 +120,29 @@ test("legacy owner groups: Cisco owns cisco, duo and splunk; openjs and nodejs o
   assert.deepEqual(owners("openjs"), ["nodejs"]);
   assert.deepEqual(owners("nodejs") ?? ["nodejs"], ["nodejs"]);
   for (const c of ["Chrome", "google_android", "GoogleCloud", "Google_Devices", "Google"]) assert.deepEqual(owners(c), ["google"], c);
+});
+
+// --- every recognised vendor of a record (32-05 amendment, MAP-01 criterion 6) ----------------
+
+const keys = (cna: string, ...affectedVendors: (string | undefined)[]) => vendorKeysOf({ assignerOrgId: org(cna), affectedVendors });
+
+test("vendorKeysOf: every recognised vendor in order of first appearance, once each", () => {
+  assert.deepEqual(keys("VulDB", "Microsoft", "Cisco"), ["microsoft", "cisco"]);
+  assert.deepEqual(keys("VulDB", "Cisco", "Microsoft"), ["cisco", "microsoft"]);
+  assert.deepEqual(keys("VulDB", "Microsoft", "Microsoft Corporation", "Cisco", "microsoft"), ["microsoft", "cisco"]);
+  assert.deepEqual(keys("VulDB", "Acme", "n/a", undefined, "Microsoft"), ["microsoft"]);
+});
+
+test("vendorKeysOf: no stated vendor gives the CNA's single key, else nothing; a stated unknown vendor gives nothing", () => {
+  assert.deepEqual(keys("microsoft"), ["microsoft"]);
+  assert.deepEqual(keys("cisco"), []);
+  assert.deepEqual(keys("microsoft", "Acme"), []);
+  assert.deepEqual(keys("microsoft", "__proto__", "constructor"), []);
+});
+
+test("vendorKeyOf is the first of vendorKeysOf, or unmapped", () => {
+  for (const [cna, vendors] of [["VulDB", ["Cisco", "Microsoft"]], ["VulDB", ["Acme"]], ["microsoft", []], ["cisco", []]] as const) {
+    const input = { assignerOrgId: org(cna), affectedVendors: vendors };
+    assert.equal(vendorKeyOf(input), vendorKeysOf(input)[0] ?? "unmapped");
+  }
 });
