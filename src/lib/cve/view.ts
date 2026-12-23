@@ -204,11 +204,12 @@ export function vendorCounts(
   return [...mapped, { key: UNMAPPED, name: vendorName(UNMAPPED), count: count(UNMAPPED) }];
 }
 
-/** "{n} CVEs from {v} vendors, {D Mon YYYY} to {D Mon YYYY} (UTC)"; the range is the window ending at generatedAt. */
-export function countLine(rows: readonly CveRow[], filters: AdvisoryFilters, generatedAt: string): string {
+/** "{n} CVEs from {v} vendors, {D Mon YYYY} to {D Mon YYYY} (UTC)"; the range is the window ending at generatedAt, `selected` limits the vendor count. */
+export function countLine(rows: readonly CveRow[], filters: AdvisoryFilters, generatedAt: string, selected: readonly string[] = []): string {
   const gen = Date.parse(generatedAt);
   const start = filters.window === "24h" ? gen - DAY_MS : dayStart(dayKey(gen)) - (filters.window - 1) * DAY_MS;
-  const vendors = new Set(rows.flatMap(keysOf)).size;
+  // With a selection the vendors counted are the selected ones, so "My vendors (1)" never reads "from 2 vendors".
+  const vendors = new Set(rows.flatMap(keysOf).filter((key) => selected.length === 0 || selected.includes(key))).size;
   const range = `${formatUtcDay(new Date(start).toISOString())} to ${formatUtcDay(generatedAt)}`;
   return `${plural(rows.length, "CVE", "CVEs")} from ${plural(vendors, "vendor", "vendors")}, ${range} (UTC)`;
 }

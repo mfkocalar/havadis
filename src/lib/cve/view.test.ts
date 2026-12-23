@@ -232,6 +232,13 @@ test("KEV never behind Show more: over every filter combination, no KEV-listed r
   assert.ok(groups > 10);
 });
 
+test("countLine with a selection counts only the selected vendors, so one selected vendor never reads as two", () => {
+  const ab = mk({ k: "microsoft", ks: ["microsoft", "paloalto"], ow: [], own: 0 });
+  assert.equal(countLine([ab], F(), GEN), "1 CVE from 2 vendors, 17 Dec 2026 to 23 Dec 2026 (UTC)");
+  assert.equal(countLine([ab], F(), GEN, ["paloalto"]), "1 CVE from 1 vendor, 17 Dec 2026 to 23 Dec 2026 (UTC)");
+  assert.equal(countLine([ab], F(), GEN, ["paloalto", "microsoft", "cisco"]), "1 CVE from 2 vendors, 17 Dec 2026 to 23 Dec 2026 (UTC)");
+});
+
 test("countLine, filterLine and hiddenLines", () => {
   const one = [mk()];
   assert.equal(countLine(one, F({ window: "24h" }), GEN), "1 CVE from 1 vendor, 22 Dec 2026 to 23 Dec 2026 (UTC)");
