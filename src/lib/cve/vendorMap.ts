@@ -12,28 +12,29 @@ const BROAD = new Set(BROAD_CNA_ORGS.map(([id]) => id));
 const SHORT_NAMES = new Map([...VENDOR_ORGS, ...BROAD_CNA_ORGS].map(([id, name]) => [id, name] as const));
 
 /**
- * First affected entry whose normalised vendor is an alias wins; when no entry
- * states a vendor, the single key a non-broad CNA owns; else UNMAPPED.
+ * Every vendor key the record states, in order of first appearance, once each (a CVE affecting A and B is
+ * both). When no entry states a vendor, the single key a non-broad CNA owns; else none.
  */
-export function vendorKeyOf(input: { assignerOrgId: string; affectedVendors: readonly (string | undefined)[] }): string {
+export function vendorKeysOf(input: { assignerOrgId: string; affectedVendors: readonly (string | undefined)[] }): string[] {
   let stated = false;
+  const keys: string[] = [];
   for (const v of input.affectedVendors) {
     if (v === undefined || isNotStated(v)) continue;
     stated = true;
     const key = aliasKey(normVendor(v));
-    if (key !== null) return key;
+    if (key !== null && !keys.includes(key)) keys.push(key);
   }
   if (!stated) {
     const id = input.assignerOrgId.toLowerCase();
     const owned = OWNERS.get(id);
-    if (owned?.length === 1 && !BROAD.has(id)) return owned[0];
+    if (owned?.length === 1 && !BROAD.has(id)) return [owned[0]];
   }
-  return UNMAPPED;
+  return keys;
 }
 
-/** RED stub (32-05 amendment). */
-export function vendorKeysOf(_input: { assignerOrgId: string; affectedVendors: readonly (string | undefined)[] }): string[] {
-  return [];
+/** The grouping key of a record: the first of its vendor keys, else UNMAPPED. */
+export function vendorKeyOf(input: { assignerOrgId: string; affectedVendors: readonly (string | undefined)[] }): string {
+  return vendorKeysOf(input)[0] ?? UNMAPPED;
 }
 
 export function isOwnRecord(key: string, assignerOrgId: string): boolean {

@@ -114,8 +114,8 @@ test("a multi-vendor row parses and round-trips with ks and ow in canonical orde
 test("parseRow rejects an inconsistent ks or ow, and any key list on an unmapped row", () => {
   const bad: Partial<CveRow>[] = [
     { ks: ["cisco"], ow: [] },
-    { ks: ["cisco", "microsoft"] },
-    { ow: ["cisco"] },
+    { ks: ["cisco", "microsoft"], ow: undefined },
+    { ks: undefined, ow: ["cisco"] },
     { ks: ["microsoft", "cisco"], ow: [] },
     { ks: ["cisco", "cisco"], ow: [] },
     { ks: ["cisco", "unmapped"], ow: [] },

@@ -70,14 +70,17 @@ export function capText(s: string, max: number): string {
   return points.length <= max ? s : points.slice(0, max - 1).join("") + "…";
 }
 
-/** RED stub (32-05 amendment). */
-export function rowKeys(_row: CveRow): string[] {
-  return [];
+/** The most vendor keys one row carries; a record naming more keeps the first ones. */
+export const MAX_ROW_KEYS = 64;
+
+/** Every vendor key of a row, `k` first; a row stored before `ks` existed has just `k`. Unmapped rows have none. */
+export function rowKeys(row: CveRow): string[] {
+  return row.ks ?? (row.k === "unmapped" ? [] : [row.k]);
 }
 
-/** RED stub (32-05 amendment). */
-export function rowOwns(_row: CveRow, _key: string): boolean {
-  return false;
+/** True when the assigning CNA owns this vendor key; for a row stored before `ow` existed, only `k` can be owned. */
+export function rowOwns(row: CveRow, key: string): boolean {
+  return row.ow === undefined ? row.own === 1 && key === row.k : row.ow.includes(key);
 }
 
 /** Year, then sequence number, both as numbers ("CVE-2026-999" before "CVE-2026-1000"). */
@@ -95,7 +98,7 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const VERSIONS = ["4.0", "3.1", "3.0", "2.0"];
 const SOURCES = ["CNA", "CISA-ADP"];
 const KEY_SHAPE = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
-const KEYS = new Set(["i", "o", "k", "own", "ob", "w", "t", "d", "dc", "a", "an", "r", "rn", "s", "kv", "e"]);
+const KEYS = new Set(["i", "o", "k", "own", "ks", "ow", "ob", "w", "t", "d", "dc", "a", "an", "r", "rn", "s", "kv", "e"]);
 const REQUIRED = ["i", "o", "k", "own", "ob", "t", "d", "a", "an", "r", "rn", "s"];
 
 /** Only http and https, no userinfo, at most 300 characters. */
@@ -116,6 +119,7 @@ export function orderRow(x: CveRow): CveRow {
     o: x.o,
     k: x.k,
     own: x.own,
+    ...(x.ks !== undefined ? { ks: x.ks, ow: x.ow ?? [] } : {}),
     ob: x.ob,
     ...(x.w === 1 ? { w: 1 as const } : {}),
     t: x.t,
@@ -131,15 +135,27 @@ export function orderRow(x: CveRow): CveRow {
   };
 }
 
+/** `ks` and `ow` together or not at all: two to 64 distinct mapped keys led by `k`, and an `ow` that is a subset of them. */
+function parseKeyLists(k: string, ks: unknown, ow: unknown): { ks?: string[]; ow?: string[] } | null {
+  if (ks === undefined && ow === undefined) return {};
+  if (!Array.isArray(ks) || !Array.isArray(ow) || ks.length < 2 || ks.length > MAX_ROW_KEYS || ks[0] !== k) return null;
+  const keys = (list: unknown[]): list is string[] =>
+    list.every((x) => typeof x === "string" && x !== "unmapped" && KEY_SHAPE.test(x)) && new Set(list).size === list.length;
+  if (!keys(ks) || !keys(ow) || !ow.every((x) => ks.includes(x))) return null;
+  return { ks: [...ks], ow: [...ow] };
+}
+
 /** One row, or null for anything that is not exactly a CveRow within its caps. */
 export function parseRow(v: unknown): CveRow | null {
   if (!isObj(v)) return null;
   const keys = Object.keys(v);
   if (!keys.every((k) => KEYS.has(k)) || !REQUIRED.every((k) => keys.includes(k))) return null;
-  const { i, o, k, own, ob, w, t, d, dc, a, an, r, rn, s, kv, e } = v;
+  const { i, o, k, own, ks, ow, ob, w, t, d, dc, a, an, r, rn, s, kv, e } = v;
   if (typeof i !== "string" || !CVE_ID_SHAPE.test(i)) return null;
   if (!text(o, CVE_ROW_CAPS.cna) || typeof k !== "string" || !KEY_SHAPE.test(k)) return null;
   if ((own !== 0 && own !== 1) || !count(ob) || ob > 8.64e15) return null;
+  const keyList = parseKeyLists(k, ks, ow);
+  if (keyList === null) return null;
   if (w !== undefined && w !== 1) return null;
   if (!text(t, CVE_ROW_CAPS.title) || !text(d, CVE_ROW_CAPS.description)) return null;
   if (dc !== undefined && dc !== 1) return null;
@@ -168,7 +184,7 @@ export function parseRow(v: unknown): CveRow | null {
   if (e === undefined || e === 0) epss = e;
   else if (Array.isArray(e) && e.length === 2 && unit(e[0]) && unit(e[1])) epss = [e[0], e[1]];
   else return null;
-  return orderRow({ i, o, k, own, ob, w, t, d, dc, a: affected, an, r: refs, rn, s: score, kv, e: epss });
+  return orderRow({ i, o, k, own, ...keyList, ob, w, t, d, dc, a: affected, an, r: refs, rn, s: score, kv, e: epss });
 }
 
 /** A day response, or null for anything that is not exactly one (every row is re-checked). */

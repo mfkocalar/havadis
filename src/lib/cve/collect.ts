@@ -20,8 +20,7 @@ import {
   type StoredRow,
 } from "./record.ts";
 import { eodTag, expectedHourTags, parseTag, readRelease, type ReleaseFailure, type ReleaseRead, type ReleaseTag, type ZipCaps } from "./release.ts";
-import { compareCveId, orderRow } from "./row.ts";
-import { UNMAPPED } from "./vendors.ts";
+import { compareCveId, orderRow, rowKeys } from "./row.ts";
 
 /**
  * The cvelistV5 collector for one edition regeneration (CVE-06, D-23). It reads the cursor with one
@@ -204,9 +203,11 @@ function tally(rows: Iterable<StoredRow>, since: number): { counts24h: [string, 
   const recent = new Map<string, number>();
   const all = new Map<string, number>();
   for (const r of rows) {
-    if (r.k === UNMAPPED) continue;
-    all.set(r.k, (all.get(r.k) ?? 0) + 1);
-    if (r.ob >= since) recent.set(r.k, (recent.get(r.k) ?? 0) + 1);
+    // A CVE naming A and B counts once for each (criterion 6); unmapped rows have no key.
+    for (const k of rowKeys(r)) {
+      all.set(k, (all.get(k) ?? 0) + 1);
+      if (r.ob >= since) recent.set(k, (recent.get(k) ?? 0) + 1);
+    }
   }
   return { counts24h: [...recent].sort(byCountThenKey), vendors: [...all].sort(byCountThenKey) };
 }

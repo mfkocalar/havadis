@@ -10,7 +10,8 @@ import type { fetchWithValidatedRedirect } from "../pipeline/fetchWithValidatedR
 import { KV_CVE_CURSOR_KEY, KV_KEV_KEY, kvCveDayKey } from "../state/kv.ts";
 import type { CollectorWrite } from "../state/store.ts";
 import { CVE_WINDOW_DAYS, collectCves, parseCursor, serializeCursor } from "./collect.ts";
-import { parseDayBlob, parseRecord, publicRows } from "./record.ts";
+import { parseDayBlob, parseRecord, publicRows, serializeDayBlob } from "./record.ts";
+import { MAX_ROW_KEYS } from "./row.ts";
 import { UNMAPPED, VENDOR_KEYS } from "./vendors.ts";
 
 /**
@@ -98,6 +99,17 @@ test("the recorded Patch Tuesday stays inside every tripwire and fixes the windo
   const blobBytes = Math.max(...blobs.map(([, v]) => bytes(v)));
   const responseBytes = bytes(JSON.stringify(publicRows(blob)));
   const largestWrite = Math.max(...puts[0].map((w) => bytes(w.value)));
+  // The recorded day has no record naming two known vendors, so ks costs nothing here. Size what it would cost if
+  // every row did: n real keys on each row (ks plus ow), as the day response and as the stored blob.
+  const withKeys = (n: number): [number, number] => {
+    const keys = [...VENDOR_KEYS].filter((k) => k !== UNMAPPED).slice(0, n);
+    const rows = blob.rows.map((r) => ({ ...r, k: keys[0], ks: keys, ow: keys.slice(0, 1) }));
+    const day = { ...blob, rows };
+    return [bytes(JSON.stringify(publicRows(day))), bytes(serializeDayBlob(day) ?? "")];
+  };
+  const [response2, blob2] = withKeys(2);
+  const [response3, blob3] = withKeys(3);
+  const [response64, blob64] = withKeys(MAX_ROW_KEYS);
   const statusBytes = bytes(JSON.stringify(status));
   // The fixture is one busy day; a week can touch more vendors. Every vendor of the table with rows, and 150 of them in counts24h:
   const all = [...VENDOR_KEYS].filter((k) => k !== UNMAPPED).map((k): [string, number] => [k, 999]);
@@ -128,6 +140,7 @@ test("the recorded Patch Tuesday stays inside every tripwire and fixes the windo
         rows: blob.rows.length,
         blobBytes,
         responseBytes,
+        allRowsKeys: { response2, response3, response64, blob2, blob3, blob64 },
         largestWrite,
         cmdFirst,
         cmdReplay,
@@ -142,6 +155,8 @@ test("the recorded Patch Tuesday stays inside every tripwire and fixes the windo
   );
 
   assert.ok(responseBytes <= RESPONSE_LIMIT, `day response ${responseBytes} B is over the ${RESPONSE_LIMIT} B function response limit`);
+  assert.ok(response3 <= RESPONSE_LIMIT, `a day response with three keys on every row is ${response3} B, over ${RESPONSE_LIMIT} B`);
+  assert.ok(blob64 <= WRITE_LIMIT, `a blob with 64 keys on every row is ${blob64} B, over ${WRITE_LIMIT} B`);
   assert.ok(largestWrite <= WRITE_LIMIT, `largest write ${largestWrite} B is over ${WRITE_LIMIT} B`);
   assert.ok(cpuMs <= CPU_LIMIT_MS, `collector cpu ${cpuMs} ms is over ${CPU_LIMIT_MS} ms`);
   assert.ok(statusBytes <= STATUS_LIMIT, `status ${statusBytes} B is over one write unit`);

@@ -242,10 +242,10 @@ test("a record with one recognised vendor carries neither ks nor ow, so the comm
 });
 
 test("ks is capped at 64 keys; a record naming more keeps the first 64 in order", () => {
-  const names = VENDOR_NAMES.slice(0, 80).map(([key]) => key);
-  const row = rowOf({ affected: vendors(...names) });
-  assert.deepEqual(row.ks, names.slice(0, 64));
-  assert.equal(row.k, names[0]);
+  const entries = VENDOR_NAMES.slice(0, 80);
+  const row = rowOf({ affected: vendors(...entries.map(([, , aliases]) => aliases[0])) });
+  assert.deepEqual(row.ks, entries.slice(0, 64).map(([key]) => key));
+  assert.equal(row.k, entries[0][0]);
 });
 
 test("ks and ow survive a stored blob, a withdrawn replacement, and publicRows", () => {

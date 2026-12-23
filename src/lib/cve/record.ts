@@ -2,8 +2,9 @@ import { createHash } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { CVE_ID_SHAPE } from "../cveChips.ts";
 import { parseCvss } from "../enrichment/cveRecord.ts";
-import { CVE_ROW_CAPS, capText, isSafeUrl, orderRow, parseRow, type CveRow, type DayPayload } from "./row.ts";
-import { cnaShortName, isOwnRecord, vendorKeyOf } from "./vendorMap.ts";
+import { CVE_ROW_CAPS, MAX_ROW_KEYS, capText, isSafeUrl, orderRow, parseRow, type CveRow, type DayPayload } from "./row.ts";
+import { cnaShortName, isOwnRecord, vendorKeysOf } from "./vendorMap.ts";
+import { UNMAPPED } from "./vendors.ts";
 
 /**
  * cvelistV5 record to stored row (CVE-06, CVE-07, MAP-02), server only. A record is untrusted JSON:
@@ -123,23 +124,27 @@ export function versionSummary(versions: unknown): string {
   return capText(parts.join(", "), CVE_ROW_CAPS.versions);
 }
 
-type Base = { i: string; o: string; k: string; own: 0 | 1; ob: number };
+type Base = { i: string; o: string; k: string; own: 0 | 1; ks?: string[]; ow?: string[]; ob: number };
 
+/** `k` is the first key; `ks` and `ow` are added only for two or more keys, so the common row is no larger than before. */
 function baseOf(rec: ParsedRecord, vendors: (string | undefined)[], observedAt: number): Base {
-  const k = vendorKeyOf({ assignerOrgId: rec.assignerOrgId, affectedVendors: vendors });
+  const keys = vendorKeysOf({ assignerOrgId: rec.assignerOrgId, affectedVendors: vendors }).slice(0, MAX_ROW_KEYS);
+  const k = keys[0] ?? UNMAPPED;
+  const owns = (key: string) => isOwnRecord(key, rec.assignerOrgId);
   return {
     i: rec.id,
     o: cnaShortName(rec.assignerOrgId, rec.assignerShortName),
     k,
-    own: isOwnRecord(k, rec.assignerOrgId) ? 1 : 0,
+    own: owns(k) ? 1 : 0,
+    ...(keys.length > 1 ? { ks: keys, ow: keys.filter(owns) } : {}),
     ob: observedAt,
   };
 }
 
 /** A withdrawn row keeps the identity of the row it replaces (or of the rejected record) and nothing else. */
 export function withdrawnRow(base: Base, reason: string, hash: string, updated: number): StoredRow {
-  const { i, o, k, own, ob } = base;
-  return { ...orderRow({ i, o, k, own, ob, w: 1, t: capText(firstSentence(reason), CVE_ROW_CAPS.title), d: "", a: [], an: 0, r: [], rn: 0, s: 0 }), h: hash, u: updated };
+  const { i, o, k, own, ks, ow, ob } = base;
+  return { ...orderRow({ i, o, k, own, ks, ow, ob, w: 1, t: capText(firstSentence(reason), CVE_ROW_CAPS.title), d: "", a: [], an: 0, r: [], rn: 0, s: 0 }), h: hash, u: updated };
 }
 
 /** The row of a REJECTED record that was never stored, with no vendor to read. */
