@@ -49,3 +49,9 @@ test("UI-2: when the filter groups are collapsed (below md) the focus target is 
   assert.match(FILTERS, /id="advisory-filters-toggle"/);
   assert.match(FILTERS, /getElementById\("advisory-filters-toggle"\)/);
 });
+
+test("WR-03: the Briefing copy and the README do not promise vendor matching (the items carry no vendors)", () => {
+  assert.doesNotMatch(read("src/components/Briefing.tsx"), /selected topics and vendors/);
+  assert.doesNotMatch(read("README.md"), /selected topics and vendors/);
+  assert.match(read("src/components/Briefing.tsx"), /followed by your selected topics\./);
+});
