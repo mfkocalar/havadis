@@ -165,8 +165,9 @@ export function VendorList({ generatedAt, cves, health, incomplete }: { generate
             <p><a href="/sources" className="inline-flex min-h-6 items-center font-medium text-ink underline decoration-identity underline-offset-4">Source status</a></p>
           </div>
         ) : (
-          <div role="status" className="my-4 space-y-1 rounded-xl bg-surface p-4 text-meta text-ink-muted">
-            {!loading && view.kept.length > 0 && <p>{countLine(view.kept, filters, generatedAt, selected)}</p>}
+          <div className="my-4 space-y-1 rounded-xl bg-surface p-4 text-meta text-ink-muted">
+            {/* The only live region of the results (UI-SPEC); mounted always so a screen reader sees the text change. */}
+            <p role="status" className="empty:sr-only">{!loading && view.kept.length > 0 && countLine(view.kept, filters, generatedAt, selected)}</p>
             {empty !== null && <p>{empty}</p>}
             {filterText !== null && <p>{filterText}</p>}
             {view.hidden.map((line) => <p key={line}>{line}</p>)}
@@ -180,7 +181,7 @@ export function VendorList({ generatedAt, cves, health, incomplete }: { generate
         <a href="#vendor-selection" className="mb-3 inline-flex min-h-10 items-center rounded-control bg-ink px-4 text-meta font-semibold text-ground md:hidden">Choose vendors</a>
         {!noSelection && !unavailable && (
           <>
-            {loading && <p role="status" className="min-h-24 text-meta text-ink-muted">Loading CVEs…</p>}
+            {loading && <p className="min-h-24 text-meta text-ink-muted">Loading CVEs…</p>}
             <noscript><p className="text-meta text-ink-muted">CVE records load in the browser. Turn on JavaScript to see them.</p></noscript>
             {filtersEmpty && (
               <div className="my-4 space-y-2 rounded-xl bg-surface p-4 text-meta text-ink-muted">
