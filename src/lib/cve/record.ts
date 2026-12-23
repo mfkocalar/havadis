@@ -24,6 +24,8 @@ export type ParsedRecord = {
   assignerShortName: string | undefined;
   /** Epoch ms, or null when absent or not a date. */
   datePublished: number | null;
+  /** Epoch ms, or null when absent or not a date. */
+  dateUpdated: number | null;
   json: Record<string, unknown>;
 };
 
@@ -57,6 +59,7 @@ export function parseRecord(json: unknown): ParsedRecord | null {
     assignerOrgId: org.toLowerCase(),
     assignerShortName: typeof short === "string" ? short : undefined,
     datePublished: parseTime(own(meta, "datePublished")),
+    dateUpdated: parseTime(own(meta, "dateUpdated")),
     json,
   };
 }
@@ -89,7 +92,8 @@ export function canonicalHash(json: unknown): string {
   return createHash("sha256").update(canon(copy) + "|" + canon(parseCvss(json))).digest("hex").slice(0, 12);
 }
 
-export type StoredRow = CveRow & { h: string };
+/** h: canonical hash; u: cveMetadata.dateUpdated of the record that produced the row (0 when it had none). */
+export type StoredRow = CveRow & { h: string; u: number };
 
 const firstSentence = (s: string): string => /^.*?[.!?](?=\s|$)/.exec(s)?.[0] ?? s;
 
@@ -133,9 +137,9 @@ function baseOf(rec: ParsedRecord, vendors: (string | undefined)[], observedAt: 
 }
 
 /** A withdrawn row keeps the identity of the row it replaces (or of the rejected record) and nothing else. */
-export function withdrawnRow(base: Base, reason: string, hash: string): StoredRow {
+export function withdrawnRow(base: Base, reason: string, hash: string, updated: number): StoredRow {
   const { i, o, k, own, ob } = base;
-  return { ...orderRow({ i, o, k, own, ob, w: 1, t: capText(firstSentence(reason), CVE_ROW_CAPS.title), d: "", a: [], an: 0, r: [], rn: 0, s: 0 }), h: hash };
+  return { ...orderRow({ i, o, k, own, ob, w: 1, t: capText(firstSentence(reason), CVE_ROW_CAPS.title), d: "", a: [], an: 0, r: [], rn: 0, s: 0 }), h: hash, u: updated };
 }
 
 /** The row of a REJECTED record that was never stored, with no vendor to read. */
@@ -194,7 +198,7 @@ export function rowFromRecord(rec: ParsedRecord, observedAt: number): StoredRow 
     rn,
     s: cvss.state === "scored" ? [cvss.score, cvss.version, cvss.source] : 0,
   });
-  return { ...row, h: canonicalHash(rec.json) };
+  return { ...row, h: canonicalHash(rec.json), u: rec.dateUpdated ?? 0 };
 }
 
 // --- day blobs ---------------------------------------------------------------------------
@@ -203,7 +207,7 @@ export type DayBlob = { v: 1; day: string; epssDate: string | null; rows: Stored
 
 /** base64 of gzip of the JSON; rows are written in canonical key order, so equal rows give equal bytes. */
 export function serializeDayBlob(blob: DayBlob): string {
-  const rows = blob.rows.map((r) => ({ ...orderRow(r), h: r.h }));
+  const rows = blob.rows.map((r) => ({ ...orderRow(r), h: r.h, u: r.u }));
   return gzipSync(JSON.stringify({ v: 1, day: blob.day, epssDate: blob.epssDate, rows })).toString("base64");
 }
 
@@ -215,10 +219,11 @@ export function parseDayBlob(raw: string, maxBytes = 8_388_608): DayBlob | null 
     const rows: StoredRow[] = [];
     for (const x of json.rows) {
       if (!isObj(x) || typeof x.h !== "string" || !/^[0-9a-f]{12}$/.test(x.h)) return null;
-      const { h, ...rest } = x;
+      if (typeof x.u !== "number" || !Number.isSafeInteger(x.u) || x.u < 0) return null;
+      const { h, u, ...rest } = x;
       const row = parseRow(rest);
       if (row === null) return null;
-      rows.push({ ...row, h });
+      rows.push({ ...row, h, u });
     }
     const { v, day, epssDate } = json;
     if (v !== 1 || typeof day !== "string" || !/^\d{8}$/.test(day)) return null;

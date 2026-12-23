@@ -284,10 +284,13 @@ async function runWritable(store: Store, now: number, deps: CollectDeps, diag: C
         continue;
       }
       const prev = rows.get(id);
+      const updated = rec.dateUpdated ?? 0;
+      // A stored row changes only for a strictly newer record: an end-of-day catch-up is an older cut than the hourly reads.
+      if (prev !== undefined && updated <= prev.u) continue;
       if (rec.state === "REJECTED") {
         // A rejection of a stored row withdraws it; a never-published one is no row at all (Q9).
-        if (prev !== undefined) rows.set(id, withdrawnRow(prev, rejectedReason(rec), canonicalHash(json)));
-        else if (inWindow(rec.datePublished)) rows.set(id, withdrawnRow(rejectedBase(rec, observedAt(rec.datePublished)), rejectedReason(rec), canonicalHash(json)));
+        if (prev !== undefined) rows.set(id, withdrawnRow(prev, rejectedReason(rec), canonicalHash(json), updated));
+        else if (inWindow(rec.datePublished)) rows.set(id, withdrawnRow(rejectedBase(rec, observedAt(rec.datePublished)), rejectedReason(rec), canonicalHash(json), updated));
       } else if (prev !== undefined) {
         // A re-touch changes only timestamps and so keeps its hash; a real change keeps the first observedAt.
         if (prev.h !== canonicalHash(json)) rows.set(id, rowFromRecord(rec, prev.ob));
@@ -314,7 +317,7 @@ async function runWritable(store: Store, now: number, deps: CollectDeps, diag: C
   for (const r of live) {
     const score = usable !== null && Object.hasOwn(usable.rows, r.i) ? usable.rows[r.i] : undefined;
     const e = usable === null ? undefined : score === undefined ? (r.ob > usable.fetchedAt ? 0 : undefined) : (score ?? 0);
-    rows.set(r.i, { ...orderRow({ ...r, kv: kev === null ? undefined : (kev.map.entries[r.i]?.added ?? 0), e }), h: r.h });
+    rows.set(r.i, { ...orderRow({ ...r, kv: kev === null ? undefined : (kev.map.entries[r.i]?.added ?? 0), e }), h: r.h, u: r.u });
   }
 
   const byDay = new Map<string, StoredRow[]>();

@@ -48,7 +48,7 @@ test("compareCveId orders by year then by sequence number as numbers", () => {
 });
 
 test("parseDayRows accepts what publicRows writes, hash dropped", () => {
-  const blob = { v: 1 as const, day: "20261223", epssDate: null, rows: [{ ...row(), h: "0123456789ab" }] };
+  const blob = { v: 1 as const, day: "20261223", epssDate: null, rows: [{ ...row(), h: "0123456789ab", u: 0 }] };
   const parsed = parseDayRows(JSON.parse(JSON.stringify(publicRows(blob))));
   assert.deepEqual(parsed, { v: 1, day: "20261223", epssDate: null, rows: [row()] } satisfies DayPayload);
 });
