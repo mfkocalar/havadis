@@ -5,7 +5,7 @@ import type { CveRow } from "./row.ts";
 import { whyText } from "../importance/why.ts";
 import { signalContext } from "../signalTags.ts";
 import {
-  advisoryTags, cveOrgUrl, countLine, effectiveFilters, filterLine, filterRows, groupHeader, hiddenLines, layoutDay, layoutDays, mergeDays,
+  activeFilterCount, advisoryTags, cveOrgUrl, countLine, effectiveFilters, filterLine, filterRows, groupHeader, hiddenLines, layoutDay, layoutDays, mergeDays,
   productsLine, publisherLabel, rowAssessment, rowDetail, rowEnrichment, rowTitle, selectRows, SHOW_FEWER, vendorCounts, viewKey, windowOptions,
 } from "./view.ts";
 import type { AdvisoryFilters } from "../readerState.ts";
@@ -331,4 +331,12 @@ test("no generated string reassures: over every row and every filter combination
   }
   assert.ok(strings.length > 300, String(strings.length));
   for (const s of strings) assert.doesNotMatch(s, BAD, s);
+});
+
+test("activeFilterCount counts the filters that differ from their default, with the window default following the edition", () => {
+  assert.equal(activeFilterCount(F(), 7), 0);
+  assert.equal(activeFilterCount(F({ window: 5 }), 5), 0, "the default of a 5-day edition is 5 days");
+  assert.equal(activeFilterCount(F({ window: 7 }), 31), 0);
+  assert.equal(activeFilterCount(F({ window: "24h" }), 7), 1);
+  assert.equal(activeFilterCount(F({ window: 3, cvss: "9", kev: true, epss: "50", own: true }), 7), 5);
 });

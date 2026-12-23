@@ -2,12 +2,12 @@
 
 import { useMemo, useState } from "react";
 import { readerActions, useReaderState } from "@/components/useReaderState";
-import { DEFAULT_ADVISORY_FILTERS } from "@/lib/readerState";
 import { matchesVendorQuery, vendorName } from "@/lib/cve/vendors";
-import { countLine, effectiveFilters, filterRows, layoutDays, selectRows, viewKey } from "@/lib/cve/view";
+import { countLine, effectiveFilters, filterLine, filterRows, hiddenLines, layoutDays, selectRows, viewKey } from "@/lib/cve/view";
 import { formatUtcDay } from "@/lib/formatUtcTime";
 import { signalContext } from "@/lib/signalTags";
 import type { CveStatus, EnrichmentHealth } from "@/lib/types";
+import { AdvisoryFilters } from "./AdvisoryFilters";
 import { BulkGroup } from "./BulkGroup";
 import { CveRow } from "./CveRow";
 import { useCveDays } from "./useCveDays";
@@ -15,7 +15,7 @@ import { useCveDays } from "./useCveDays";
 const dayLabel = (day: string): string => formatUtcDay(`${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6, 8)}T00:00:00Z`);
 
 export function VendorList({ generatedAt, cves, health }: { generatedAt: string; cves: CveStatus; health: EnrichmentHealth }) {
-  const { vendors: saved } = useReaderState();
+  const { vendors: saved, advisoryFilters } = useReaderState();
   const [mode, setMine] = useState<boolean | null>(null);
   const [query, setQuery] = useState("");
   const { rows, loading, failedDays, epssMissing } = useCveDays(cves.days);
@@ -32,12 +32,13 @@ export function VendorList({ generatedAt, cves, health }: { generatedAt: string;
   const mine = mode ?? saved.length > 0;
   const noSelection = mine && saved.length === 0;
 
-  const filters = useMemo(() => effectiveFilters(DEFAULT_ADVISORY_FILTERS, cves.windowDays), [cves.windowDays]);
+  const filters = useMemo(() => effectiveFilters(advisoryFilters, cves.windowDays), [advisoryFilters, cves.windowDays]);
   const view = useMemo(() => {
     const picked = mine ? selectRows(rows, saved) : rows;
-    const kept = filterRows(picked, filters, generatedAt, mine ? saved : []).rows;
-    return { kept, days: layoutDays(kept, generatedAt) };
+    const result = filterRows(picked, filters, generatedAt, mine ? saved : []);
+    return { kept: result.rows, hidden: hiddenLines(result, filters), days: layoutDays(result.rows, generatedAt) };
   }, [rows, mine, saved, filters, generatedAt]);
+  const filterText = filterLine(filters, cves.windowDays);
   const ctx = signalContext(health, generatedAt);
   const unavailable = cves.state === "unavailable" && cves.days.every((d) => d.n === 0);
 
@@ -77,6 +78,7 @@ export function VendorList({ generatedAt, cves, health }: { generatedAt: string;
             </button>
           ))}
         </div>
+        <AdvisoryFilters windowDays={cves.windowDays} />
         {noSelection ? (
           <div role="status" className="my-4 space-y-1 rounded-xl bg-surface p-4 text-meta text-ink-muted"><p>Choose a vendor to see its advisories.</p></div>
         ) : unavailable ? (
@@ -88,6 +90,9 @@ export function VendorList({ generatedAt, cves, health }: { generatedAt: string;
         ) : (
           <div role="status" className="my-4 space-y-1 rounded-xl bg-surface p-4 text-meta text-ink-muted">
             {!loading && !(failedDays.length > 0 && rows.length === 0) && <p>{countLine(view.kept, filters, generatedAt, mine ? saved : [])}</p>}
+            {filterText !== null && <p>{filterText}</p>}
+            {view.hidden.map((line) => <p key={line}>{line}</p>)}
+            {filters.kev && health.kev.status !== "ok" && <p>KEV data is unavailable, so the KEV filter may hide listed CVEs.</p>}
             {failedDays.map((day) => <p key={day} className="font-semibold text-ink">{`CVE records for ${dayLabel(day)} could not be loaded. Reload the page to try again.`}</p>)}
             {epssMissing && <p>EPSS data unavailable. Exploitation probability may be missing.</p>}
             <p><a href="/sources" className="inline-flex min-h-6 items-center font-medium text-ink underline decoration-identity underline-offset-4">Source status</a></p>

@@ -1372,6 +1372,27 @@ async function runShellPage(browser, cfg, shell) {
       if (r.rows === 0) return "no row with a cve.org link rendered";
       return r.sw <= width ? null : `scrollWidth ${r.sw} > device width ${width}`;
     });
+    // ADV-02: a filter changes, survives a reload and resets, at every width. Below 768 px the groups sit behind the "Filters" button.
+    if (VARIANT === "empty") skip(label, "advisory-filters", "empty variant: no rows to filter");
+    else {
+      await check(label, "advisory-filters", async () => {
+        const kev = page.getByRole("button", { name: "KEV listed", exact: true });
+        const reset = page.getByRole("button", { name: "Reset filters", exact: true });
+        const openFilters = async () => {
+          if (width < 768) await page.getByRole("button", { name: /^Filters( \(\d+\))?$/ }).click();
+        };
+        await openFilters();
+        await kev.click();
+        if ((await kev.getAttribute("aria-pressed")) !== "true") return "KEV listed is not pressed after a click";
+        await page.reload({ waitUntil: "networkidle" });
+        await openFilters();
+        if ((await kev.getAttribute("aria-pressed")) !== "true") return "KEV listed was lost after reload";
+        await page.locator("#vendor-results [role=status]", { hasText: "Filters: KEV listed" }).waitFor({ timeout: 10000 });
+        await reset.click();
+        if ((await kev.getAttribute("aria-pressed")) !== "false") return "KEV listed is still pressed after Reset filters";
+        return (await reset.isVisible()) ? "Reset filters is still visible with every filter at its default" : null;
+      });
+    }
     await check(label, "vendor-selection", async () => {
       if (width < 768) await page.getByText("Choose vendors", { exact: true }).click();
       const search = page.getByRole("searchbox");

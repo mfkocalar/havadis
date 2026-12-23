@@ -182,6 +182,11 @@ export function windowOptions(n: number): { value: "24h" | number; label: string
 /** The default window: 7 days, or the whole edition when it is shorter. */
 const defaultWindow = (n: number): "24h" | number => (n >= 1 ? Math.min(7, n) : "24h");
 
+/** How many of the five filters differ from their default (the mobile "Filters ({n})" button and "Reset filters"). */
+export function activeFilterCount(filters: AdvisoryFilters, n: number): number {
+  return [filters.window !== defaultWindow(n), filters.cvss !== "any", filters.kev, filters.epss !== "any", filters.own].filter(Boolean).length;
+}
+
 /** A saved window that is not an option here falls back to the default. */
 export function effectiveFilters(saved: AdvisoryFilters, n: number): AdvisoryFilters {
   return windowOptions(n).some((o) => o.value === saved.window) ? saved : { ...saved, window: defaultWindow(n) };
