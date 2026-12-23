@@ -1457,8 +1457,14 @@ async function runShellPage(browser, cfg, shell) {
         await page.reload({ waitUntil: "networkidle" });
         await openFilters();
         if ((await kev.getAttribute("aria-pressed")) !== "true") return "KEV listed was lost after reload";
-        await page.locator("#vendor-results [role=status]", { hasText: "Filters: KEV listed" }).waitFor({ timeout: 10000 });
+        await page.locator("#vendor-results", { hasText: "Filters: KEV listed" }).waitFor({ timeout: 10000 });
+        // The count line is the only live region of the results (UI-SPEC), so the filter line is plain text beside it.
+        const live = await page.locator("#vendor-results [role=status]").count();
+        if (live !== 1) return `${live} live regions in the results, expected only the count line`;
         await reset.click();
+        // Reset hides itself, so focus must have moved to a filter control instead of falling to body.
+        const focusKept = await page.evaluate(() => document.activeElement?.closest("#advisory-filters") !== null && document.activeElement !== document.body);
+        if (!focusKept) return "focus was lost after Reset filters";
         if ((await kev.getAttribute("aria-pressed")) !== "false") return "KEV listed is still pressed after Reset filters";
         return (await reset.isVisible()) ? "Reset filters is still visible with every filter at its default" : null;
       });
@@ -1496,6 +1502,9 @@ async function runShellPage(browser, cfg, shell) {
         if (!(await page.getByText("Widen the date range or reset the filters.").isVisible())) return "the filtered-empty body is missing";
         await page.getByRole("button", { name: "Reset filters", exact: true }).last().click();
         await page.getByRole("heading", { name: "No CVEs match these filters" }).waitFor({ state: "detached", timeout: 5000 });
+        // The empty-state Reset unmounts with the heading; focus lands on the first filter control, or on "Filters" while the groups are collapsed.
+        const landed = await page.evaluate(() => document.activeElement?.id === "advisory-filters-toggle" || document.activeElement?.closest("#advisory-filters") != null);
+        if (!landed) return "focus was lost after the empty-state Reset filters";
         // A selection with no record at all.
         await load(["zzz-unknown"], DEFAULTS);
         const text = await page.locator("#vendor-results").innerText();
