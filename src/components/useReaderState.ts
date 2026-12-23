@@ -5,12 +5,15 @@ import { useSyncExternalStore } from "react";
 import {
   addMarks,
   addSavedSearch,
+  DEFAULT_ADVISORY_FILTERS,
   DEFAULT_PREFS,
+  parseAdvisoryFilters,
   parseMarks,
   parsePrefs,
   parseSavedSearches,
   removeSavedSearch,
   toggleMark,
+  type AdvisoryFilters,
   type Marks,
   type ReaderPrefs,
 } from "@/lib/readerState";
@@ -31,7 +34,7 @@ import {
  * Other tabs stay in sync through the `storage` event.
  */
 
-export type ReaderState = { sort: SortKey; prefs: ReaderPrefs; read: Marks; flags: Marks; tableView: boolean; vendors: string[]; savedSearches: readonly string[] };
+export type ReaderState = { sort: SortKey; prefs: ReaderPrefs; read: Marks; flags: Marks; tableView: boolean; vendors: string[]; savedSearches: readonly string[]; advisoryFilters: AdvisoryFilters };
 
 const KEYS = {
   sort: "havadis:sort:v1",
@@ -41,9 +44,10 @@ const KEYS = {
   read: "havadis:read:v1",
   flags: "havadis:flags:v1",
   savedSearches: "havadis:saved-searches:v1",
+  advisoryFilters: "havadis:advisory-filters:v1",
 } as const;
 
-const SERVER_STATE: ReaderState = { sort: "latest", prefs: DEFAULT_PREFS, read: {}, flags: {}, tableView: false, vendors: [], savedSearches: [] };
+const SERVER_STATE: ReaderState = { sort: "latest", prefs: DEFAULT_PREFS, read: {}, flags: {}, tableView: false, vendors: [], savedSearches: [], advisoryFilters: DEFAULT_ADVISORY_FILTERS };
 
 let state: ReaderState | null = null;
 const listeners = new Set<() => void>();
@@ -86,6 +90,7 @@ function load(): ReaderState {
     read: parseMarks(readItem(KEYS.read), now),
     flags: parseMarks(readItem(KEYS.flags), now),
     savedSearches: parseSavedSearches(readItem(KEYS.savedSearches)),
+    advisoryFilters: parseAdvisoryFilters(readItem(KEYS.advisoryFilters)),
   };
 }
 
@@ -128,6 +133,7 @@ function update(next: Partial<ReaderState>) {
   if (next.read) writeItem(KEYS.read, next.read);
   if (next.flags) writeItem(KEYS.flags, next.flags);
   if (next.savedSearches) writeItem(KEYS.savedSearches, next.savedSearches);
+  if (next.advisoryFilters) writeItem(KEYS.advisoryFilters, next.advisoryFilters);
   emit();
 }
 
@@ -142,6 +148,9 @@ export const readerActions = {
   },
   setVendors(vendors: string[]) {
     update({ vendors });
+  },
+  setAdvisoryFilters(advisoryFilters: AdvisoryFilters) {
+    update({ advisoryFilters });
   },
   setPrefs(patch: Partial<ReaderPrefs>) {
     update({ prefs: { ...getSnapshot().prefs, ...patch } });

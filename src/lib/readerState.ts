@@ -212,3 +212,28 @@ export function countVisible(
   for (const a of articles) if (isArticleVisible(a, prefs, read, flags)) n++;
   return n;
 }
+
+/** The /advisories filter choices, saved in this browser (ADV-02). `window` is "24h" or a number of UTC days. */
+export type AdvisoryFilters = { window: "24h" | number; cvss: "any" | "7" | "9"; kev: boolean; epss: "any" | "10" | "50"; own: boolean };
+
+export const DEFAULT_ADVISORY_FILTERS: AdvisoryFilters = { window: 7, cvss: "any", kev: false, epss: "any", own: false };
+
+const ADVISORY_KEYS = ["window", "cvss", "kev", "epss", "own"];
+
+/** Strict: exactly the five keys, each in range; anything else is the defaults. Never throws. */
+export function parseAdvisoryFilters(raw: string | null): AdvisoryFilters {
+  let v: unknown;
+  try {
+    v = raw === null ? null : JSON.parse(raw);
+  } catch {
+    return DEFAULT_ADVISORY_FILTERS;
+  }
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return DEFAULT_ADVISORY_FILTERS;
+  const o = v as Record<string, unknown>;
+  const keys = Object.keys(o);
+  if (keys.length !== ADVISORY_KEYS.length || !ADVISORY_KEYS.every((k) => keys.includes(k))) return DEFAULT_ADVISORY_FILTERS;
+  const window = o.window === "24h" || (typeof o.window === "number" && Number.isInteger(o.window) && o.window >= 1 && o.window <= 31) ? o.window : null;
+  if (window === null || !["any", "7", "9"].includes(o.cvss as string) || !["any", "10", "50"].includes(o.epss as string)) return DEFAULT_ADVISORY_FILTERS;
+  if (typeof o.kev !== "boolean" || typeof o.own !== "boolean") return DEFAULT_ADVISORY_FILTERS;
+  return { window, cvss: o.cvss as AdvisoryFilters["cvss"], kev: o.kev, epss: o.epss as AdvisoryFilters["epss"], own: o.own };
+}
