@@ -34,6 +34,11 @@ function parseTime(v: unknown): number | null {
   return Number.isFinite(t) && t >= 0 && t <= 253_402_300_799_999 ? t : null;
 }
 
+/** Deepest nesting a record may have: CNA x_ fields are free-form and canon() recurses (real records stay under 15). */
+const MAX_DEPTH = 64;
+const shallow = (v: unknown, depth: number): boolean =>
+  typeof v !== "object" || v === null || (depth < MAX_DEPTH && Object.values(v).every((x) => shallow(x, depth + 1)));
+
 export function parseRecord(json: unknown): ParsedRecord | null {
   if (!isObj(json)) return null;
   const meta = own(json, "cveMetadata");
@@ -44,6 +49,7 @@ export function parseRecord(json: unknown): ParsedRecord | null {
   if (typeof id !== "string" || !CVE_ID_SHAPE.test(id)) return null;
   if (state !== "PUBLISHED" && state !== "REJECTED") return null;
   if (typeof org !== "string" || org === "") return null;
+  if (!shallow(json, 0)) return null;
   const short = own(meta, "assignerShortName");
   return {
     id,
