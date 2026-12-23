@@ -144,6 +144,47 @@ The flags apply to the one deployment only. Both `vcve` lines should show `fail 
 
 `CVE_LAG_THRESHOLD_MS` (`src/lib/cve/release.ts`) is 10,800,000 ms (3 hours), the plan default. Basis: no preview `ageMin` was measured (D-06 skipped), so it is not derived from a measurement. The floor is 9,000,000 ms (2.5 hours, from the RESEARCH publish-lag data: an hourly release appears 18 to 53 minutes after its hour). Re-derive it from a measured hourly `ageMin` plus 90 minutes if a preview run is done later.
 
+### Stored rows and the cursor
+
+Production regenerations store what the collector reads in Upstash, on its own client with a 5 s timeout (the history client keeps 1.5 s). Previews, CI, fixture and local builds never write: only a writable (production) store receives collector writes.
+
+| Key | Holds | TTL |
+|-----|-------|-----|
+| `prod:v1:v:cur` | the cursor: newest hourly cut read, end-of-day days read, `lastReadAt`, `okAt`, skipped hours, per-day counts, vendor counts | none |
+| `prod:v1:v:j:<YYYYMMDD>` | one base64 gzip blob of the compact rows observed on that UTC day | window + 2 days (9 days) |
+| `prod:v1:v:epss`, `prod:v1:v:epss:chk` | the collector's own EPSS watch set and its check record, separate from the story keys `prod:v1:epss` | none |
+
+A regeneration reads the cursor with one command. When a newer hourly release is due, or a window day before today has no end-of-day release read yet (one per regeneration, newest day first), it reads one zip, then one MGET for the window blobs, the stored KEV record and the EPSS keys, then one SET per changed blob, per EPSS key and the cursor last. A blob is written only when its bytes changed, so a replay of the same release writes the cursor only. If any write fails, the cursor is not written and the next run reads the same release again. KEV is read from the stored record and never downloaded here. EPSS is refreshed only when its record is missing or older than 26 hours, never because new ids appeared. Collector ids never enter the SSVC lookup queue.
+
+`lastReadAt` moves only on an hourly read, so an end-of-day catch-up cannot hide a stalled hourly stream. A skipped hour is a delay, not a loss: every hourly zip is cumulative. A cut on a new UTC day records no skipped hour; the previous day stays in `missingDays` until its end-of-day release is read.
+
+Two concurrent regenerations that read different releases both end with the newest release's rows on the following read. A row's `observedAt` may then differ by one release cut between the two orders. That is accepted.
+
+### Budget re-run on the Patch Tuesday fixture
+
+`src/lib/cve/budget.test.ts` runs the real collector on the recorded 2026-12-08 records (`test/fixtures/cve/`, attribution in its README) and prints one `cve-budget` line. This fixture replaces the 2026-12-05 stand-in for the CVE side of the D-19 re-run. Locally (Node 26.3.1, Apple silicon), 2026-12-23:
+
+    cve-budget {"rows":2755,"blobBytes":335316,"responseBytes":2172244,"largestWrite":335316,"cmdFirst":6,"cmdReplay":3,"cpuMs":368,"statusBytes":1782,"statusBytesMax":10794,"kvMonth":69015,"bandwidthMonth":2691896000,"windowDays":7,"maxWindowDays":20}
+
+| Meter | Figure | Limit |
+|-------|--------|-------|
+| Rows for the day | 2,755 (2,752 new, 3 re-touches inside the window; 297 older re-touches are not rows) | none |
+| Day blob in Upstash | 335,316 bytes | 10,000,000 per request |
+| Day response to the browser | 2,172,244 bytes | 4,500,000 (function response) |
+| Commands, first run | 6 (2 reads, blob, EPSS record, EPSS check, cursor) | |
+| Commands, replay | 3 (2 reads, cursor) | |
+| Collector CPU, one run | 368 ms | 1,500 ms |
+| ISR writes | 0 | the edition grows only by the status object |
+| Status object | 1,782 bytes on this day, 10,794 bytes if every one of the 505 vendors had rows | 8,192 (one write unit) |
+| Commands a month | 69,015 (Phase 31's 16 per regeneration, a cursor read on each, and 750 release reads at 6) | 300,000 tripwire |
+| Bandwidth a month | 2.69 GB (Phase 31's 680 MB, then 750 reads of the 7 window blobs at the Patch Tuesday size, and 750 blob writes) | 6 GB tripwire |
+
+The CPU figure leaves out the real EPSS file scan (about 130 ms, once a day), which the test replaces with a five-row file. The status object is the one place the figure is a fixture day: a week in which most of the 505 vendors have rows passes one write unit and stays under two, which the test also asserts. The edition entry has 108 KB of headroom.
+
+### Window length
+
+`CVE_WINDOW_DAYS` is 7 (D-12). The bandwidth tripwire allows at most 20 days with every read at the Patch Tuesday size, so 7 is confirmed and a change needs only the constant. The commands and the response size do not depend on it: a response is one day.
+
 ## Development
 
 | Command | What it does |

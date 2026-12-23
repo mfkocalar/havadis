@@ -1,0 +1,152 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
+import { strToU8, zipSync } from "fflate";
+import { memoryStore } from "../../../test/fixtures/memoryStore.ts";
+import { epssBulkFile } from "../../../test/fixtures/enrichmentServer.ts";
+import { dayKey } from "../history/record.ts";
+import type { fetchWithValidatedRedirect } from "../pipeline/fetchWithValidatedRedirect.ts";
+import { KV_CVE_CURSOR_KEY, KV_KEV_KEY, kvCveDayKey } from "../state/kv.ts";
+import type { CollectorWrite } from "../state/store.ts";
+import { CVE_WINDOW_DAYS, collectCves, parseCursor, serializeCursor } from "./collect.ts";
+import { parseDayBlob, parseRecord, publicRows } from "./record.ts";
+import { UNMAPPED, VENDOR_KEYS } from "./vendors.ts";
+
+/**
+ * The CVE collector against the recorded Patch Tuesday of 2026-12-08 (CVE-08, D-12): 2,752 new
+ * PUBLISHED records, 300 re-touches of older ones and the REJECTED ones, through the real collector
+ * on an in-memory store. The figures are printed as one `cve-budget` line and set the window length.
+ * CVE records are from the CVE Program's cvelistV5 repository (test/fixtures/cve/README.md).
+ */
+
+type Fetcher = typeof fetchWithValidatedRedirect;
+
+const NOW = Date.UTC(2026, 11, 8, 23, 30);
+const DAY = "20261208";
+const REGEN = 3_795; // 126.5 regenerations a day x 30, platform-budget.md
+const READ_RUNS = 25 * 30; // one release read per hour plus the end-of-day catch-up, every day of the month
+const PHASE31_COMMANDS = 16 * REGEN; // (6 existing + 10 history) x regenerations, Phase 31 re-run
+const PHASE31_BANDWIDTH = 680_000_000;
+const COMMAND_TRIPWIRE = 300_000;
+const BANDWIDTH_TRIPWIRE = 6_000_000_000;
+const RESPONSE_LIMIT = 4_500_000; // Vercel non-streaming function response
+const WRITE_LIMIT = 10_000_000; // largest single Upstash request
+const CPU_LIMIT_MS = 1_500;
+const STATUS_LIMIT = 8_192; // one ISR write unit
+const bytes = (s: string) => Buffer.byteLength(s, "utf-8");
+
+const records = gunzipSync(readFileSync(new URL("../../../test/fixtures/cve/patch-tuesday-2026-12-08.jsonl.gz", import.meta.url)))
+  .toString("utf8")
+  .trim()
+  .split("\n");
+
+test("the recorded Patch Tuesday stays inside every tripwire and fixes the window length", async (t) => {
+  const zip = zipSync(
+    Object.fromEntries(
+      records.map((line) => [`deltaCves/${(JSON.parse(line) as { cveMetadata: { cveId: string } }).cveMetadata.cveId}.json`, strToU8(line)])
+    )
+  );
+  const parsed = records.map((line) => parseRecord(JSON.parse(line))!);
+  const oldest = dayKey(NOW - (CVE_WINDOW_DAYS - 1) * 86_400_000);
+  const inWindow = parsed.filter((r) => r.state === "PUBLISHED" && r.datePublished !== null && dayKey(r.datePublished) >= oldest);
+  const retouches = parsed.filter((r) => r.state === "PUBLISHED" && r.datePublished !== null && dayKey(r.datePublished) < oldest);
+  // 2,752 were published on the day; 3 of the 300 re-touched records were published inside the window, so they are rows too.
+  assert.deepEqual([inWindow.length, retouches.length], [2_755, 297]);
+
+  const fetcher = (async (url: string) =>
+    url.includes("/cve_2026-12-08_2300Z/") ? new Response(Buffer.from(zip)) : new Response(null, { status: 404 })) as Fetcher;
+  const epssFetcher = (async () => new Response(epssBulkFile({ rows: 5, scoreDate: "2026-12-08T00:30:00Z" }))) as never;
+
+  const mem = memoryStore();
+  const puts: CollectorWrite[][] = [];
+  const put = mem.store.collector.put;
+  mem.store.collector.put = async (w) => (puts.push([...w]), put(w));
+  mem.kv.set(
+    KV_KEV_KEY,
+    JSON.stringify({
+      v: 1,
+      lastModified: null,
+      map: {
+        version: 1,
+        fetchedAt: "2026-12-08T00:00:00.000Z",
+        catalogVersion: "2026.12.08",
+        entries: Object.fromEntries(inWindow.slice(0, 5).map((r) => [r.id, { added: "2026-12-08", due: "2026-12-29", ransomware: false }])),
+      },
+    })
+  );
+  const lines: string[] = [];
+  const deps = { fetcher, env: {}, emit: (l: string) => lines.push(l), epss: { fetcher: epssFetcher, minRows: 5, maxRows: 100, url: "https://epss.test/e.csv.gz" } };
+
+  const cpu0 = process.cpuUsage();
+  const status = await collectCves(mem.store, NOW, deps);
+  const cpu = process.cpuUsage(cpu0);
+  const cpuMs = Math.round((cpu.user + cpu.system) / 1000);
+  const callsFirst = mem.calls.length;
+  // The in-memory store counts one call per put; the Upstash adapter sends one SET per write, so commands are the gets plus the writes.
+  const commandsOf = (calls: number, writes: number) => calls - 1 + writes;
+  const cmdFirst = commandsOf(callsFirst, puts[0].length);
+
+  const blobs = [...mem.kv].filter(([k]) => k.includes(":v:j:"));
+  const blob = parseDayBlob(mem.kv.get(kvCveDayKey(DAY))!)!;
+  const live = blob.rows.filter((r) => r.w !== 1);
+  assert.equal(live.length, inWindow.length, "every in-window PUBLISHED record is a row");
+  assert.equal(blob.rows.filter((r) => retouches.some((x) => x.id === r.i)).length, 0, "no re-touch of a record published before the window is a row");
+  assert.equal(live.filter((r) => typeof r.kv === "string").length, 5, "KEV reaches exactly the listed ids");
+  assert.equal(blobs.length, 1, "the whole day is one blob");
+
+  const blobBytes = Math.max(...blobs.map(([, v]) => bytes(v)));
+  const responseBytes = bytes(JSON.stringify(publicRows(blob)));
+  const largestWrite = Math.max(...puts[0].map((w) => bytes(w.value)));
+  const statusBytes = bytes(JSON.stringify(status));
+  // The fixture is one busy day; a week can touch more vendors. Every vendor of the table with rows, and 150 of them in counts24h:
+  const all = [...VENDOR_KEYS].filter((k) => k !== UNMAPPED).map((k): [string, number] => [k, 999]);
+  const statusBytesMax = bytes(JSON.stringify({ ...status, vendors: all, vendorCount: all.length, counts24h: all.slice(0, 150) }));
+  const budget = JSON.parse(lines.find((l) => l.startsWith('budget {"p":"vcve"'))!.slice(7)) as { rcW: number; kvCmd: number; ok: number };
+  assert.deepEqual([budget.rcW, budget.ok, budget.kvCmd], [0, 1, callsFirst], "no ISR write, healthy, and the line counts the store's commands");
+
+  // Replay: the same release read again (cursor one hour back) writes no blob and no row changes.
+  puts.length = 0;
+  const cursor = parseCursor(mem.kv.get(KV_CVE_CURSOR_KEY)!)!;
+  mem.kv.set(KV_CVE_CURSOR_KEY, serializeCursor({ ...cursor, hour: Date.UTC(2026, 11, 8, 22) }));
+  const before = mem.kv.get(kvCveDayKey(DAY));
+  const callsBefore = mem.calls.length;
+  await collectCves(mem.store, NOW + 60_000, deps);
+  const cmdReplay = commandsOf(mem.calls.length - callsBefore, puts[0].length);
+  assert.deepEqual(puts.map((p) => p.map((w) => w.key)), [[KV_CVE_CURSOR_KEY]], "a replay writes the cursor only");
+  assert.equal(mem.kv.get(kvCveDayKey(DAY)), before);
+
+  // Months: the Phase 31 load, a cursor read on every regeneration, and every release read at the Patch Tuesday size.
+  const kvMonth = PHASE31_COMMANDS + REGEN + READ_RUNS * cmdFirst;
+  const bandwidthAt = (days: number) => PHASE31_BANDWIDTH + READ_RUNS * days * blobBytes + READ_RUNS * largestWrite;
+  const bandwidthMonth = bandwidthAt(CVE_WINDOW_DAYS);
+  const maxWindowDays = Math.floor((BANDWIDTH_TRIPWIRE - PHASE31_BANDWIDTH - READ_RUNS * largestWrite) / (READ_RUNS * blobBytes));
+
+  t.diagnostic(
+    "cve-budget " +
+      JSON.stringify({
+        rows: blob.rows.length,
+        blobBytes,
+        responseBytes,
+        largestWrite,
+        cmdFirst,
+        cmdReplay,
+        cpuMs,
+        statusBytes,
+        statusBytesMax,
+        kvMonth,
+        bandwidthMonth,
+        windowDays: CVE_WINDOW_DAYS,
+        maxWindowDays,
+      })
+  );
+
+  assert.ok(responseBytes <= RESPONSE_LIMIT, `day response ${responseBytes} B is over the ${RESPONSE_LIMIT} B function response limit`);
+  assert.ok(largestWrite <= WRITE_LIMIT, `largest write ${largestWrite} B is over ${WRITE_LIMIT} B`);
+  assert.ok(cpuMs <= CPU_LIMIT_MS, `collector cpu ${cpuMs} ms is over ${CPU_LIMIT_MS} ms`);
+  assert.ok(statusBytes <= STATUS_LIMIT, `status ${statusBytes} B is over one write unit`);
+  assert.ok(statusBytesMax <= 2 * STATUS_LIMIT, `status with every vendor ${statusBytesMax} B is over two write units`);
+  assert.ok(kvMonth <= COMMAND_TRIPWIRE, `${kvMonth} commands a month is over ${COMMAND_TRIPWIRE}`);
+  assert.ok(bandwidthMonth <= BANDWIDTH_TRIPWIRE, `${bandwidthMonth} B a month is over ${BANDWIDTH_TRIPWIRE}`);
+  assert.ok(CVE_WINDOW_DAYS <= maxWindowDays, `CVE_WINDOW_DAYS ${CVE_WINDOW_DAYS} is above the measured limit ${maxWindowDays}`);
+});
