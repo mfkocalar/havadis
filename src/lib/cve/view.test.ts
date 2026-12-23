@@ -298,10 +298,17 @@ test("row text: title, publisher, products, detail and the CVE record link", () 
   const full = rowDetail(mk({ a: [["Linux", "Kernel", "5.1"], ["Linux", "Other", ""]], an: 7, r: [["", "https://example.com/x"], ["Advisory", "https://a.test/y"]], rn: 9 }));
   assert.deepEqual(full.affected, ["Linux Kernel: 5.1", "Linux Other: versions not stated in the record"]);
   assert.equal(full.affectedNote, "List shortened in this edition. See the CVE record for all entries.");
-  assert.deepEqual(full.references, [{ text: "example.com", url: "https://example.com/x" }, { text: "Advisory", url: "https://a.test/y" }]);
+  assert.deepEqual(full.references, [{ text: "example.com", url: "https://example.com/x" }, { text: "Advisory (a.test)", url: "https://a.test/y" }]);
   assert.equal(full.referencesNote, "+7 more in the CVE record");
   assert.equal(rowDetail(mk({ a: [["a", "b", "c"]], an: 1, r: [["n", "https://a.test"]], rn: 1 })).affectedNote, null);
   assert.equal(rowDetail(mk({ r: [["n", "https://a.test"]], rn: 1 })).referencesNote, null);
+});
+
+test("rowDetail: a reference label never stands without its host, so a misleading CNA-written name cannot hide the destination (WR-05)", () => {
+  const [ref] = rowDetail(mk({ r: [["Cisco Security Advisory", "https://evil.example/path"]], rn: 1 })).references;
+  assert.deepEqual(ref, { text: "Cisco Security Advisory (evil.example)", url: "https://evil.example/path" });
+  const [bare] = rowDetail(mk({ r: [["", "https://evil.example/path"]], rn: 1 })).references;
+  assert.equal(bare.text, "evil.example", "an empty name shows the host once");
 });
 
 test("no generated string reassures: over every row and every filter combination", () => {
