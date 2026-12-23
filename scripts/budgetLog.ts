@@ -502,7 +502,7 @@ function grouped(n: number): string {
   return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
-const PRODUCER_ORDER: readonly BudgetLine["p"][] = ["edition", "kev", "ssvc", "epss", "cve", "render"];
+const PRODUCER_ORDER: readonly BudgetLine["p"][] = ["edition", "kev", "ssvc", "epss", "cve", "vcve", "render"];
 
 /**
  * The markdown budget report for a capture's rows: coverage line, per-producer

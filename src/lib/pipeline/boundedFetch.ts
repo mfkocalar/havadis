@@ -56,12 +56,26 @@ export async function readBytesWithCap(
   return Buffer.concat(chunks.map((c) => Buffer.from(c)));
 }
 
-/** `readBytesWithCap`, decoded as UTF-8. */
+/**
+ * `readBytesWithCap`, decoded as UTF-8. A response with no stream keeps its
+ * `text()` read, because callers' test doubles for such a response carry only
+ * `text()`.
+ */
 export async function readBodyWithCap(
   res: Response,
   maxBytes: number,
   signal: AbortSignal
 ): Promise<string> {
+  if (!res.body) {
+    if (signal.aborted) {
+      throw signal.reason instanceof Error ? signal.reason : new Error("aborted");
+    }
+    const text = await res.text();
+    if (Buffer.byteLength(text, "utf-8") > maxBytes) {
+      throw new Error(`Response body exceeded ${maxBytes} byte cap`);
+    }
+    return text;
+  }
   return (await readBytesWithCap(res, maxBytes, signal)).toString("utf-8");
 }
 

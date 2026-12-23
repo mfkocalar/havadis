@@ -406,7 +406,7 @@ test("an allowlisted redirect host is followed", async () => {
 
 for (const [label, location, pattern] of [
   ["a subdomain of the allowed host", `https://evil.${ASSET_HOST}/a`, /host mismatch/],
-  ["the allowed host as a prefix of a longer domain", `https://${ASSET_HOST}.evil.net/a`, /host mismatch/],
+  ["the allowed host as a prefix of a longer domain", "https://release-assets.githubusercontent.com.evil.net/a", /host mismatch/],
   ["the allowed host with a port", `https://${ASSET_HOST}:8443/a`, /host mismatch/],
   ["a non-https target on the allowed host", `http://${ASSET_HOST}/a`, /non-HTTPS/],
 ] as const) {

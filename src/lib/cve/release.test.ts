@@ -15,11 +15,10 @@ const TAG: ReleaseTag = hourTag(Date.UTC(2026, 11, 23, 15));
 type Fetcher = NonNullable<Parameters<typeof readRelease>[1]>["fetcher"];
 
 const ok = (body: BodyInit | null, init: ResponseInit = {}) => (async () => new Response(body, init)) as Fetcher;
-const bytesOf = (z: Uint8Array) => Buffer.from(z);
 const json = (id: string) => strToU8(`{"cveMetadata":{"cveId":"${id}"}}`);
 
-function zipWith(entries: Record<string, Uint8Array | [Uint8Array, { level: 0 }]>): Buffer {
-  return bytesOf(zipSync(entries));
+function zipWith(entries: Record<string, Uint8Array | [Uint8Array, { level: 0 }]>) {
+  return new Uint8Array(zipSync(entries));
 }
 
 function chunkedBody(chunks: Uint8Array[]): ReadableStream<Uint8Array> {
@@ -135,7 +134,7 @@ test("a body that never ends fails as timeout inside the budget", async () => {
 });
 
 test("random bytes that are not a zip fail as zip", async () => {
-  const junk = Buffer.from(Uint8Array.from({ length: 200 }, (_, i) => (i * 7) % 256));
+  const junk = Uint8Array.from({ length: 200 }, (_, i) => (i * 7) % 256);
   assert.deepEqual(await readRelease(TAG, { fetcher: ok(junk) }), { status: "failed", kind: "zip" });
 });
 
