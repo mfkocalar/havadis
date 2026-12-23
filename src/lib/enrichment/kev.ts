@@ -160,6 +160,13 @@ export function parseStoredKev(raw: string | null): StoredKev | null {
   return { v: 1, lastModified, map: { version: 1, fetchedAt: m.fetchedAt, catalogVersion: m.catalogVersion, entries } };
 }
 
+/** The read a stored copy gives; its age is the last successful check when one is known (a 304 never moves map.fetchedAt). */
+export function storedKevRead(kv: StoredKev | null, checkedAt: number | null): KevRead {
+  return kv === null
+    ? { status: "unavailable" }
+    : { status: "ok", map: checkedAt === null ? kv.map : { ...kv.map, fetchedAt: new Date(checkedAt).toISOString() } };
+}
+
 export type KevFetchDeps = {
   url?: string;
   fetcher?: typeof fetchWithValidatedRedirect;
@@ -235,13 +242,7 @@ export async function loadKev(
 ): Promise<{ read: KevRead; writes: Record<string, string> }> {
   const kv = parseStoredKev(stored.kev);
   const chk = parseCheckRecord(stored.chk);
-  const readOf = (checkedAt: number | null): KevRead =>
-    kv === null
-      ? { status: "unavailable" }
-      : {
-          status: "ok",
-          map: checkedAt === null ? kv.map : { ...kv.map, fetchedAt: new Date(checkedAt).toISOString() },
-        };
+  const readOf = (checkedAt: number | null): KevRead => storedKevRead(kv, checkedAt);
   if (chk !== null && now < chk.nextAt) return { read: readOf(chk.checkedAt), writes: {} };
 
   let retryAfterMs: number | null = null;

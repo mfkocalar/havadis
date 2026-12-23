@@ -1,11 +1,12 @@
 import { withBudgetLine } from "../budgetLine.ts";
 import { EPSS_MAX_AGE_MS } from "../enrichment/config.ts";
 import { loadEpss, parseStoredEpss, type EpssLoadDeps } from "../enrichment/epss.ts";
-import { parseStoredKev } from "../enrichment/kev.ts";
+import { kevHealth } from "../enrichment/enrich.ts";
+import { parseStoredKev, storedKevRead } from "../enrichment/kev.ts";
 import { dayKey } from "../history/record.ts";
 import type { fetchWithValidatedRedirect } from "../pipeline/fetchWithValidatedRedirect.ts";
-import { KV_CVE_CURSOR_KEY, KV_CVE_EPSS_CHECK_KEY, KV_CVE_EPSS_KEY, KV_KEV_KEY, kvCveDayKey } from "../state/kv.ts";
-import type { CollectorWrite, Store } from "../state/store.ts";
+import { KV_CVE_CURSOR_KEY, KV_CVE_EPSS_CHECK_KEY, KV_CVE_EPSS_KEY, KV_KEV_CHECK_KEY, KV_KEV_KEY, kvCveDayKey } from "../state/kv.ts";
+import { parseCheckRecord, type CollectorWrite, type Store } from "../state/store.ts";
 import type { CveStatus } from "../types.ts";
 import {
   canonicalHash,
@@ -260,7 +261,7 @@ async function runWritable(store: Store, now: number, deps: CollectDeps, diag: C
   if (read.status === "missing") return idle;
   if (read.status === "failed" || used === null) return failed();
 
-  const got = await store.collector.get([...window.map(kvCveDayKey), KV_KEV_KEY, KV_CVE_EPSS_KEY, KV_CVE_EPSS_CHECK_KEY]);
+  const got = await store.collector.get([...window.map(kvCveDayKey), KV_KEV_KEY, KV_CVE_EPSS_KEY, KV_CVE_EPSS_CHECK_KEY, KV_KEV_CHECK_KEY]);
   if (got === null) return failed();
 
   const stored = new Map<string, string>();
@@ -305,6 +306,8 @@ async function runWritable(store: Store, now: number, deps: CollectDeps, diag: C
   // KEV comes from the stored record only (never a download); EPSS from the collector's own watch set, refreshed
   // when missing or old, never because new ids appeared (D-03). Neither touches the story signal path.
   const kev = parseStoredKev(got[window.length]);
+  // Listed stays listed; "not listed" only while the copy is fresh by the story path's rule (kevHealth, D-31), else unavailable.
+  const kevFresh = kevHealth(storedKevRead(kev, parseCheckRecord(got[window.length + 3])?.checkedAt ?? null), now).status === "ok";
   const live = [...rows.values()].filter((r) => r.w !== 1);
   const epss = await loadEpss({ epss: got[window.length + 1], chk: got[window.length + 2] }, live.map((r) => r.i), now, {
     ...deps.epss,
@@ -317,7 +320,7 @@ async function runWritable(store: Store, now: number, deps: CollectDeps, diag: C
   for (const r of live) {
     const score = usable !== null && Object.hasOwn(usable.rows, r.i) ? usable.rows[r.i] : undefined;
     const e = usable === null ? undefined : score === undefined ? (r.ob > usable.fetchedAt ? 0 : undefined) : (score ?? 0);
-    rows.set(r.i, { ...orderRow({ ...r, kv: kev === null ? undefined : (kev.map.entries[r.i]?.added ?? 0), e }), h: r.h, u: r.u });
+    rows.set(r.i, { ...orderRow({ ...r, kv: kev === null ? undefined : (kev.map.entries[r.i]?.added ?? (kevFresh ? 0 : undefined)), e }), h: r.h, u: r.u });
   }
 
   const byDay = new Map<string, StoredRow[]>();
