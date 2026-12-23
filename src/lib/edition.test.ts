@@ -276,7 +276,7 @@ const PINNED_SHAPES: Record<
     health: ["epss", "kev", "ssvc"],
   },
   "havadis-snapshot-v10": {
-    edition: ["archive", "articles", "bulletins", "changes", "cves", "enrichment", "generatedAt", "history", "sections", "sources", "status"],
+    edition: ["archive", "articles", "changes", "cves", "enrichment", "generatedAt", "history", "sections", "sources", "status"],
     group: ["articles", "section"],
     article: ["cves", "id", "importance", "importanceReason", "independentPublishers", "memberIds", "members", "mentionedCves", "publishedAt", "section", "source", "sourceTier", "sourceType", "summary", "title", "url", "why"],
     source: ["id", "lastNewItemAt", "lastSuccessAt", "nextTryAt", "reason", "status"],
@@ -289,6 +289,10 @@ const PINNED_SHAPES: Record<
 
 test("the edition schema key is v10: the edition now carries the CVE collector status (Phase 32)", () => {
   assert.equal(EDITION_SCHEMA_KEY, "havadis-snapshot-v10");
+});
+
+test("composeFrontPage builds no vendor bulletins: the field left the edition (ADV-01)", () => {
+  assert.equal(Object.hasOwn(composeFrontPage([], NOW), "bulletins"), false);
 });
 
 test("schema pin: a shape change must ship with a new snapshot key (Pitfall 5)", async () => {
