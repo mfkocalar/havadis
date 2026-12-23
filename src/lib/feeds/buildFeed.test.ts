@@ -1,3 +1,4 @@
+import { unavailableCveStatus } from "../cve/collect.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -72,6 +73,7 @@ const RESULT: SectionedFrontPageResult = {
   enrichment: unavailableSnapshot([]),
   changes: [],
   history: { status: "unavailable", baselineAt: null },
+  cves: unavailableCveStatus(Date.parse("2026-10-22T09:30:00.000Z")),
   bulletins: [],
   sources: [],
 };
@@ -200,6 +202,7 @@ test("a mixed section lists Critical, High, normal on the page and in both secti
     enrichment: unavailableSnapshot([]),
     changes: [],
     history: { status: "unavailable", baselineAt: null },
+    cves: unavailableCveStatus(now),
     bulletins: [],
     sources: [],
   };
@@ -332,7 +335,7 @@ test("golden: the fixture edition's RSS guids and JSON Feed ids are byte-identic
   const articles = fixtureArticles(NOW);
   const cveIds = [...new Set(articles.flatMap((a) => a.title.match(/CVE-\d+-\d+/g) ?? []))];
   const composed = composeFrontPage(articles, NOW, fixtureSignals(cveIds, NOW));
-  const variant = ctx("all", selectFeedArticles({ ...composed, sources: [] }, { kind: "all" }));
+  const variant = ctx("all", selectFeedArticles({ ...composed, sources: [], cves: unavailableCveStatus(NOW) }, { kind: "all" }));
   const rssIds = [...toRss(variant).matchAll(/<guid isPermaLink="false">([^<]+)<\/guid>/g)].map((m) => m[1]);
   const jsonIds = JSON.parse(toJsonFeed(variant)).items.map((i: { id: string }) => i.id);
   assert.deepStrictEqual(rssIds, GOLDEN_FEED_IDS);

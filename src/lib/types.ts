@@ -299,6 +299,8 @@ export type SectionedFrontPageResult =
       changes: ChangeEvent[];
       /** The change-history state of this edition (D-16, D-17). */
       history: EditionHistory;
+      /** The CVE collector's own report: lag, skipped hours, window day counts and vendor counts (CVE-07, D-23). */
+      cves: CveStatus;
       /**
        * One entry per enabled registry source: derived health only (never raw
        * upstream text), all `unknown` when no health store answered (SRC-14).
@@ -308,7 +310,7 @@ export type SectionedFrontPageResult =
   | { status: "error"; reason: string };
 
 /** What `composeFrontPage` returns: the ok edition before the sources view is attached. */
-export type ComposedFrontPage = Omit<Extract<SectionedFrontPageResult, { status: "ok" }>, "sources">;
+export type ComposedFrontPage = Omit<Extract<SectionedFrontPageResult, { status: "ok" }>, "sources" | "cves">;
 
 /** A source's derived health status (SRC-14). */
 export type SourceStatus = "healthy" | "quiet" | "backing-off" | "degraded" | "unknown";

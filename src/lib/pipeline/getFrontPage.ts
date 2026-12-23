@@ -6,6 +6,7 @@ import { unavailableSnapshot, uniqueCves } from "../enrichment/enrich.ts";
 import { orderCvesForLookup } from "../enrichment/lookupOrder.ts";
 import { fixtureArticles } from "../fixture/edition.ts";
 import { fixtureSourceViews } from "../fixture/health.ts";
+import { fixtureCveStatus } from "../fixture/cves.ts";
 import { fixtureHistory } from "../fixture/history.ts";
 import { assessStory } from "../importance/assess.ts";
 import { type Detected, bestClaim, bestIncident, detectClaim, detectIncident } from "../importance/claims.ts";
@@ -194,7 +195,7 @@ export async function getFrontPage(
 ): Promise<SectionedFrontPageResult> {
   const enabled = SOURCES.filter((s) => s.enabled);
   if (fixtureEditionEnabled()) {
-    return { ...(await buildEdition(fixtureVariant() === "empty" ? [] : fixtureArticles(now), now, NULL_STORE)), archive: [], sources: fixtureSourceViews(enabled, now), ...fixtureHistory(now) };
+    return { ...(await buildEdition(fixtureVariant() === "empty" ? [] : fixtureArticles(now), now, NULL_STORE)), archive: [], sources: fixtureSourceViews(enabled, now), cves: fixtureCveStatus(now), ...fixtureHistory(now) };
   }
   try {
     // With no store (the KV-down path) every status is unknown (SRC-14).
@@ -202,8 +203,8 @@ export async function getFrontPage(
       ? readCollector(enabled, now)
       : runIngest(enabled, now, { store });
     // The CVE read runs beside the ingest and never throws, so it cannot fail the edition.
-    const [ingest] = await Promise.all([ingestRun, collectCves(store, now)]);
-    return { ...(await buildEdition(ingest.articles, now, store)), archive: ingest.archive, sources: ingest.views };
+    const [ingest, cves] = await Promise.all([ingestRun, collectCves(store, now)]);
+    return { ...(await buildEdition(ingest.articles, now, store)), archive: ingest.archive, sources: ingest.views, cves };
   } catch (err) {
     // WR-03: page.tsx discards `reason` and renders the same quiet empty
     // state as a genuinely empty lookback window (D-03), so this log line is the

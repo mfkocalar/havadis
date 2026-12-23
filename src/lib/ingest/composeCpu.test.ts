@@ -1,3 +1,4 @@
+import { unavailableCveStatus } from "../cve/collect.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -249,7 +250,7 @@ test("a regeneration over at least 120 fixture sources stays within 1,500 ms of 
       async (now, store) => {
         const ingest = await runIngest(sources, now, { store });
         counts = ingest.counts;
-        return { ...(await buildEdition(ingest.articles, now, store)), sources: ingest.views };
+        return { ...(await buildEdition(ingest.articles, now, store)), sources: ingest.views, cves: unavailableCveStatus(now) };
       },
       NULL_STORE
     );
@@ -366,7 +367,7 @@ test("a regeneration over at least 120 fixture sources with clustering-active ti
       const ingest = await runIngest(sources, now, { store });
       counts = ingest.counts;
       input = ingest.articles.length;
-      return { ...(await buildEdition(ingest.articles, now, store)), sources: ingest.views };
+      return { ...(await buildEdition(ingest.articles, now, store)), sources: ingest.views, cves: unavailableCveStatus(now) };
     },
     NULL_STORE
   );
