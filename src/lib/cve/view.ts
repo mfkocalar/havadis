@@ -324,7 +324,8 @@ export function rowDetail(row: CveRow): {
     description: row.d === "" ? "The record has no English description." : row.d,
     affected: row.a.length === 0 ? ["Affected products not stated in the record"] : row.a.map(([v, p, ver]) => `${v} ${p}: ${ver === "" ? NO_VERSIONS : ver}`),
     affectedNote: row.an > row.a.length ? "List shortened in this edition. See the CVE record for all entries." : null,
-    references: row.r.map(([name, url]) => ({ text: name === "" ? host(url) : name, url })),
+    // The host always shows, because the name is the CNA's own text and may say something the link does not.
+    references: row.r.map(([name, url]) => ({ text: name === "" ? host(url) : `${name} (${host(url)})`, url })),
     referencesNote: row.rn === 0 && row.r.length === 0 ? "The record lists no vendor reference." : row.rn > row.r.length ? `+${row.rn - row.r.length} more in the CVE record` : null,
   };
 }
