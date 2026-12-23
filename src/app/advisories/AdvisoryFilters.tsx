@@ -33,6 +33,16 @@ function Toggle({ pressed, onClick, children }: { pressed: boolean; onClick: () 
 }
 
 /**
+ * Where focus goes when the control that was reset disappears: the first filter toggle, or the "Filters" button
+ * while the groups are collapsed below md (a hidden control cannot take focus, so it is tried first).
+ */
+export function focusFirstFilter() {
+  const first = document.querySelector<HTMLElement>("#advisory-filters button");
+  first?.focus();
+  if (first === null || document.activeElement !== first) document.getElementById("advisory-filters-toggle")?.focus();
+}
+
+/**
  * The five saved filters of /advisories (ADV-02). Each change writes the whole next record through
  * `setAdvisoryFilters`, so it survives a reload; the server HTML and the first render use the defaults (useReaderState).
  * Below md the groups sit behind a "Filters" button; from md they are always shown. Focus never moves on a change.
@@ -46,7 +56,7 @@ export function AdvisoryFilters({ windowDays }: { windowDays: number }) {
 
   return (
     <div className="my-3">
-      <button type="button" aria-expanded={open} aria-controls="advisory-filters" onClick={() => setOpen((o) => !o)}
+      <button type="button" id="advisory-filters-toggle" aria-expanded={open} aria-controls="advisory-filters" onClick={() => setOpen((o) => !o)}
         className={`inline-flex min-h-10 cursor-pointer items-center rounded-control border border-edge px-4 text-meta font-semibold md:hidden ${CONTROL_FOCUS_CLASSES}`}>
         {n > 0 ? `Filters (${n})` : "Filters"}
       </button>
@@ -68,8 +78,8 @@ export function AdvisoryFilters({ windowDays }: { windowDays: number }) {
         <Group label="Publisher">
           <Toggle pressed={filters.own} onClick={() => set({ own: !filters.own })}>Vendor&apos;s own records only</Toggle>
         </Group>
-        {/* Stays mounted and hidden while nothing differs, so focus is never dropped by a reset (same pattern as "Clear selection"). */}
-        <button type="button" disabled={n === 0} onClick={() => readerActions.setAdvisoryFilters(DEFAULT_ADVISORY_FILTERS)}
+        {/* Hidden while nothing differs, so a reset hands focus to the first filter before this button goes. */}
+        <button type="button" disabled={n === 0} onClick={() => { readerActions.setAdvisoryFilters(DEFAULT_ADVISORY_FILTERS); focusFirstFilter(); }}
           className={`${TEXT_BUTTON_CLASSES} cursor-pointer self-start py-1 disabled:invisible ${CONTROL_FOCUS_CLASSES}`}>
           Reset filters
         </button>

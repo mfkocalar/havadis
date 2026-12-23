@@ -10,7 +10,7 @@ import { formatUtcDay } from "@/lib/formatUtcTime";
 import { DEFAULT_ADVISORY_FILTERS } from "@/lib/readerState";
 import { signalContext, type SignalContext } from "@/lib/signalTags";
 import type { CveStatus, EnrichmentHealth } from "@/lib/types";
-import { AdvisoryFilters } from "./AdvisoryFilters";
+import { AdvisoryFilters, focusFirstFilter } from "./AdvisoryFilters";
 import { BulkGroup } from "./BulkGroup";
 import { CveRow } from "./CveRow";
 import { useCveDays } from "./useCveDays";
@@ -187,7 +187,7 @@ export function VendorList({ generatedAt, cves, health, incomplete }: { generate
               <div className="my-4 space-y-2 rounded-xl bg-surface p-4 text-meta text-ink-muted">
                 <h3 className="text-heading font-semibold text-ink">No CVEs match these filters</h3>
                 <p>Widen the date range or reset the filters.</p>
-                <button type="button" onClick={() => readerActions.setAdvisoryFilters(DEFAULT_ADVISORY_FILTERS)}
+                <button type="button" onClick={() => { readerActions.setAdvisoryFilters(DEFAULT_ADVISORY_FILTERS); focusFirstFilter(); }}
                   className={`${TEXT_BUTTON_CLASSES} cursor-pointer ${CONTROL_FOCUS_CLASSES}`}>Reset filters</button>
               </div>
             )}

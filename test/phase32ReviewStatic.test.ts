@@ -33,7 +33,7 @@ test("UI-1: the failed-day lines stay visible in the results box", () => {
 
 const FILTERS = read("src/app/advisories/AdvisoryFilters.tsx");
 const handler = (src: string, label: string) => {
-  const at = src.indexOf(`>${label}</button>`);
+  const at = src.search(new RegExp(`>\\s*${label}\\s*</button>`));
   assert.ok(at > 0, `${label} button exists`);
   return src.slice(src.lastIndexOf("<button", at), at);
 };
