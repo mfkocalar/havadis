@@ -25,6 +25,11 @@ test("tracer: a Splunk record assigned by Cisco maps to splunk and is Cisco's ow
   assert.deepEqual(map("cisco", "Splunk"), { key: "splunk", own: true });
 });
 
+test("the AWS CNA's FreeRTOS records (CVE-2026-144287) map to aws and are AWS's own", () => {
+  assert.deepEqual(map("AMZN", "FreeRTOS"), { key: "aws", own: true });
+  assert.deepEqual(map("hackerone", "FreeRTOS"), { key: "aws", own: false });
+});
+
 test("tracer: a Veeam record assigned by hackerone maps to veeam and is not own (D-02)", () => {
   assert.deepEqual(map("hackerone", "Veeam"), { key: "veeam", own: false });
 });

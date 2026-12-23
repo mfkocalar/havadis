@@ -4,7 +4,7 @@ import { gzipSync } from "node:zlib";
 import { CISA_ADP_ORG_ID } from "../enrichment/config.ts";
 import { DAY_BLOB_MAX_BYTES, canonicalHash, parseDayBlob, parseRecord, rowFromRecord, serializeDayBlob, versionSummary, withdrawnRow, publicRows } from "./record.ts";
 import { VENDOR_NAMES } from "./vendorNames.data.ts";
-import { VENDOR_ORGS } from "./vendorOrgs.data.ts";
+import { BROAD_CNA_ORGS, VENDOR_ORGS } from "./vendorOrgs.data.ts";
 
 /** Real cvelistV5 shapes, inline. Untrusted input: the hostile cases are as important as the happy ones (T-32-10, T-32-11). */
 
@@ -132,6 +132,66 @@ test("references: javascript:, userinfo and a URL over 300 characters are droppe
   assert.equal(r.rn, 2);
   assert.deepEqual(r.r[0], ["", "https://x.test/ok"]);
   assert.equal(Array.from(r.r[1][0]).length, 80);
+});
+
+// --- an untagged link to the assigning vendor's own bulletin (32-09 coverage comparison, maintainer-approved) ---
+
+const ORG = (shortName: string) => [...VENDOR_ORGS, ...BROAD_CNA_ORGS].find(([, name]) => name.toLowerCase() === shortName)![0];
+const rowBy = (cna: string, affected: string, urls: string[], tags?: string[]) =>
+  rowFromRecord(
+    parseRecord(record({ affected: [{ vendor: affected, product: "p", versions: [] }], references: urls.map((url) => ({ url, ...(tags ? { tags } : {}) })) }, { assignerOrgId: ORG(cna) }))!,
+    OBSERVED
+  );
+const BULLETINS = [
+  ["cisco", "Cisco", "https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-asa"],
+  ["fortinet", "Fortinet", "https://fortiguard.fortinet.com/psirt/FG-IR-26-280"],
+  ["siemens", "Siemens", "https://cert-portal.siemens.com/productcert/html/ssa-579716.html"],
+] as const;
+
+test("an untagged link to the assigner's own bulletin host is kept and counted", () => {
+  for (const [cna, vendor, url] of BULLETINS) {
+    const r = rowBy(cna, vendor, [url]);
+    assert.deepEqual([r.r.map((x) => x[1]), r.rn], [[url], 1], cna);
+  }
+  const mixed = rowBy("cisco", "Cisco", [BULLETINS[0][2], "https://x.test/other"]);
+  assert.deepEqual(mixed.r.map((x) => x[1]), [BULLETINS[0][2]]);
+});
+
+test("the same host on another CNA's record, or for a vendor the assigner does not own, is dropped", () => {
+  for (const [, , url] of BULLETINS) {
+    assert.equal(rowBy("microsoft", "Microsoft", [url]).rn, 0, "another vendor's CNA");
+    assert.equal(rowBy("hackerone", "Cisco", [url]).rn, 0, "a third-party CNA naming the vendor");
+  }
+  assert.equal(rowBy("cisco", "Cisco", [BULLETINS[1][2]]).rn, 0, "Cisco's CNA linking Fortinet's host");
+  assert.equal(rowBy("cisco", "Microsoft", [BULLETINS[0][2]]).rn, 0, "Cisco's CNA, record about a vendor it does not own");
+});
+
+test("a lookalike host, a userinfo trick, a subdomain, http and an unlisted path on another host are dropped", () => {
+  const bad = [
+    "https://fortiguard.fortinet.com.evil.example/psirt/x",
+    "https://fortiguard.fortinet.com@evil.example/psirt/x",
+    "https://fortiguard.fortinet.com:pw@evil.example/psirt/x",
+    "https://evil.example/https://fortiguard.fortinet.com/psirt/x",
+    "https://evilfortiguard.fortinet.com/psirt/x",
+    "https://sub.fortiguard.fortinet.com/psirt/x",
+    "http://fortiguard.fortinet.com/psirt/x",
+    "https://www.fortinet.com/psirt/x",
+  ];
+  assert.equal(rowBy("fortinet", "Fortinet", bad).rn, 0);
+});
+
+test("tagged references behave as before: any host is kept for vendor-advisory and patch, an untagged unlisted link is not", () => {
+  assert.equal(rowBy("microsoft", "Microsoft", ["https://x.test/a"], ["vendor-advisory"]).rn, 1);
+  assert.equal(rowBy("microsoft", "Microsoft", ["https://x.test/a"], ["patch"]).rn, 1);
+  assert.equal(rowBy("microsoft", "Microsoft", ["https://x.test/a"], ["third-party-advisory"]).rn, 0);
+  const r = rowBy("fortinet", "Fortinet", [BULLETINS[1][2]], ["vendor-advisory"]);
+  assert.deepEqual([r.r.length, r.rn], [1, 1], "a tagged own-host link is counted once");
+});
+
+test("untagged own-host links share the cap of five with tagged ones", () => {
+  const urls = Array.from({ length: 7 }, (_, n) => `https://fortiguard.fortinet.com/psirt/FG-IR-26-${n}`);
+  const r = rowBy("fortinet", "Fortinet", urls);
+  assert.deepEqual([r.r.length, r.rn], [5, 7]);
 });
 
 test("s: CNA score, CISA-ADP score flagged, or 0", () => {
