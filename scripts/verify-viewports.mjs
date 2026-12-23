@@ -1289,6 +1289,76 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
 }
 
 /**
+ * cve-wrap (UI-SPEC backstop): with every group opened, no row, group or group header on /advisories is wider than its box,
+ * so a long vendor, version summary or signal tag wraps instead of scrolling or clipping. Run at 360 px and at 320 px with 200 % zoom.
+ */
+async function cveWrap(page, width) {
+  await page.goto(new URL("/advisories", BASE_URL).href, { waitUntil: "networkidle" });
+  await page.getByText("Loading CVEs…").waitFor({ state: "detached", timeout: 15000 });
+  for (const button of await page.locator("#vendor-results button[aria-controls]").all()) {
+    if (/^Show \d+ more/.test((await button.textContent()) ?? "")) await button.click();
+  }
+  const r = await page.evaluate(() => {
+    // Rows below the fold skip layout (content-visibility), so make them measurable first.
+    for (const el of document.querySelectorAll("[data-cve-row]")) el.style.contentVisibility = "visible";
+    const clipped = (el) => el.scrollWidth > el.clientWidth + 1;
+    const lis = [...document.querySelectorAll("#vendor-results li")].filter(clipped);
+    const heads = [...document.querySelectorAll("#vendor-results [data-bulk-group] > h3")].filter((h) => clipped(h) || [...h.children].some(clipped));
+    return { rows: document.querySelectorAll("[data-cve-row]").length, lis: lis.length, heads: heads.length, sw: document.documentElement.scrollWidth };
+  });
+  if (r.rows < 10) return `only ${r.rows} rows rendered`;
+  if (r.lis > 0 || r.heads > 0) return `${r.lis} row(s) and ${r.heads} group header(s) are wider than their box`;
+  return r.sw <= width ? null : `scrollWidth ${r.sw} > ${width}`;
+}
+
+/**
+ * pt-groups (CVE-08, ADV-05, T-32-30) on the patch-tuesday build: the Microsoft group has a header, the DOM holds far fewer
+ * rows than the day, "Show N more" adds exactly N rows (none of them KEV listed) and "Show fewer" removes them, and below
+ * 768 px the selection and results anchors still work.
+ */
+async function ptGroups(page, width) {
+  await page.goto(new URL("/advisories", BASE_URL).href, { waitUntil: "networkidle" });
+  await page.getByText("Loading CVEs…").waitFor({ state: "detached", timeout: 15000 });
+  const rowCount = () => page.locator("[data-cve-row]").count();
+  const dayTotal = await page.locator("#vendor-results h2").first().evaluate((h) => Number((h.lastElementChild.textContent.match(/^(\d+) CVEs?$/) ?? [])[1]));
+  const group = page.locator('[data-bulk-group="microsoft"]');
+  if (!(await group.locator("h3").isVisible())) return "the Microsoft group header is not visible";
+  const before = await rowCount();
+  if (!(Number.isFinite(dayTotal) && before < dayTotal / 2)) return `${before} rows in the DOM for a day of ${dayTotal}`;
+  const restLists = await page.locator("[data-bulk-group] > ul[id]").evaluateAll((uls) => uls.map((ul) => ul.children.length));
+  if (restLists.length === 0 || restLists.some((n) => n !== 0)) return "a group's rest list holds rows before it is opened";
+  const kevShown = await page.locator("[data-cve-row]", { hasText: "Exploited" }).count();
+  if (kevShown < 3) return `${kevShown} KEV-listed rows shown, expected the three Microsoft ones`;
+  const more = group.getByRole("button", { name: /^Show \d+ more Microsoft CVEs$/ });
+  const n = Number(((await more.getAttribute("aria-label")) ?? "").match(/\d+/)?.[0]);
+  await more.click();
+  const after = await rowCount();
+  if (after - before !== n) return `Show ${n} more added ${after - before} rows`;
+  const rest = await group.locator(":scope > ul[id]").evaluate((ul) => [...ul.children].filter((li) => li.textContent.includes("Exploited")).length);
+  if (rest !== 0) return `${rest} KEV-listed row(s) in the rest list`;
+  await group.getByRole("button", { name: "Show fewer", exact: true }).click();
+  if ((await rowCount()) !== before) return "Show fewer did not remove the rest rows";
+  if (width < 768) {
+    await page.getByText("Choose vendors", { exact: true }).click();
+    if (!(await page.locator("#vendor-selection").isVisible())) return "Choose vendors did not reach the selection";
+    await page.getByText("View results", { exact: true }).click();
+    if (!(await page.locator("#vendor-results").isVisible())) return "View results did not reach the results";
+  }
+  return null;
+}
+
+/** UI-SPEC backstop at 200 % zoom: /advisories at 320 x 640 CSS px, device scale 2. */
+async function runAdvisoryReflowPass(browser) {
+  const context = await newPassContext(browser, { viewport: { width: 320, height: 640 }, deviceScaleFactor: 2 });
+  try {
+    const page = await context.newPage();
+    await check("reflow-320", "cve-wrap", () => cveWrap(page, 320));
+  } finally {
+    await context.close();
+  }
+}
+
+/**
  * Shell-page pass (D-07, UI-SPEC "Tap targets"): /about, /feeds and one
  * unknown URL at every width. The unknown URL must answer 404; only its own
  * document-404 console line is tolerated, never any other console error.
@@ -1395,6 +1465,7 @@ async function runShellPage(browser, cfg, shell) {
     }
     // ADV-01, MAP-01: selector order and counts, then the filtered-empty and selection-empty states. Honest in the outage variant too.
     if (VARIANT === "empty") skip(label, "advisory-states", "empty variant: no rows");
+    else if (VARIANT === "patch-tuesday") skip(label, "advisory-states", "patch-tuesday variant: today's rows are real records, so the fixed counts are checked on the default build");
     else {
       await check(label, "advisory-states", async () => {
         const load = async (vendors, filters) => {
@@ -1506,6 +1577,10 @@ async function runShellPage(browser, cfg, shell) {
         return both.reasons.length === 0 ? null : `both selected still shows a match reason: ${both.reasons.join(",")}`;
       });
     }
+  }
+  if (shell.path === "/advisories") {
+    if (VARIANT === "" && width === 360) await check(label, "cve-wrap", () => cveWrap(page, width));
+    if (VARIANT === "patch-tuesday" && (width === 360 || width === 1280)) await check(label, "pt-groups", () => ptGroups(page, width));
   }
   if (shell.path === "/sources") {
     await check(label, "sources-row-layout", async () => {
@@ -1812,6 +1887,7 @@ try {
       await runForcedColorsPass(browser, cfg);
     }
     await runReflowPass(browser);
+    if (VARIANT === "") await runAdvisoryReflowPass(browser);
     await runNoJsPass(browser);
     for (const cfg of CONFIGS) {
       for (const shell of SHELL_PAGES) await runShellPage(browser, cfg, shell);

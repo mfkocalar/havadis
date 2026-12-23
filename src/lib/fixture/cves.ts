@@ -1,6 +1,10 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
 import { type FixtureVariant, fixtureVariant } from "../config/fixtureMode.ts";
 import { CVE_WINDOW_DAYS, tally, windowDays } from "../cve/collect.ts";
-import { orderRow, type CveRow, type DayPayload } from "../cve/row.ts";
+import { canonicalHash, parseRecord, rejectedBase, rejectedReason, rowFromRecord, withdrawnRow, type ParsedRecord } from "../cve/record.ts";
+import { compareCveId, orderRow, type CveRow, type DayPayload } from "../cve/row.ts";
 import { vendorName } from "../cve/vendors.ts";
 import type { CveStatus } from "../types.ts";
 
@@ -20,6 +24,7 @@ const dayStart = (day: string): number => Date.UTC(+day.slice(0, 4), +day.slice(
  *   2         Cisco with exactly 4 rows (one under it), two unmapped rows, one with no title, no versions, no affected entry
  *   3         records naming several vendors: A then B, B then A, and a match beyond the sixth affected entry
  *   4         one Linux row; days 5 and 6 are empty
+ * The "patch-tuesday" variant replaces day 0 with the recorded 2026-12-08 day (test/fixtures/cve, CVE Terms of Use in its README).
  */
 
 type Cve = { id: number; o: string; k: string; own?: 0 | 1; ks?: string[]; ow?: string[] } & Partial<Omit<CveRow, "i" | "o" | "k" | "own" | "ks" | "ow">>;
@@ -114,11 +119,43 @@ function rowsOf(day: string, now: number, index: number): CveRow[] {
   return [];
 }
 
+const PATCH_TUESDAY_FILE = "test/fixtures/cve/patch-tuesday-2026-12-08.jsonl.gz";
+const PATCH_TUESDAY = Date.parse("2026-12-08T00:00:00Z");
+let recorded: ParsedRecord[] | null = null;
+
+/** The committed records, parsed once per process; fixture mode only, so reading from the working directory is safe. */
+function recordedRecords(): ParsedRecord[] {
+  recorded ??= gunzipSync(readFileSync(join(process.cwd(), PATCH_TUESDAY_FILE)))
+    .toString("utf8")
+    .trim()
+    .split("\n")
+    .map((line) => parseRecord(JSON.parse(line)))
+    .filter((r): r is ParsedRecord => r !== null);
+  return recorded;
+}
+
+/**
+ * The recorded Patch Tuesday as today's rows, through the production parseRecord and rowFromRecord. A record's time of day
+ * moves onto `day` and is capped at `now`; one published before the recorded day is observed at the start of `day`.
+ * The first three Microsoft ids are KEV listed (yesterday), every other live row is not listed and EPSS not yet scored.
+ */
+function patchTuesdayRows(day: string, now: number): CveRow[] {
+  const start = dayStart(day);
+  const observed = (published: number | null) => (published === null ? start : Math.min(start + Math.max(published - PATCH_TUESDAY, 0), now));
+  const built = recordedRecords().flatMap((rec): CveRow[] => {
+    if (rec.state === "REJECTED") return [withdrawnRow(rejectedBase(rec, observed(rec.datePublished)), rejectedReason(rec), canonicalHash(rec.json), rec.dateUpdated ?? 0)];
+    return rec.datePublished === null ? [] : [rowFromRecord(rec, observed(rec.datePublished))];
+  });
+  const kev = new Set(built.filter((r) => r.k === "microsoft" && r.w !== 1).sort((a, b) => compareCveId(a.i, b.i)).slice(0, 3).map((r) => r.i));
+  return built.map((r) => orderRow(r.w === 1 ? r : { ...r, kv: kev.has(r.i) ? isoDay(now - DAY_MS) : 0, e: 0 }));
+}
+
 /** The rows of one window day, or null for a day outside the window. */
 export function fixtureCveDay(day: string, now: number, variant: FixtureVariant = fixtureVariant()): DayPayload | null {
   const index = windowDays(now).indexOf(day);
   if (index < 0) return null;
-  return { v: 1, day, epssDate: variant === "default" || variant === "outage" ? isoDay(now) : null, rows: variant === "empty" ? [] : rowsOf(day, now, index) };
+  const rows = variant === "empty" ? [] : variant === "patch-tuesday" && index === 0 ? patchTuesdayRows(day, now) : rowsOf(day, now, index);
+  return { v: 1, day, epssDate: variant === "empty" ? null : isoDay(now), rows };
 }
 
 /** The collector status that goes with fixtureCveDay: day counts, vendor counts and timing all follow the rows. */
