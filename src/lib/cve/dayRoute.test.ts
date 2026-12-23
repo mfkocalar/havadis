@@ -44,7 +44,7 @@ test("tracer: the fixture edition serves today's rows as JSON that the browser p
   const payload = parseDayRows(await json(r));
   assert.ok(payload);
   assert.equal(payload.day, TODAY);
-  assert.equal(payload.rows.length, 64, "the Microsoft group of 60, two Palo Alto, one Linux and a withdrawn row");
+  assert.equal(payload.rows.length, 64, "the Microsoft group of 60, two Palo Alto, one Linux and a withdrawn Palo Alto row");
 });
 
 test("an earlier day is cached for six hours", async () => {

@@ -15,7 +15,7 @@ const dayStart = (day: string): number => Date.UTC(+day.slice(0, 4), +day.slice(
  * fixture switch, never from a store. Ids are fictional CVE-2099-*. Every time derives from `now`; rows
  * are fresh literals, so no caller can change another's copy. The cases are the ADV-01, ADV-02 and ADV-05
  * boundaries the page is checked on, spread over the window days (index 0 is today):
- *   0 today   a 60-row Microsoft group (the score, EPSS and KEV boundaries), PAN, Linux, a withdrawn row
+ *   0 today   a 60-row Microsoft group (the score, EPSS and KEV boundaries), PAN (one of its rows withdrawn), Linux
  *   1         Fortinet with exactly 5 rows (the group threshold), one Linux row
  *   2         Cisco with exactly 4 rows (one under it), two unmapped rows, one with no title, no versions, no affected entry
  *   3         records naming several vendors: A then B, B then A, and a match beyond the sixth affected entry
@@ -72,7 +72,7 @@ function microsoftGroup(day: string, now: number): CveRow[] {
 function rowsOf(day: string, now: number, index: number): CveRow[] {
   if (index === 0) {
     const withdrawn = row(day, now, 61, {
-      id: 20100, o: "microsoft", k: "microsoft", own: 1, w: 1, t: "Rejected: duplicate of another CVE.", d: "", a: [], an: 0, r: [], rn: 0, s: 0,
+      id: 20100, o: "paloalto", k: "paloalto", own: 1, w: 1, t: "Rejected: duplicate of another CVE.", d: "", a: [], an: 0, r: [], rn: 0, s: 0,
     });
     return [
       ...microsoftGroup(day, now),
