@@ -171,12 +171,17 @@ test("hostile keys: __proto__ and constructor at any level change no prototype a
 });
 
 test("withdrawnRow: keeps the identity, sets w, takes the first sentence of the reason and nothing else", () => {
-  const w = withdrawnRow({ i: "CVE-2026-1000", o: "microsoft", k: "microsoft", own: 1, ob: OBSERVED }, "Duplicate of CVE-2026-2000. See there.", "abcdef012345");
+  const w = withdrawnRow({ i: "CVE-2026-1000", o: "microsoft", k: "microsoft", own: 1, ob: OBSERVED }, "Duplicate of CVE-2026-2000. See there.", "abcdef012345", 7);
   assert.deepEqual(w, {
     i: "CVE-2026-1000", o: "microsoft", k: "microsoft", own: 1, ob: OBSERVED, w: 1,
-    t: "Duplicate of CVE-2026-2000.", d: "", a: [], an: 0, r: [], rn: 0, s: 0, h: "abcdef012345",
+    t: "Duplicate of CVE-2026-2000.", d: "", a: [], an: 0, r: [], rn: 0, s: 0, h: "abcdef012345", u: 7,
   });
-  assert.equal(withdrawnRow({ i: "CVE-2026-1000", o: "o", k: "k", own: 0, ob: 1 }, "", "abcdef012345").t, "");
+  assert.equal(withdrawnRow({ i: "CVE-2026-1000", o: "o", k: "k", own: 0, ob: 1 }, "", "abcdef012345", 0).t, "");
+});
+
+test("u: the row keeps the record's dateUpdated, 0 when it has none, so an older record never replaces it", () => {
+  assert.equal(rowOf({}).u, Date.UTC(2026, 11, 8, 10));
+  assert.equal(rowFromRecord(parseRecord(record({}, { dateUpdated: undefined }))!, OBSERVED).u, 0);
 });
 
 test("day blob: round trip, byte-identical serialization, public rows drop the hash", () => {
@@ -185,7 +190,8 @@ test("day blob: round trip, byte-identical serialization, public rows drop the h
   const raw = serializeDayBlob(blob);
   assert.equal(raw, serializeDayBlob(JSON.parse(JSON.stringify(blob))));
   assert.deepEqual(parseDayBlob(raw), blob);
-  assert.ok(publicRows(blob).rows.every((r) => !("h" in r)));
+  assert.equal(parseDayBlob(raw)?.rows[0].u, Date.UTC(2026, 11, 8, 10));
+  assert.ok(publicRows(blob).rows.every((r) => !("h" in r) && !("u" in r)));
 });
 
 test("day blob: anything but exactly a blob is null, and the unzipped size is capped (T-32-16)", () => {

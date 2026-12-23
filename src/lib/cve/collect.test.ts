@@ -240,6 +240,7 @@ function rejected(id: string, published: number | null, reason = "Duplicate of C
       assignerShortName: "microsoft",
       state: "REJECTED",
       dateRejected: iso(NOW),
+      dateUpdated: iso(NOW),
       ...(published === null ? {} : { datePublished: iso(published) }),
     },
     containers: { cna: { providerMetadata: { orgId: MICROSOFT_ORG }, rejectedReasons: [{ lang: "en", value: reason }] } },
@@ -302,7 +303,7 @@ test("a changed title writes the blob once and keeps the stored observedAt", asy
   const w = world();
   await go(w, at(15, 25), { [tagOf(15)]: zipRecords([record("CVE-2026-1001", at(14))]) });
   w.puts.length = 0;
-  await go(w, at(16, 25), { [tagOf(16)]: zipRecords([record("CVE-2026-1001", at(14), { cna: { title: "A new title" } })]) });
+  await go(w, at(16, 25), { [tagOf(16)]: zipRecords([record("CVE-2026-1001", at(14), { cna: { title: "A new title" }, meta: { dateUpdated: iso(at(15, 30)) } })]) });
   assert.deepEqual(w.puts.map(blobKeys), [[kvCveDayKey(TODAY), KV_CVE_CURSOR_KEY]]);
   assert.deepEqual(rowsOf(w).map((r) => [r.t, r.ob]), [["A new title", at(15)]]);
 });
@@ -313,6 +314,21 @@ test("REJECTED for a stored id makes it a withdrawn row with the same observedAt
   await go(w, at(16, 25), { [tagOf(16)]: zipRecords([rejected("CVE-2026-1001", at(14))]) });
   const [r] = rowsOf(w);
   assert.deepEqual([r.w, r.ob, r.t, r.s, r.a, r.k], [1, at(15), "Duplicate of CVE-2026-2000.", 0, [], "microsoft"]);
+});
+
+test("an older end-of-day release never rolls a row back: a newer rejection or a newer version read hourly is kept (dateUpdated)", async () => {
+  const w = world();
+  const published = at(20, 0, 22);
+  await go(w, at(15, 25), {
+    [tagOf(15)]: zipRecords([
+      rejected("CVE-2026-1001", published),
+      record("CVE-2026-1002", published, { cna: { title: "Version two" }, meta: { dateUpdated: iso(at(15, 10)) } }),
+    ]),
+  });
+  // The catch-up of the 22nd is an older cut: it still holds the first published version of both.
+  await go(w, at(15, 40), { [eodOf(22)]: zipRecords([record("CVE-2026-1001", published), record("CVE-2026-1002", published)]) });
+  assert.deepEqual(cursorOf(w)?.eod, ["20261222"], "the catch-up was read");
+  assert.deepEqual(rowsOf(w).map((r) => [r.i, r.w, r.t]), [["CVE-2026-1001", 1, "Duplicate of CVE-2026-2000."], ["CVE-2026-1002", undefined, "Version two"]]);
 });
 
 test("REJECTED with no stored row: dropped without a datePublished, a withdrawn row with one inside the window (Q9)", async () => {
