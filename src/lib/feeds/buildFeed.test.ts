@@ -74,7 +74,6 @@ const RESULT: SectionedFrontPageResult = {
   changes: [],
   history: { status: "unavailable", baselineAt: null },
   cves: unavailableCveStatus(Date.parse("2026-10-22T09:30:00.000Z")),
-  bulletins: [],
   sources: [],
 };
 
@@ -203,7 +202,6 @@ test("a mixed section lists Critical, High, normal on the page and in both secti
     changes: [],
     history: { status: "unavailable", baselineAt: null },
     cves: unavailableCveStatus(now),
-    bulletins: [],
     sources: [],
   };
   const expected = ["crit-old", "high-new", "normal-newest"];

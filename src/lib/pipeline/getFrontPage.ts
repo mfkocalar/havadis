@@ -1,5 +1,4 @@
 import { fixtureEditionEnabled, fixtureVariant } from "../config/fixtureMode.ts";
-import { vendorBulletins } from "../vendors.ts";
 import { SOURCES } from "../config/sources.ts";
 import { type SignalDeps, loadSignals } from "../enrichment/signals.ts";
 import { unavailableSnapshot, uniqueCves } from "../enrichment/enrich.ts";
@@ -121,7 +120,6 @@ export function composeFrontPage(
   const sections = groupBySection(stories, now);
   return {
     status: "ok",
-    bulletins: vendorBulletins(articles),
     articles: sections.flatMap((group) => group.articles),
     sections,
     generatedAt: new Date(now).toISOString(),
