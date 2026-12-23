@@ -563,8 +563,8 @@ test("the budget line counts the store commands of the run, and no line carries 
 
 test("rows in a blob are ordered by year then sequence number, and a window day with no rows has no blob and n 0 (CVE-08)", async () => {
   const w = world();
-  const r = await go(w, NOW, { [tagOf(15)]: zipRecords([record("CVE-2026-1000", at(14)), record("CVE-2026-999", at(14)), record("CVE-2025-99999", at(14))]) });
-  assert.deepEqual(rowsOf(w).map((x) => x.i), ["CVE-2025-99999", "CVE-2026-999", "CVE-2026-1000"]);
+  const r = await go(w, NOW, { [tagOf(15)]: zipRecords([record("CVE-2026-10000", at(14)), record("CVE-2026-9990", at(14)), record("CVE-2025-99999", at(14))]) });
+  assert.deepEqual(rowsOf(w).map((x) => x.i), ["CVE-2025-99999", "CVE-2026-9990", "CVE-2026-10000"]);
   assert.deepEqual([...w.mem.kv.keys()].filter((k) => k.includes(":v:j:")), [kvCveDayKey(TODAY)]);
   assert.deepEqual(r.status.days.map((d) => d.n), [3, 0, 0, 0, 0, 0, 0]);
 });
