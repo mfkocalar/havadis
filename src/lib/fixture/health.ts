@@ -26,13 +26,13 @@ const OVERRIDES: Record<string, Override> = {
   // title filter, quiet for 20 days
   huntress: { status: "quiet", lastNewItem: -20 * DAY },
   // cap, backing off with a future retry
-  "paloalto-psirt": {
+  cyberscoop: {
     status: "backing-off",
     reason: "rate-limited",
     lastSuccess: -50 * MIN,
     nextTry: 45 * MIN,
   },
-  "ivanti-security": {
+  securityweek: {
     status: "degraded",
     reason: "server-error",
     lastSuccess: -4 * DAY,
@@ -41,7 +41,7 @@ const OVERRIDES: Record<string, Override> = {
   },
   // cap, backing off with a retry time already past and an unlisted reason
   cccs: { status: "backing-off", reason: "other", nextTry: -5 * MIN },
-  "jpcert-en": { status: "unknown" },
+  "cert-eu": { status: "unknown" },
   // healthy with no item ever seen
   "project-zero": { status: "healthy", lastNewItem: null },
   // quiet for more than 300 days, so the date-only time form shows

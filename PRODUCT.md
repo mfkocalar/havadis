@@ -12,7 +12,7 @@ Security analysts, vulnerability managers, CERT and SOC staff, and security lead
 
 ## Product Purpose
 
-Havadis groups reports from 80 curated cybersecurity feeds into a daily security newspaper. The news list answers “What just happened?” The lead story and briefing answer “What should I investigate first?” A reader should be able to identify a critical story, see why it matters and find the publisher without creating an account.
+Havadis groups reports from 29 curated cybersecurity feeds into a daily security newspaper. The news list answers “What just happened?” The lead story and briefing answer “What should I investigate first?” A reader should be able to identify a critical story, see why it matters and find the publisher without creating an account.
 
 ## Positioning
 
@@ -53,7 +53,7 @@ Havadis counts page views with Vercel Web Analytics, which uses no third-party c
 
 ## Evidence on Hand
 
-Live feed data from the 80 sources, CISA KEV catalogue and FIRST EPSS. No testimonials, user counts or press; do not invent them.
+Live feed data from the 29 sources, CISA KEV catalogue and FIRST EPSS. No testimonials, user counts or press; do not invent them.
 
 ## Product Principles
 

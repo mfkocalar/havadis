@@ -23,7 +23,8 @@ export type RemovedSource = {
  * decision plus the measurements in the comments, with no item audit), and in
  * Phase 24 D-15, where the publisher's robots rules disallow the feed (the
  * evidence is the robots url, the matching rule and the probe date), and in
- * Phase 24 D-11, where a source still failed its look after its one fix.
+ * Phase 24 D-11, where a source still failed its look after its one fix, and in
+ * Phase 32 D-09, where the set was cut to the 29 feeds the CVE-based product needs.
  */
 export const REMOVED_SOURCES: readonly RemovedSource[] = [
   // An all-content technology feed with low security signal (the "brain worm" classifier fix in sections.ts is one symptom); its security-category feed is not added either.
@@ -117,12 +118,319 @@ export const REMOVED_SOURCES: readonly RemovedSource[] = [
     removedAt: "2026-12-03",
     reason: "The feed timed out when Havadis servers tried to read it.",
   },
+  // Phase 32 SRC-22 (D-09, D-10): the cut from 80 to the 29 feeds the CVE-based product needs. Groups in D-10 order: advisory feeds, CERT overlap, regional CERTs, dropped news, recorded-future, other blogs; each in its former registry order.
+  {
+    id: "paloalto-psirt",
+    name: "Palo Alto Security Advisories",
+    removedAt: "2026-12-23",
+    reason: "CVE records on Vendor Advisories now cover this vendor's advisories.",
+  },
+  {
+    id: "cisco-psirt",
+    name: "Cisco Security Advisories",
+    removedAt: "2026-12-23",
+    reason: "CVE records on Vendor Advisories now cover this vendor's advisories.",
+  },
+  {
+    id: "fortinet-psirt",
+    name: "Fortinet Security Advisories",
+    removedAt: "2026-12-23",
+    reason: "CVE records on Vendor Advisories now cover this vendor's advisories.",
+  },
+  {
+    id: "ivanti-security",
+    name: "Ivanti Security Advisories",
+    removedAt: "2026-12-23",
+    reason: "CVE records on Vendor Advisories now cover this vendor's advisories.",
+  },
+  {
+    id: "chrome-releases",
+    name: "Chrome Releases",
+    removedAt: "2026-12-23",
+    reason: "CVE records on Vendor Advisories now cover this vendor's advisories.",
+  },
+  {
+    id: "aws-security-bulletins",
+    name: "AWS Security Bulletins",
+    removedAt: "2026-12-23",
+    reason: "CVE records on Vendor Advisories now cover this vendor's advisories.",
+  },
+  {
+    id: "zdi-advisories",
+    name: "Zero Day Initiative Published Advisories",
+    removedAt: "2026-12-23",
+    reason: "CVE records on Vendor Advisories now cover this vendor's advisories.",
+  },
+  {
+    id: "nodejs-security",
+    name: "Node.js Security Releases",
+    removedAt: "2026-12-23",
+    reason: "CVE records on Vendor Advisories now cover this vendor's advisories.",
+  },
+  {
+    id: "splunk-security",
+    name: "Splunk Security Advisories",
+    removedAt: "2026-12-23",
+    reason: "CVE records on Vendor Advisories now cover this vendor's advisories.",
+  },
+  {
+    id: "jenkins-advisories",
+    name: "Jenkins Security Advisories",
+    removedAt: "2026-12-23",
+    reason: "CVE records on Vendor Advisories now cover this vendor's advisories.",
+  },
+  {
+    id: "gitlab-patch-releases",
+    name: "GitLab Patch Releases",
+    removedAt: "2026-12-23",
+    reason: "CVE records on Vendor Advisories now cover this vendor's advisories.",
+  },
+  {
+    id: "siemens-productcert",
+    name: "Siemens ProductCERT Advisories",
+    removedAt: "2026-12-23",
+    reason: "CVE records on Vendor Advisories now cover this vendor's advisories.",
+  },
+  {
+    id: "cis-advisories",
+    name: "CIS Advisories",
+    removedAt: "2026-12-23",
+    reason: "Overlaps the CVE records now on Vendor Advisories.",
+  },
+  {
+    id: "cert-cc",
+    name: "CERT/CC Vulnerability Notes",
+    removedAt: "2026-12-23",
+    reason: "Overlaps the CVE records now on Vendor Advisories.",
+  },
+  {
+    id: "jpcert-en",
+    name: "JPCERT/CC",
+    removedAt: "2026-12-23",
+    reason: "Regional advisories outside the core coverage.",
+  },
+  {
+    id: "hkcert",
+    name: "HKCERT Security Bulletins",
+    removedAt: "2026-12-23",
+    reason: "Regional advisories outside the core coverage.",
+  },
+  {
+    id: "techcrunch-security",
+    name: "TechCrunch Security",
+    removedAt: "2026-12-23",
+    reason: "Lower triage value, or duplicates the kept news feeds.",
+  },
+  {
+    id: "databreaches",
+    name: "DataBreaches.net",
+    removedAt: "2026-12-23",
+    reason: "Lower triage value, or duplicates the kept news feeds.",
+  },
+  {
+    id: "computer-weekly",
+    name: "Computer Weekly Security",
+    removedAt: "2026-12-23",
+    reason: "Lower triage value, or duplicates the kept news feeds.",
+  },
+  {
+    id: "cybersecurity-dive",
+    name: "Cybersecurity Dive",
+    removedAt: "2026-12-23",
+    reason: "Lower triage value, or duplicates the kept news feeds.",
+  },
+  {
+    id: "industrial-cyber",
+    name: "Industrial Cyber",
+    removedAt: "2026-12-23",
+    reason: "Lower triage value, or duplicates the kept news feeds.",
+  },
+  {
+    id: "decipher",
+    name: "Decipher",
+    removedAt: "2026-12-23",
+    reason: "Lower triage value, or duplicates the kept news feeds.",
+  },
+  {
+    id: "recorded-future",
+    name: "Recorded Future",
+    removedAt: "2026-12-23",
+    reason: "Same publisher family as The Record, which stays.",
+  },
+  {
+    id: "crowdstrike",
+    name: "CrowdStrike Blog",
+    removedAt: "2026-12-23",
+    reason: "Product or marketing weight, or overlaps the kept research set.",
+  },
+  {
+    id: "schneier",
+    name: "Schneier on Security",
+    removedAt: "2026-12-23",
+    reason: "Product or marketing weight, or overlaps the kept research set.",
+  },
+  {
+    id: "reversinglabs",
+    name: "ReversingLabs",
+    removedAt: "2026-12-23",
+    reason: "Product or marketing weight, or overlaps the kept research set.",
+  },
+  {
+    id: "proofpoint-threat-insight",
+    name: "Proofpoint Threat Insight",
+    removedAt: "2026-12-23",
+    reason: "Product or marketing weight, or overlaps the kept research set.",
+  },
+  {
+    id: "sekoia",
+    name: "Sekoia Blog",
+    removedAt: "2026-12-23",
+    reason: "Product or marketing weight, or overlaps the kept research set.",
+  },
+  {
+    id: "nviso-labs",
+    name: "NVISO Labs",
+    removedAt: "2026-12-23",
+    reason: "Product or marketing weight, or overlaps the kept research set.",
+  },
+  {
+    id: "sophos-xops",
+    name: "Sophos X-Ops",
+    removedAt: "2026-12-23",
+    reason: "Product or marketing weight, or overlaps the kept research set.",
+  },
+  {
+    id: "zscaler-threatlabz",
+    name: "Zscaler ThreatLabz",
+    removedAt: "2026-12-23",
+    reason: "Product or marketing weight, or overlaps the kept research set.",
+  },
+  {
+    id: "portswigger-research",
+    name: "PortSwigger Research",
+    removedAt: "2026-12-23",
+    reason: "Product or marketing weight, or overlaps the kept research set.",
+  },
+  {
+    id: "mozilla-security-blog",
+    name: "Mozilla Security Blog",
+    removedAt: "2026-12-23",
+    reason: "Product or marketing weight, or overlaps the kept research set.",
+  },
+  {
+    id: "datadog-security-labs",
+    name: "Datadog Security Labs",
+    removedAt: "2026-12-23",
+    reason: "Product or marketing weight, or overlaps the kept research set.",
+  },
+  {
+    id: "trail-of-bits",
+    name: "Trail of Bits Blog",
+    removedAt: "2026-12-23",
+    reason: "Product or marketing weight, or overlaps the kept research set.",
+  },
+  {
+    id: "socket",
+    name: "Socket Blog",
+    removedAt: "2026-12-23",
+    reason: "Product or marketing weight, or overlaps the kept research set.",
+  },
+  {
+    id: "troy-hunt",
+    name: "Troy Hunt",
+    removedAt: "2026-12-23",
+    reason: "Product or marketing weight, or overlaps the kept research set.",
+  },
+  {
+    id: "bitdefender-labs",
+    name: "Bitdefender Labs",
+    removedAt: "2026-12-23",
+    reason: "Product or marketing weight, or overlaps the kept research set.",
+  },
+  {
+    id: "hudson-rock",
+    name: "Infostealers by Hudson Rock",
+    removedAt: "2026-12-23",
+    reason: "Product or marketing weight, or overlaps the kept research set.",
+  },
+  {
+    id: "binarly",
+    name: "Binarly Research Blog",
+    removedAt: "2026-12-23",
+    reason: "Product or marketing weight, or overlaps the kept research set.",
+  },
+  {
+    id: "trustedsec",
+    name: "TrustedSec Blog",
+    removedAt: "2026-12-23",
+    reason: "Product or marketing weight, or overlaps the kept research set.",
+  },
+  {
+    id: "quarkslab",
+    name: "Quarkslab Blog",
+    removedAt: "2026-12-23",
+    reason: "Product or marketing weight, or overlaps the kept research set.",
+  },
+  {
+    id: "cloudflare-security",
+    name: "Cloudflare Blog: Security",
+    removedAt: "2026-12-23",
+    reason: "Product or marketing weight, or overlaps the kept research set.",
+  },
+  {
+    id: "tenable-blog",
+    name: "Tenable Blog",
+    removedAt: "2026-12-23",
+    reason: "Product or marketing weight, or overlaps the kept research set.",
+  },
+  {
+    id: "qualys",
+    name: "Qualys Vulnerabilities and Threat Research",
+    removedAt: "2026-12-23",
+    reason: "Product or marketing weight, or overlaps the kept research set.",
+  },
+  {
+    id: "wiz",
+    name: "Wiz Blog",
+    removedAt: "2026-12-23",
+    reason: "Product or marketing weight, or overlaps the kept research set.",
+  },
+  {
+    id: "malwarebytes",
+    name: "Malwarebytes Blog",
+    removedAt: "2026-12-23",
+    reason: "Product or marketing weight, or overlaps the kept research set.",
+  },
+  {
+    id: "jfrog",
+    name: "JFrog Security Research",
+    removedAt: "2026-12-23",
+    reason: "Product or marketing weight, or overlaps the kept research set.",
+  },
+  {
+    id: "push-security",
+    name: "Push Security Blog",
+    removedAt: "2026-12-23",
+    reason: "Product or marketing weight, or overlaps the kept research set.",
+  },
+  {
+    id: "censys",
+    name: "Censys Blog",
+    removedAt: "2026-12-23",
+    reason: "Product or marketing weight, or overlaps the kept research set.",
+  },
+  {
+    id: "intel-471",
+    name: "Intel 471 Blog",
+    removedAt: "2026-12-23",
+    reason: "Product or marketing weight, or overlaps the kept research set.",
+  },
 ];
 
 /** Why a feed is not configured; the page prints `GAP_REASON_LABEL[code]`. */
-export type GapReason = "no-feed" | "format-only" | "volume" | "unreachable" | "non-english" | "mixed-feed" | "not-permitted";
+export type GapReason = "no-feed" | "format-only" | "volume" | "unreachable" | "non-english" | "mixed-feed" | "not-permitted" | "not-in-cve";
 
-/** A source Havadis wants to cover and could not (Phase 7.1 SRC-06, SRC-07; D-08 to D-10, D-22): never scraped. */
+/** A source Havadis wants to cover and could not (Phase 7.1 SRC-06, SRC-07; D-08 to D-10, D-22): never scraped. Phase 32 also lists two kinds of vendor advisory that CVE records miss. */
 export type CoverageGap = {
   id: string;
   name: string;
@@ -141,6 +449,7 @@ export const GAP_REASON_LABEL: Record<GapReason, string> = {
   "non-english": "No English feed.",
   "mixed-feed": "Mixed feed with no way to keep only security items.",
   "not-permitted": "The publisher's robots rules or terms do not allow reading its feed.",
+  "not-in-cve": "CVE records do not carry it: the CVE names no vendor, or another vendor.",
 };
 
 export const COVERAGE_GAPS: readonly CoverageGap[] = [
@@ -184,4 +493,9 @@ export const COVERAGE_GAPS: readonly CoverageGap[] = [
   { id: "wired-security", name: "WIRED Security", reason: "mixed-feed" },
   // rapid7-blog (https://www.rapid7.com/rss.xml): mixed feed. rapid7-emergent-threats already carries its security posts through a tag feed (D-05 cut; not probed).
   { id: "rapid7-blog", name: "Rapid7 Blog", reason: "mixed-feed" },
+  // Phase 32 accepted gaps, from the 14-day comparison of the 12 advisory feeds with cvelistV5 (2026-12-09 to 2026-12-23; not production evidence; maintainer decision 2026-12-23, plan 32-09). Both follow from retiring the per-vendor feeds.
+  // A: the GitLab Critical Patch Release of 2026-12-15. Its only CVE, CVE-2026-151084 (ExifTool), was assigned by CPANSec and names no vendor, so the row sits under Unmapped.
+  { id: "gitlab-unnamed-cve-patches", name: "GitLab patches whose only CVE names no vendor", reason: "not-in-cve" },
+  // B: vendor impact notices for third-party CVEs: 14 of the 15 first-party advisories in the window with no CVE under the publisher's key (Palo Alto 4, Cisco 3, AWS 2, Siemens 4, Fortinet 1). The CVE shows under its owner; the statement that this vendor is affected is lost.
+  { id: "vendor-impact-notices", name: "Vendor notices about third-party CVEs", reason: "not-in-cve" },
 ];

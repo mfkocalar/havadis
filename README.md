@@ -21,7 +21,7 @@ The screenshots and instructions below describe the 2.1.0 branch. The live site 
   <img alt="Havadis in News view with a priority headline, vendor panel, topics, time range and newest stories" src="docs/images/screenshot-dark.png">
 </picture>
 
-Havadis brings together 80 curated cybersecurity feeds from national CERTs, government agencies, vendors, researchers and the security press. Related reports share a row. Open it to see the evidence, compare publishers and follow the original reporting.
+Havadis brings together 29 curated cybersecurity feeds from national CERTs, government agencies, vendors, researchers and the security press. Related reports share a row. Open it to see the evidence, compare publishers and follow the original reporting.
 
 ## Read an edition
 
@@ -51,7 +51,7 @@ No account is required. Flags, read marks, saved searches, vendor choices, displ
 
 ```mermaid
 flowchart LR
-  A[80 RSS/Atom feeds] --> B[Normalize and filter]
+  A[29 RSS/Atom feeds] --> B[Normalize and filter]
   B --> C[Classify and cluster]
   C --> D[Assess KEV, EPSS, SSVC and CVSS]
   D --> E[Cached edition]

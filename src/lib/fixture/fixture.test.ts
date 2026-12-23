@@ -250,7 +250,7 @@ test("fixtureSourceViews returns one view per source, in input order", () => {
 });
 
 test("every overridden source id exists in the registry", () => {
-  for (const id of ["huntress", "paloalto-psirt", "ivanti-security", "cccs", "jpcert-en", "project-zero", "dfir-report"]) {
+  for (const id of ["huntress", "cyberscoop", "securityweek", "cccs", "cert-eu", "project-zero", "dfir-report"]) {
     assert.ok(ENABLED.some((s) => s.id === id), `${id} missing from the registry`);
   }
 });
@@ -260,7 +260,7 @@ test("the overlay holds all five statuses", () => {
 });
 
 test("backing-off: one future retry and one past retry with reason other", () => {
-  const future = viewOf("paloalto-psirt");
+  const future = viewOf("cyberscoop");
   assert.equal(future.status, "backing-off");
   assert.equal(future.reason, "rate-limited");
   assert.ok(Date.parse(future.nextTryAt as string) > NOW);
@@ -271,14 +271,14 @@ test("backing-off: one future retry and one past retry with reason other", () =>
 });
 
 test("degraded, healthy with no item and a long-quiet source are present", () => {
-  assert.equal(viewOf("ivanti-security").status, "degraded");
+  assert.equal(viewOf("securityweek").status, "degraded");
   const noItem = viewOf("project-zero");
   assert.equal(noItem.status, "healthy");
   assert.equal(noItem.lastNewItemAt, null);
   const longQuiet = viewOf("dfir-report");
   assert.equal(longQuiet.status, "quiet");
   assert.ok(NOW - Date.parse(longQuiet.lastNewItemAt as string) > 300 * DAY);
-  assert.equal(viewOf("jpcert-en").status, "unknown");
+  assert.equal(viewOf("cert-eu").status, "unknown");
 });
 
 test("the same now gives deep-equal views and every time derives from now", () => {

@@ -32,8 +32,11 @@ function memoryBucket() {
   };
 }
 
+// The cold-start cap is 8 per run, so the test needs more than 8 sources in every group. Phase 32 cut the registry to 29, so pad it.
+const padding = Array.from({ length: 16 }, (_, i) => makeSource({ id: `pad-${i}`, name: `Padding ${i}` }));
+
 test("five independent groups cap cold starts, drain the backlog and feed the preview reader", async () => {
-  const feeds = [...SOURCES, makeSource({ enabled: false })].map(source => ({ ...source, titleInclude: undefined, titleExclude: undefined }));
+  const feeds = [...SOURCES, ...padding, makeSource({ enabled: false })].map(source => ({ ...source, titleInclude: undefined, titleExclude: undefined }));
   const storage = new Map<string, ReturnType<typeof memoryBucket>>();
   const bucket: Bucket = {
     async get(key) {

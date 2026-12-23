@@ -27,22 +27,7 @@ const iso = (ms: number) => new Date(ms).toISOString();
 // per source that sets titleInclude, whether or not it is capped.
 const FLOOD_TITLE: Record<string, string> = {
   huntress: "Managed for Malice: How Attackers Turn MDM into Remote Access",
-  sekoia: "PHP2Shell Was Exploited Before the Patch",
   "eset-research": "Amatera: How the prolific infostealer works and spreads",
-  // Phase 24 wave A (SRC-16)
-  socket: "13 Malicious NuGet Packages Target .NET Developers With Fake Job Assessments",
-  "troy-hunt": "Weekly Update 525: AI Data Breach Hyperbole",
-  "industrial-cyber": "Booba ransomware spreads from US water treatment plant to local government network, exposing IT/OT network security gap",
-  binarly: "Pre-Auth RCE in Zyxel GS1900 Exploited in the Wild as a Zero-Day",
-  trustedsec: "Hacking the My Arcade Contra Pocket Player - Part II",
-  // Phase 24 wave B (SRC-16)
-  "cloudflare-security": "How Cloudflare WAF protects against ruby2shell (CVE-2026-132825)",
-  "tenable-blog": "NGINX2Root (CVE-2026-123007): Frequently asked questions about five critical NGINX vulnerabilities",
-  wiz: "phpAfterShell and Critical PHP RCE Vulnerabilities: Everything You Need To Know",
-  malwarebytes: "Drupal sites are being hijacked, and a follow-up flaw is already under attack",
-  "push-security": "Meet the GoodGuys: Fake expert interview and webinar invitations that phish Google and Okta accounts",
-  censys: "nginx2root: A simple test for the HTTP/2 flaw and three use-after-free reproductions",
-  "intel-471": "Gentlemen Ransomware",
 };
 
 const FIXTURE = readFileSync(

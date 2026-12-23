@@ -5,7 +5,7 @@ How the edition is built, configured, tested and deployed. The [README](../READM
 ## How it works
 
 ```
-80 RSS/Atom feeds
+29 RSS/Atom feeds
    → fetchSource (validated redirects, size cap, per-source timeout)
    → normalize → per-source lookback (72h cert/government/vendor/advisory, 24h news/research) → subject CVEs
    → classify → cluster
