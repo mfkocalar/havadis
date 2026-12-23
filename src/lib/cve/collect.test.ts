@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import { strToU8, zipSync } from "fflate";
 import { NULL_STORE, type Store } from "../state/store.ts";
 import { memoryStore } from "../../../test/fixtures/memoryStore.ts";
-import { KV_CVE_CURSOR_KEY, kvCveDayKey } from "../state/kv.ts";
-import { collectCves, parseCursor } from "./collect.ts";
+import { KV_CVE_CURSOR_KEY, KV_CVE_EPSS_CHECK_KEY, KV_CVE_EPSS_KEY, KV_EPSS_KEY, KV_KEV_KEY, kvCveDayKey } from "../state/kv.ts";
+import type { CollectorWrite } from "../state/store.ts";
+import { epssBulkFile } from "../../../test/fixtures/enrichmentServer.ts";
+import { collectCves, parseCursor, serializeCursor, type CollectDeps, type Cursor } from "./collect.ts";
 import { parseDayBlob } from "./record.ts";
 import { VENDOR_ORGS } from "./vendorOrgs.data.ts";
 import type { fetchWithValidatedRedirect } from "../pipeline/fetchWithValidatedRedirect.ts";
@@ -217,4 +219,342 @@ test("tracer: one release becomes the day's rows, then the cursor, then an ok st
   assert.equal(status.state, "ok");
   assert.equal(status.days[0].n, 2);
   assert.deepEqual(mem.calls, ["collector.get", "collector.get", "collector.put"]);
+});
+
+// --- the full record and collector rules (CVE-06, CVE-07, MAP-02, D-03 to D-05, D-24, Q5, Q9) -------
+
+const at = (h: number, m = 0, day = 23) => Date.UTC(2026, 11, day, h, m);
+const tagOf = (h: number, day = 23) => `cve_2026-12-${String(day).padStart(2, "0")}_${String(h).padStart(2, "0")}00Z`;
+const eodOf = (day: number) => `cve_2026-12-${String(day).padStart(2, "0")}_at_end_of_day`;
+const EMPTY_ZIP = zipSync({});
+
+function rejected(id: string, published: number | null, reason = "Duplicate of CVE-2026-2000. More text.") {
+  return {
+    dataType: "CVE_RECORD",
+    dataVersion: "5.1",
+    cveMetadata: {
+      cveId: id,
+      assignerOrgId: MICROSOFT_ORG,
+      assignerShortName: "microsoft",
+      state: "REJECTED",
+      dateRejected: iso(NOW),
+      ...(published === null ? {} : { datePublished: iso(published) }),
+    },
+    containers: { cna: { providerMetadata: { orgId: MICROSOFT_ORG }, rejectedReasons: [{ lang: "en", value: reason }] } },
+  };
+}
+
+/** A store with every collector call recorded, the EPSS download mocked, and getMany watched (D-03). */
+function world(epssLines: string[] = []) {
+  const mem = memoryStore();
+  const puts: CollectorWrite[][] = [];
+  const gets: string[][] = [];
+  const put = mem.store.collector.put;
+  const get = mem.store.collector.get;
+  mem.store.collector.put = async (w) => (puts.push([...w]), put(w));
+  mem.store.collector.get = async (k) => (gets.push([...k]), get(k));
+  let getMany = 0;
+  mem.store.getMany = async () => (getMany++, null);
+  const epssUrls: string[] = [];
+  const epssFetcher = (async (url: string) => {
+    epssUrls.push(url);
+    return new Response(epssBulkFile({ rows: 5, lines: epssLines, scoreDate: "2026-12-23T00:30:00Z" }));
+  }) as never;
+  return { mem, puts, gets, epssUrls, epssFetcher, getMany: () => getMany };
+}
+type World = ReturnType<typeof world>;
+
+async function go(w: World, now: number, byTag: Record<string, Uint8Array | (() => Response)>, over: Partial<CollectDeps> = {}) {
+  const { fetcher, urls } = releases(byTag);
+  const lines: string[] = [];
+  const status = await collectCves(w.mem.store, now, {
+    fetcher,
+    env: {},
+    emit: (l) => lines.push(l),
+    epss: { fetcher: w.epssFetcher, minRows: 5, maxRows: 100, url: "https://epss.test/epss.csv.gz" },
+    ...over,
+  });
+  return { status, urls, lines };
+}
+
+const rowsOf = (w: World, day = TODAY) => parseDayBlob(w.mem.kv.get(kvCveDayKey(day)) ?? "")?.rows ?? [];
+const cursorOf = (w: World) => parseCursor(w.mem.kv.get(KV_CVE_CURSOR_KEY) ?? null);
+const blobKeys = (p: CollectorWrite[]) => p.map((x) => x.key);
+
+function seed(w: World, over: Partial<Cursor> = {}) {
+  const c: Cursor = { v: 1, hour: null, eod: [], lastReadAt: null, okAt: null, failAt: null, skipped: [], days: {}, counts24h: [], vendors: [], vendorCount: 0, ...over };
+  w.mem.kv.set(KV_CVE_CURSOR_KEY, serializeCursor(c));
+}
+
+test("re-touch: only dateUpdated changed writes no blob, and the cursor is still written (D-04)", async () => {
+  const w = world();
+  await go(w, at(15, 25), { [tagOf(15)]: zipRecords([record("CVE-2026-1001", at(14))]) });
+  const touched = record("CVE-2026-1001", at(14), { meta: { dateUpdated: iso(at(15, 30)) } });
+  (touched.containers.cna.providerMetadata as Record<string, unknown>).dateUpdated = iso(at(15, 30));
+  w.puts.length = 0;
+  await go(w, at(16, 25), { [tagOf(16)]: zipRecords([touched]) });
+  assert.deepEqual(w.puts.map(blobKeys), [[KV_CVE_CURSOR_KEY]]);
+});
+
+test("a changed title writes the blob once and keeps the stored observedAt", async () => {
+  const w = world();
+  await go(w, at(15, 25), { [tagOf(15)]: zipRecords([record("CVE-2026-1001", at(14))]) });
+  w.puts.length = 0;
+  await go(w, at(16, 25), { [tagOf(16)]: zipRecords([record("CVE-2026-1001", at(14), { cna: { title: "A new title" } })]) });
+  assert.deepEqual(w.puts.map(blobKeys), [[kvCveDayKey(TODAY), KV_CVE_CURSOR_KEY]]);
+  assert.deepEqual(rowsOf(w).map((r) => [r.t, r.ob]), [["A new title", at(15)]]);
+});
+
+test("REJECTED for a stored id makes it a withdrawn row with the same observedAt (CVE-07)", async () => {
+  const w = world();
+  await go(w, at(15, 25), { [tagOf(15)]: zipRecords([record("CVE-2026-1001", at(14))]) });
+  await go(w, at(16, 25), { [tagOf(16)]: zipRecords([rejected("CVE-2026-1001", at(14))]) });
+  const [r] = rowsOf(w);
+  assert.deepEqual([r.w, r.ob, r.t, r.s, r.a, r.k], [1, at(15), "Duplicate of CVE-2026-2000.", 0, [], "microsoft"]);
+});
+
+test("REJECTED with no stored row: dropped without a datePublished, a withdrawn row with one inside the window (Q9)", async () => {
+  const w = world();
+  await go(w, at(15, 25), { [tagOf(15)]: zipRecords([rejected("CVE-2026-1001", null)]) });
+  assert.equal(w.mem.kv.has(kvCveDayKey(TODAY)), false, "a never-published rejection is no row");
+  await go(w, at(16, 25), { [tagOf(16)]: zipRecords([rejected("CVE-2026-1002", at(14))]) });
+  assert.deepEqual(rowsOf(w).map((r) => [r.i, r.w, r.own, r.k]), [["CVE-2026-1002", 1, 1, "microsoft"]]);
+});
+
+test("window edges: the first window day at 00:00:00.000Z is in, 1 ms earlier is out, a future date is observed now (CVE-08)", async () => {
+  const w = world();
+  const first = Date.UTC(2026, 11, 17);
+  await go(w, NOW, {
+    [tagOf(15)]: zipRecords([record("CVE-2026-1001", first), record("CVE-2026-1002", first - 1), record("CVE-2026-1003", NOW + 3 * 86_400_000)]),
+  });
+  assert.deepEqual(rowsOf(w).map((r) => [r.i, r.ob]), [["CVE-2026-1001", at(15)], ["CVE-2026-1003", NOW]]);
+});
+
+test("observedAt is clamped to the cut: an hourly cut at 15:00 and a datePublished of 14:30 gives 15:00; a row observed at 00:00:00.000Z belongs to that new day", async () => {
+  const w = world();
+  await go(w, at(15, 25), { [tagOf(15)]: zipRecords([record("CVE-2026-1001", at(14, 30))]) });
+  assert.equal(rowsOf(w)[0].ob, at(15));
+  const w2 = world();
+  await go(w2, at(1, 25, 24), { [tagOf(1, 24)]: zipRecords([record("CVE-2026-1001", at(0, 0, 24))]) });
+  assert.deepEqual(rowsOf(w2, "20261224").map((r) => r.ob), [at(1, 0, 24)]);
+});
+
+// KEV and EPSS decoration (D-03)
+
+const kevRecord = (entries: Record<string, string>) =>
+  JSON.stringify({
+    v: 1,
+    lastModified: null,
+    map: {
+      version: 1,
+      fetchedAt: "2026-12-23T00:00:00.000Z",
+      catalogVersion: "2026.12.23",
+      entries: Object.fromEntries(Object.entries(entries).map(([id, added]) => [id, { added, due: "2026-12-30", ransomware: false }])),
+    },
+  });
+
+test("KEV: a listed id gets its dateAdded, an unlisted one 0; a missing or unreadable KEV record leaves the field out", async () => {
+  const zip = zipRecords([record("CVE-2026-1001", at(14)), record("CVE-2026-1002", at(14))]);
+  const w = world();
+  w.mem.kv.set(KV_KEV_KEY, kevRecord({ "CVE-2026-1001": "2026-12-02" }));
+  await go(w, NOW, { [tagOf(15)]: zip });
+  assert.deepEqual(rowsOf(w).map((r) => [r.i, r.kv]), [["CVE-2026-1001", "2026-12-02"], ["CVE-2026-1002", 0]]);
+  for (const [stored, expected] of [[null, undefined], ["not json", undefined], [kevRecord({}), 0]] as const) {
+    const x = world();
+    if (stored !== null) x.mem.kv.set(KV_KEV_KEY, stored);
+    await go(x, NOW, { [tagOf(15)]: zip });
+    assert.deepEqual(rowsOf(x).map((r) => r.kv), [expected, expected], String(stored));
+  }
+});
+
+test("EPSS: with no collector record it downloads once, stores under the collector keys and decorates rows", async () => {
+  const w = world(["CVE-2026-1001,0.91000,0.99000"]);
+  await go(w, NOW, { [tagOf(15)]: zipRecords([record("CVE-2026-1001", at(14)), record("CVE-2026-1002", at(14))]) });
+  assert.equal(w.epssUrls.length, 1);
+  assert.ok(w.mem.kv.has(KV_CVE_EPSS_KEY) && w.mem.kv.has(KV_CVE_EPSS_CHECK_KEY));
+  assert.deepEqual(rowsOf(w).map((r) => r.e), [[0.91, 0.99], 0]);
+  const blob = parseDayBlob(w.mem.kv.get(kvCveDayKey(TODAY))!);
+  assert.equal(blob?.epssDate, "2026-12-23");
+  assert.deepEqual(w.puts[0].map((x) => x.key), [kvCveDayKey(TODAY), KV_CVE_EPSS_KEY, KV_CVE_EPSS_CHECK_KEY, KV_CVE_CURSOR_KEY], "blobs, EPSS, then the cursor last");
+  assert.deepEqual(w.puts[0].map((x) => x.ttlSeconds), [9 * 86_400, null, null, null]);
+});
+
+const epssRecord = (over: { scoreDate?: string; fetchedAt?: number; rows?: Record<string, [number, number] | null> } = {}) =>
+  JSON.stringify({ v: 1, scoreDate: over.scoreDate ?? "2026-12-23T00:30:00Z", modelVersion: "v2025.03.14", fetchedAt: over.fetchedAt ?? at(15, 10), rows: over.rows ?? { "CVE-2026-1001": [0.5, 0.6] } });
+
+test("EPSS: a fresh record missing a new id causes no download; the row reads 0 only when observed after the record was fetched", async () => {
+  const w = world();
+  w.mem.kv.set(KV_CVE_EPSS_KEY, epssRecord());
+  await go(w, NOW, {
+    [tagOf(15)]: zipRecords([record("CVE-2026-1001", at(14)), record("CVE-2026-1002", at(15, 20)), record("CVE-2026-1003", at(14))]),
+  });
+  assert.equal(w.epssUrls.length, 0, "new ids never trigger a download");
+  assert.deepEqual(rowsOf(w).map((r) => [r.i, r.e]), [["CVE-2026-1001", [0.5, 0.6]], ["CVE-2026-1002", 0], ["CVE-2026-1003", undefined]]);
+});
+
+test("EPSS: a record older than 26 h downloads once; the story EPSS keys are never read or written by the collector", async () => {
+  const w = world(["CVE-2026-1001,0.10000,0.20000"]);
+  w.mem.kv.set(KV_CVE_EPSS_KEY, epssRecord({ scoreDate: "2026-12-21T23:00:00Z" }));
+  await go(w, NOW, { [tagOf(15)]: zipRecords([record("CVE-2026-1001", at(14))]) });
+  assert.equal(w.epssUrls.length, 1);
+  assert.deepEqual(rowsOf(w).map((r) => r.e), [[0.1, 0.2]]);
+  assert.equal(w.mem.kv.has(KV_EPSS_KEY), false);
+  assert.ok(w.gets.flat().every((k) => k !== KV_EPSS_KEY), "the story key is never read");
+  assert.ok(w.puts.flat().every((x) => x.key !== KV_EPSS_KEY), "the story key is never written");
+});
+
+test("D-03: the collector never calls getMany, which is the story signal path", async () => {
+  const w = world();
+  await go(w, NOW, { [tagOf(15)]: zipRecords([record("CVE-2026-1001", at(14))]) });
+  assert.equal(w.getMany(), 0);
+});
+
+// catch-up (D-24, Q5)
+
+test("catch-up: once the newest hour is read, the next run reads yesterday's end-of-day release and records it", async () => {
+  const w = world();
+  await go(w, at(15, 25), { [tagOf(15)]: zipRecords([record("CVE-2026-1001", at(14))]) });
+  const r = await go(w, at(15, 40), { [eodOf(22)]: zipRecords([record("CVE-2026-1002", at(22, 30, 22))]) });
+  assert.equal(r.urls.length, 1);
+  assert.ok(r.urls[0].includes(eodOf(22)));
+  assert.deepEqual(cursorOf(w)?.eod, ["20261222"]);
+  assert.ok(!r.status.missingDays.includes("20261222"));
+});
+
+test("an end-of-day read observes at 23:59:59 of its day", async () => {
+  const w = world();
+  seed(w, { hour: at(15), okAt: at(15, 5), lastReadAt: at(15, 5) });
+  await go(w, at(15, 40), { [eodOf(22)]: zipRecords([record("CVE-2026-1002", at(22, 30, 22))]) });
+  assert.deepEqual(rowsOf(w, "20261222").map((r) => r.ob), [Date.UTC(2026, 11, 22, 23, 59, 59)]);
+});
+
+test("cold start: the first run reads the hourly zip, then one end-of-day release per run, newest first, until nothing is missing", async () => {
+  const w = world();
+  const first = await go(w, NOW, { [tagOf(15)]: zipRecords([record("CVE-2026-1001", at(14))]) });
+  assert.deepEqual(first.status.missingDays, ["20261217", "20261218", "20261219", "20261220", "20261221", "20261222"]);
+  const eods = Object.fromEntries([22, 21, 20, 19, 18, 17].map((d) => [eodOf(d), EMPTY_ZIP]));
+  const read: string[] = [];
+  let last = first.status;
+  for (let n = 0; n < 6; n++) {
+    const r = await go(w, NOW + (n + 1) * 60_000, eods);
+    assert.equal(r.urls.length, 1);
+    read.push(r.urls[0].split("/")[7]);
+    last = r.status;
+  }
+  assert.deepEqual(read, [22, 21, 20, 19, 18, 17].map(eodOf));
+  assert.deepEqual(last.missingDays, []);
+  const idle = await go(w, NOW + 7 * 60_000, eods);
+  assert.equal(idle.urls.length, 0, "nothing is due: no request");
+});
+
+test("an end-of-day 404 reads nothing and leaves the day missing for the next run", async () => {
+  const w = world();
+  seed(w, { hour: at(15) });
+  const r = await go(w, at(15, 40), {});
+  assert.equal(r.urls.length, 1);
+  assert.equal(r.status.missingDays.at(-1), "20261222");
+  assert.equal(w.puts.length, 0);
+});
+
+// skipped hours (CVE-07)
+
+test("skipped: a gap of two hours on the same day records the hours between, ascending", async () => {
+  const w = world();
+  await go(w, at(12, 25), { [tagOf(12)]: EMPTY_ZIP });
+  const r = await go(w, at(15, 25), { [tagOf(15)]: EMPTY_ZIP });
+  assert.deepEqual(r.status.skipped, [iso(at(13)), iso(at(14))]);
+});
+
+test("skipped: consecutive cuts record nothing, and neither does a cut on a new UTC day (the day stays missing)", async () => {
+  const w = world();
+  await go(w, at(14, 25), { [tagOf(14)]: EMPTY_ZIP });
+  assert.deepEqual((await go(w, at(15, 25), { [tagOf(15)]: EMPTY_ZIP })).status.skipped, []);
+  const x = world();
+  await go(x, at(23, 25, 22), { [tagOf(23, 22)]: EMPTY_ZIP });
+  const next = await go(x, at(2, 25), { [tagOf(2)]: EMPTY_ZIP });
+  assert.deepEqual(next.status.skipped, []);
+  assert.ok(next.status.missingDays.includes("20261222"));
+});
+
+test("skipped entries older than 24 h are pruned", async () => {
+  const w = world();
+  seed(w, { hour: at(14), skipped: [NOW - 25 * 3_600_000, at(13)], okAt: at(14, 25), lastReadAt: at(14, 25) });
+  const r = await go(w, NOW, { [tagOf(15)]: EMPTY_ZIP });
+  assert.deepEqual(r.status.skipped, [iso(at(13))]);
+});
+
+// failures (CVE-07)
+
+test("a cursor read that fails is state unavailable with no request", async () => {
+  const w = world();
+  w.mem.fail.collectorGet = true;
+  const r = await go(w, NOW, { [tagOf(15)]: EMPTY_ZIP });
+  assert.deepEqual([r.status.state, r.urls.length], ["unavailable", 0]);
+  assert.equal(w.puts.length, 0);
+});
+
+test("a failed zip read records failAt, keeps okAt and writes no cursor, so the next run reads the same release", async () => {
+  const w = world();
+  seed(w, { hour: at(14), okAt: at(14, 25), lastReadAt: at(14, 25) });
+  const before = w.mem.kv.get(KV_CVE_CURSOR_KEY);
+  const r = await go(w, NOW, { [tagOf(15)]: () => new Response("no", { status: 500 }) });
+  assert.deepEqual([r.status.state, r.status.failAt, r.status.okAt], ["ok", iso(NOW), iso(at(14, 25))]);
+  assert.equal(w.puts.length, 0);
+  assert.equal(w.mem.kv.get(KV_CVE_CURSOR_KEY), before);
+  const again = await go(w, NOW + 60_000, { [tagOf(15)]: EMPTY_ZIP });
+  assert.ok(again.urls[0].includes(tagOf(15)));
+  assert.equal(again.status.failAt, null);
+});
+
+test("a failure before any success is unavailable and sets no failAt", async () => {
+  const w = world();
+  const r = await go(w, NOW, { [tagOf(15)]: () => new Response("no", { status: 500 }) });
+  assert.deepEqual([r.status.state, r.status.failAt], ["unavailable", null]);
+});
+
+test("a failed write leaves the cursor alone, and the next run with the same release stores the same rows", async () => {
+  const zip = zipRecords([record("CVE-2026-1001", at(14)), record("CVE-2026-1002", at(14, 30))]);
+  const clean = world();
+  await go(clean, NOW, { [tagOf(15)]: zip });
+  const w = world();
+  w.mem.fail.collectorPut = true;
+  const failed = await go(w, NOW, { [tagOf(15)]: zip });
+  assert.equal(w.mem.kv.has(KV_CVE_CURSOR_KEY), false);
+  assert.equal(failed.status.state, "unavailable");
+  w.mem.fail.collectorPut = false;
+  await go(w, NOW, { [tagOf(15)]: zip });
+  assert.equal(w.mem.kv.get(kvCveDayKey(TODAY)), clean.mem.kv.get(kvCveDayKey(TODAY)));
+});
+
+// status (CVE-07)
+
+test("status: lastReadAt is the read time, days run newest first, and an empty zip advances okAt without a blob write", async () => {
+  const w = world();
+  seed(w, { hour: at(14), okAt: at(14, 25), lastReadAt: at(14, 25) });
+  const r = await go(w, NOW, { [tagOf(15)]: EMPTY_ZIP });
+  assert.deepEqual([r.status.lastReadAt, r.status.okAt], [iso(NOW), iso(NOW)]);
+  assert.deepEqual(r.status.days.map((d) => d.day), ["20261223", "20261222", "20261221", "20261220", "20261219", "20261218", "20261217"]);
+  assert.deepEqual(w.puts.map(blobKeys), [[KV_CVE_CURSOR_KEY]]);
+});
+
+test("status: counts24h holds only mapped keys observed in the last 24 h, vendors the whole window; both by count then key", async () => {
+  const w = world();
+  const oracle = (id: string, t: number) => record(id, t, { cna: { affected: [{ vendor: "Oracle Corporation", product: "x", versions: [] }] } });
+  const unmapped = (id: string, t: number) => record(id, t, { cna: { affected: [{ vendor: "Zzzz Nobody", product: "x", versions: [] }] }, meta: { assignerOrgId: "00000000-0000-4000-8000-000000000000" } });
+  await go(w, at(10, 25, 21), { [tagOf(10, 21)]: zipRecords([oracle("CVE-2026-1900", at(9, 0, 21))]) });
+  const r = await go(w, NOW, {
+    [tagOf(15)]: zipRecords([record("CVE-2026-1001", at(14)), record("CVE-2026-1002", at(14)), oracle("CVE-2026-1003", at(14)), unmapped("CVE-2026-1004", at(14))]),
+  });
+  assert.deepEqual(r.status.counts24h, [["microsoft", 2], ["oracle", 1]]);
+  assert.deepEqual(r.status.vendors, [["microsoft", 2], ["oracle", 2]]);
+  assert.equal(r.status.vendorCount, 2);
+  assert.deepEqual(r.status.days.slice(0, 3).map((d) => d.n), [4, 0, 1]);
+});
+
+test("the budget line counts the store commands of the run, and no line carries an id, a URL or a title", async () => {
+  const w = world();
+  const r = await go(w, NOW, { [tagOf(15)]: zipRecords([record("CVE-2026-1001", at(14))]) });
+  const b = JSON.parse(r.lines.find((l) => l.startsWith("budget "))!.slice(7)) as { kvCmd: number };
+  assert.equal(b.kvCmd, w.mem.calls.length);
+  for (const l of r.lines) assert.doesNotMatch(l, /CVE-2026|Title of|https?:/);
 });

@@ -117,6 +117,11 @@ export function rowFromRecord(rec: ParsedRecord, observedAt: number): StoredRow 
   return { ...row, h: canonicalHash(rec.json) };
 }
 
+// RED stubs, replaced by the full rules in the GREEN commit.
+export const versionSummary = (_versions: unknown): string => "";
+export const withdrawnRow = (_base: Base, _reason: string, _hash: string): StoredRow =>
+  ({ i: "", o: "", k: "", own: 0, ob: 0, t: "", d: "", a: [], an: 0, r: [], rn: 0, s: 0, h: "" });
+
 // --- day blobs ---------------------------------------------------------------------------
 
 export type DayBlob = { v: 1; day: string; epssDate: string | null; rows: StoredRow[] };
