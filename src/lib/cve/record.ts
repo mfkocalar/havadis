@@ -9,13 +9,13 @@ import { UNMAPPED } from "./vendors.ts";
 /**
  * cvelistV5 record to stored row (CVE-06, CVE-07, MAP-02), server only. A record is untrusted JSON:
  * every field is read as an own property and every row is a fresh object literal, so a "__proto__"
- * or "constructor" key can never reach a row. Strings are whitespace-collapsed, lose control
- * characters and are capped by code points before they are kept.
+ * or "constructor" key can never reach a row. Strings are whitespace-collapsed, lose control and
+ * format characters (bidi overrides, zero width) and are capped by code points before they are kept.
  */
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const own = (o: Record<string, unknown>, key: string): unknown => (Object.hasOwn(o, key) ? o[key] : undefined);
-const clean = (s: unknown): string => (typeof s === "string" ? s.replace(/\s+/g, " ").replace(/\p{Cc}/gu, "").trim() : "");
+const clean = (s: unknown): string => (typeof s === "string" ? s.replace(/\s+/g, " ").replace(/[\p{Cc}\p{Cf}]/gu, "").trim() : "");
 
 export type ParsedRecord = {
   id: string;

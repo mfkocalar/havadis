@@ -91,7 +91,7 @@ export function compareCveId(a: string, b: string): number {
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const text = (v: unknown, max: number): v is string => typeof v === "string" && length(v) <= max && !/\p{Cc}/u.test(v);
+const text = (v: unknown, max: number): v is string => typeof v === "string" && length(v) <= max && !/[\p{Cc}\p{Cf}]/u.test(v);
 const count = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 const unit = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
