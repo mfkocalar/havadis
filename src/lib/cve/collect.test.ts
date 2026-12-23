@@ -2,10 +2,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { strToU8, zipSync } from "fflate";
 import { NULL_STORE, type Store } from "../state/store.ts";
-import { collectCves } from "./collect.ts";
+import { memoryStore } from "../../../test/fixtures/memoryStore.ts";
+import { KV_CVE_CURSOR_KEY, kvCveDayKey } from "../state/kv.ts";
+import { collectCves, parseCursor } from "./collect.ts";
+import { parseDayBlob } from "./record.ts";
+import { VENDOR_ORGS } from "./vendorOrgs.data.ts";
 import type { fetchWithValidatedRedirect } from "../pipeline/fetchWithValidatedRedirect.ts";
 
-const WRITABLE: Store = { ...NULL_STORE, writable: true };
+// A fresh in-memory store per use: the collector reads its cursor first, and the null store has none.
+const writable = (): Store => memoryStore().store;
 // 2026-12-23T15:25:00Z: the newest expected hour is 15:00Z.
 const NOW = Date.UTC(2026, 11, 23, 15, 25);
 const ASSET_URL = "https://release-assets.githubusercontent.com/github-production-release-asset/x?sig=SECRET&jwt=SECRET";
@@ -25,7 +30,7 @@ test("tracer: one regeneration reads the newest hourly zip through the allowlist
       : new Response(Buffer.from(zip), { status: 200 });
   });
   const lines: string[] = [];
-  await collectCves(WRITABLE, NOW, { emit: (l) => lines.push(l) });
+  await collectCves(writable(), NOW, { emit: (l) => lines.push(l) });
 
   assert.equal(urls.length, 2);
   assert.ok(
@@ -64,7 +69,7 @@ async function run(
     return responses[Math.min(urls.length - 1, responses.length - 1)]();
   }) as Fetcher;
   const lines: string[] = [];
-  await collectCves(over.store ?? WRITABLE, NOW, { fetcher, env: over.env ?? {}, emit: (l) => lines.push(l) });
+  await collectCves(over.store ?? writable(), NOW, { fetcher, env: over.env ?? {}, emit: (l) => lines.push(l) });
   const budget = lines.filter((l) => l.startsWith("budget ")).map((l) => JSON.parse(l.slice(7)) as Record<string, number | string>);
   const diag = lines.filter((l) => l.startsWith("vcve ")).map((l) => JSON.parse(l.slice(5)) as Record<string, number | string>);
   for (const l of lines) assert.doesNotMatch(l, /https?:|sig=|jwt=|Rejected/, "no URL, signature or error text in a log line");
@@ -140,16 +145,76 @@ test("probe: a preview ignores a traversal path or an absolute URL and falls bac
   }
 });
 
-test("probe: no case writes to a store", async () => {
-  let writes = 0;
-  const counting = new Proxy(WRITABLE, {
-    get(target, prop, receiver) {
-      const v = Reflect.get(target, prop, receiver);
-      return typeof v === "function" ? (...a: unknown[]) => { writes++; return v.apply(target, a); } : v;
+test("probe: a preview never writes to a store, even a writable one", async () => {
+  const mem = memoryStore();
+  await run([() => new Response(ONE_ZIP())], { store: mem.store, env: { VERCEL_ENV: "preview", HAVADIS_CVE_PROBE_TAG: EOD_TAG } });
+  assert.deepEqual(mem.calls, []);
+  assert.equal(mem.kv.size, 0);
+});
+
+// --- rows and the cursor (CVE-06, D-23) ---------------------------------------------------
+
+const MICROSOFT_ORG = VENDOR_ORGS.find(([, name]) => name === "microsoft")![0];
+const iso = (ms: number) => new Date(ms).toISOString();
+
+/** A cvelistV5 record in the real shape; `over` replaces top-level container fields. */
+function record(id: string, published: number, over: { cna?: Record<string, unknown>; meta?: Record<string, unknown> } = {}) {
+  return {
+    dataType: "CVE_RECORD",
+    dataVersion: "5.1",
+    cveMetadata: {
+      cveId: id,
+      assignerOrgId: MICROSOFT_ORG,
+      assignerShortName: "microsoft",
+      state: "PUBLISHED",
+      datePublished: iso(published),
+      dateUpdated: iso(published),
+      ...over.meta,
     },
-  });
-  for (const env of [{ VERCEL_ENV: "preview", HAVADIS_CVE_PROBE_TAG: EOD_TAG }, { VERCEL_ENV: "production", HAVADIS_CVE_PROBE_TAG: EOD_TAG }]) {
-    await run([() => new Response(ONE_ZIP())], { store: counting, env });
-  }
-  assert.equal(writes, 0);
+    containers: {
+      cna: {
+        providerMetadata: { orgId: MICROSOFT_ORG, shortName: "microsoft", dateUpdated: iso(published) },
+        title: `Title of ${id}`,
+        affected: [{ vendor: "Microsoft", product: "Windows", versions: [{ version: "1.0", lessThan: "2.0", status: "affected" }] }],
+        ...over.cna,
+      },
+    },
+  };
+}
+
+function zipRecords(records: Array<{ cveMetadata: { cveId: string } }>): Uint8Array {
+  return zipSync(Object.fromEntries(records.map((r) => [`deltaCves/${r.cveMetadata.cveId}.json`, strToU8(JSON.stringify(r))])));
+}
+
+/** Serves one zip per release tag found in the URL, 404 for any other release. */
+function releases(byTag: Record<string, Uint8Array | (() => Response)>): { fetcher: Fetcher; urls: string[] } {
+  const urls: string[] = [];
+  const fetcher = (async (url: string) => {
+    urls.push(url);
+    const hit = Object.entries(byTag).find(([tag]) => url.includes(`/${tag}/`));
+    if (hit === undefined) return new Response(null, { status: 404 });
+    return typeof hit[1] === "function" ? hit[1]() : new Response(Buffer.from(hit[1]));
+  }) as Fetcher;
+  return { fetcher, urls };
+}
+
+const TODAY = "20261223";
+
+test("tracer: one release becomes the day's rows, then the cursor, then an ok status (CVE-06)", async () => {
+  const mem = memoryStore();
+  const hourBefore = NOW - 3_600_000;
+  const zip = zipRecords([
+    record("CVE-2026-1001", hourBefore),
+    record("CVE-2026-1002", hourBefore),
+    record("CVE-2026-0900", NOW - 30 * 86_400_000),
+  ]);
+  const { fetcher } = releases({ "cve_2026-12-23_1500Z": zip });
+  const status = await collectCves(mem.store, NOW, { fetcher, env: {}, emit: () => {} });
+
+  const blob = parseDayBlob(mem.kv.get(kvCveDayKey(TODAY))!);
+  assert.deepEqual(blob?.rows.map((r) => [r.i, r.k, r.own]), [["CVE-2026-1001", "microsoft", 1], ["CVE-2026-1002", "microsoft", 1]]);
+  assert.equal(parseCursor(mem.kv.get(KV_CVE_CURSOR_KEY)!)?.hour, Date.UTC(2026, 11, 23, 15));
+  assert.equal(status.state, "ok");
+  assert.equal(status.days[0].n, 2);
+  assert.deepEqual(mem.calls, ["collector.get", "collector.get", "collector.put"]);
 });

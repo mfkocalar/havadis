@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  CVE_KV_TIMEOUT_MS,
+  KV_CVE_CURSOR_KEY,
+  KV_CVE_EPSS_CHECK_KEY,
+  KV_CVE_EPSS_KEY,
   KV_HEALTH_KEY,
   KV_HIST_META_KEY,
   KV_KEV_CHECK_KEY,
@@ -11,9 +15,11 @@ import {
   KV_READ_OPT_IN,
   classifyKvError,
   createStore,
+  kvCveDayKey,
   kvItemsKey,
   kvMode,
   type KvClient,
+  type KvCollectorClient,
   type KvHistoryClient,
 } from "./kv.ts";
 import { runIngest } from "../ingest/runIngest.ts";
@@ -107,6 +113,9 @@ type FakeOpts = {
   hscanResult?: unknown;
   /** Rejects every HSCAN. */
   failHscan?: unknown;
+  /** Rejects every collector SET; a number rejects only from that SET on (1-based). */
+  failSet?: unknown;
+  failSetFrom?: number;
 };
 
 function fakeKv(opts: FakeOpts = {}) {
@@ -119,8 +128,9 @@ function fakeKv(opts: FakeOpts = {}) {
   // History keys (`prod:v1:h:*`) are real hashes, one per key; the health hash above ignores its key.
   const hashes = new Map<string, Map<string, string>>();
   const ttls = new Map<string, number>();
+  const sets: [string, number | null][] = [];
   const isHist = (key: string) => key.startsWith(`${KV_NAMESPACE}:h:`);
-  const client: KvClient & KvHistoryClient = {
+  const client: KvClient & KvHistoryClient & KvCollectorClient = {
     async hgetall(key) {
       calls.push("hgetall");
       hgetallKeys.push(key);
@@ -164,6 +174,13 @@ function fakeKv(opts: FakeOpts = {}) {
       const next = start + size;
       return [next >= flat.length ? "0" : String(next), flat.slice(start, next)];
     },
+    async set(key, value, ttlSeconds) {
+      calls.push("set");
+      sets.push([key, ttlSeconds]);
+      if (opts.failSet && sets.length >= (opts.failSetFrom ?? 1)) throw opts.failSet;
+      strings.set(key, value);
+      return "OK";
+    },
     async mget(...keys) {
       calls.push("mget");
       mgetKeys.push(keys);
@@ -192,7 +209,7 @@ function fakeKv(opts: FakeOpts = {}) {
       return "OK";
     },
   };
-  return { client, calls, hash, strings, mgetKeys, hgetallKeys, hashes, ttls, hscanCounts };
+  return { client, calls, hash, strings, mgetKeys, hgetallKeys, hashes, ttls, hscanCounts, sets };
 }
 
 const never = (() => {
@@ -318,7 +335,7 @@ test("read-only mode never writes", async () => {
   await runIngest(sources, NOW, { fetchFeed: scriptedFetch(sources, () => 1) as never, store, emit: () => {} });
   await store.save({ health: new Map(), items: new Map([["x", { v: 1, etag: null, lastModified: null, fetchedAt: 1, items: [] }]]) });
   assert.deepEqual(fake.calls, ["hgetall", "mget"]);
-  assert.deepEqual(made.map((m) => m.token), ["t-ro"], "the read-only token, never the read-write one");
+  assert.deepEqual(made.map((m) => m.token), ["t-ro", "t-ro"], "the read-only token for both clients, never the read-write one");
 });
 
 // ---- fail open (SRC-14) ----
@@ -568,7 +585,7 @@ test("only src/lib/state/kv.ts imports @upstash/redis, and it carries the pinned
   const kv = readFileSync("src/lib/state/kv.ts", "utf-8");
   for (const needle of [
     "retry: false",
-    "signal: () => AbortSignal.timeout(1500)",
+    "signal: () => AbortSignal.timeout(timeoutMs ?? 1500)",
     "automaticDeserialization: false",
     "enableTelemetry: false",
   ]) {
@@ -1048,4 +1065,105 @@ test("budget re-run (D-19, D-24): the stand-in high-volume day stays under every
   assert.ok(kvMonth <= 300_000, "Upstash commands are over the 60% tripwire");
   assert.ok(rcWritesMonth <= 120_000, "Runtime Cache writes are over the 60% tripwire");
   assert.ok(bandwidthMonth <= 6_000_000_000, "Upstash bandwidth is over the 60% tripwire");
+});
+
+// ---- the CVE collector seam (Phase 32, D-23) ----
+
+test("collector keys: fixed names, and a day that is not 8 digits never becomes part of a key", () => {
+  assert.deepEqual([KV_CVE_CURSOR_KEY, KV_CVE_EPSS_KEY, KV_CVE_EPSS_CHECK_KEY], ["prod:v1:v:cur", "prod:v1:v:epss", "prod:v1:v:epss:chk"]);
+  assert.equal(kvCveDayKey("20261223"), "prod:v1:v:j:20261223");
+  for (const bad of ["", "2026-12-23", "2026122", "202612233", "../x", "20261223\n", "2026122a"]) {
+    assert.throws(() => kvCveDayKey(bad), /invalid CVE day/, JSON.stringify(bad));
+  }
+});
+
+test("collector: the second client gets the long timeout, the first keeps the default", () => {
+  const cfgs: unknown[] = [];
+  const fake = fakeKv();
+  createStore(PROD, (cfg) => {
+    cfgs.push(cfg);
+    return fake.client;
+  });
+  assert.equal(cfgs.length, 2);
+  assert.equal((cfgs[0] as { timeoutMs?: number }).timeoutMs, undefined);
+  assert.equal((cfgs[1] as { timeoutMs?: number }).timeoutMs, CVE_KV_TIMEOUT_MS);
+});
+
+test("collector.get is one counted MGET and null on any failure", async () => {
+  const fake = fakeKv();
+  fake.strings.set("a", "1");
+  const store = createStore(PROD, () => fake.client);
+  assert.deepEqual(await store.collector.get(["a", "b"]), ["1", null]);
+  assert.deepEqual(fake.calls, ["mget"]);
+  assert.equal(store.commands(), 1);
+  assert.deepEqual(await store.collector.get([]), []);
+  assert.equal(store.commands(), 1, "no keys, no command");
+
+  const warn = mock.method(console, "warn", () => {});
+  const down = fakeKv({ failMget: Object.assign(new Error("SENTINEL-https://secret.test"), { name: "TimeoutError" }) });
+  assert.equal(await createStore(PROD, () => down.client).collector.get(["a"]), null);
+  const odd = fakeKv({ mgetResult: "nope" });
+  assert.equal(await createStore(PROD, () => odd.client).collector.get(["a"]), null);
+  assert.deepEqual(warn.mock.calls.map((c) => c.arguments), [
+    ['kv {"op":"collector","class":"timeout"}'],
+    ['kv {"op":"collector","class":"other"}'],
+  ]);
+});
+
+test("collector.put sends one SET per write in order, EX only with a ttl, and counts each", async () => {
+  const fake = fakeKv();
+  const store = createStore(PROD, () => fake.client);
+  const ok = await store.collector.put([
+    { key: "x1", value: "v1", ttlSeconds: 60 },
+    { key: "x2", value: "v2", ttlSeconds: null },
+  ]);
+  assert.equal(ok, true);
+  assert.deepEqual(fake.sets, [["x1", 60], ["x2", null]]);
+  assert.equal(store.commands(), 2);
+});
+
+test("collector.put stops at the first failure, so the cursor written last never lands without its rows", async () => {
+  const warn = mock.method(console, "warn", () => {});
+  const fake = fakeKv({ failSet: Object.assign(new Error("SENTINEL"), { name: "TypeError" }), failSetFrom: 2 });
+  const store = createStore(PROD, () => fake.client);
+  const ok = await store.collector.put([
+    { key: "blob", value: "1", ttlSeconds: 10 },
+    { key: "blob2", value: "2", ttlSeconds: 10 },
+    { key: KV_CVE_CURSOR_KEY, value: "3", ttlSeconds: null },
+  ]);
+  assert.equal(ok, false);
+  assert.deepEqual(fake.sets.map(([k]) => k), ["blob", "blob2"], "the cursor SET is never sent");
+  assert.equal(fake.strings.has(KV_CVE_CURSOR_KEY), false);
+  assert.deepEqual(warn.mock.calls.map((c) => c.arguments), [['kv {"op":"collector","class":"network"}']]);
+});
+
+test("collector.put sends nothing unless the store is writable; reads still work read-only", async () => {
+  const fake = fakeKv();
+  fake.strings.set("a", "1");
+  const store = createStore(
+    { VERCEL_ENV: "development", KV_REST_API_URL: "https://kv.invalid", KV_REST_API_READ_ONLY_TOKEN: "t-ro", [KV_READ_OPT_IN]: "1" },
+    () => fake.client
+  );
+  assert.equal(await store.collector.put([{ key: "k", value: "v", ttlSeconds: null }]), false);
+  assert.deepEqual(fake.sets, []);
+  assert.deepEqual(await store.collector.get(["a"]), ["1"]);
+  assert.equal(await NULL_STORE.collector.put([{ key: "k", value: "v", ttlSeconds: null }]), false);
+  assert.equal(await NULL_STORE.collector.get(["a"]), null);
+});
+
+test("collector: a client without set cannot write, and a second client that cannot be built is the null seam", async () => {
+  const noSet: KvClient = { ...fakeKv().client, set: undefined };
+  const store = createStore(PROD, () => noSet);
+  assert.equal(await store.collector.put([{ key: "k", value: "v", ttlSeconds: null }]), false);
+
+  const warn = mock.method(console, "warn", () => {});
+  const fake = fakeKv();
+  let built = 0;
+  const flaky = createStore(PROD, () => {
+    if (++built === 2) throw new Error("SENTINEL-https://secret.test");
+    return fake.client;
+  });
+  assert.equal(await flaky.collector.get(["a"]), null);
+  assert.equal(await flaky.collector.put([{ key: "k", value: "v", ttlSeconds: null }]), false);
+  assert.deepEqual(warn.mock.calls.map((c) => c.arguments), [['kv {"op":"config","class":"other"}']]);
 });

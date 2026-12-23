@@ -1,18 +1,150 @@
 import { withBudgetLine } from "../budgetLine.ts";
+import { dayKey } from "../history/record.ts";
 import type { fetchWithValidatedRedirect } from "../pipeline/fetchWithValidatedRedirect.ts";
-import type { Store } from "../state/store.ts";
+import { KV_CVE_CURSOR_KEY, KV_CVE_EPSS_CHECK_KEY, KV_CVE_EPSS_KEY, KV_KEV_KEY, kvCveDayKey } from "../state/kv.ts";
+import type { CollectorWrite, Store } from "../state/store.ts";
+import type { CveStatus } from "../types.ts";
+import { canonicalHash, parseDayBlob, parseRecord, rowFromRecord, serializeDayBlob, type StoredRow } from "./record.ts";
 import { expectedHourTags, parseTag, readRelease, type ReleaseFailure, type ReleaseRead, type ZipCaps } from "./release.ts";
+import { compareCveId } from "./row.ts";
+import { UNMAPPED } from "./vendors.ts";
 
 /**
- * The cvelistV5 collector for one edition regeneration (CVE-06). This plan
- * only reads and measures the newest hourly zip; rows and the cursor come
- * later. It logs one budget line and one closed-value `vcve` line, never a
- * URL or error text (the signed asset URL carries `sig` and `jwt`), and holds
- * no module-level mutable state, so concurrent regenerations cannot interfere.
+ * The cvelistV5 collector for one edition regeneration (CVE-06, D-23). It reads the cursor with one
+ * command, and when a newer release is due reads one zip, turns the in-window records into compact
+ * rows, stores one gzip blob per observed UTC day and writes the cursor last. It logs one budget
+ * line and one closed-value `vcve` line, never a URL or error text (the signed asset URL carries
+ * `sig` and `jwt`), and holds no module-level mutable state, so concurrent regenerations cannot
+ * interfere. Two concurrent runs may stamp a row one release cut apart; every hourly zip is
+ * cumulative, so the newest release's rows win on the following read (accepted, RESEARCH Pattern 2).
  */
 
 /** Preview-only (D-06): names one release to read instead of the newest hours. */
 export const CVE_PROBE_TAG_ENV = "HAVADIS_CVE_PROBE_TAG";
+
+/** The window, in UTC days ending today (D-12); budget.test.ts proves it fits every tripwire. */
+export const CVE_WINDOW_DAYS = 7;
+
+const DAY_MS = 86_400_000;
+
+/** The window's UTC days ending with today, newest first. */
+export function windowDays(now: number): string[] {
+  return Array.from({ length: CVE_WINDOW_DAYS }, (_, n) => dayKey(now - n * DAY_MS));
+}
+
+// --- the cursor ---------------------------------------------------------------------------
+
+export type Cursor = {
+  v: 1;
+  /** Cut of the newest hourly release read. */
+  hour: number | null;
+  /** Window days whose end-of-day release was read. */
+  eod: string[];
+  lastReadAt: number | null;
+  okAt: number | null;
+  failAt: number | null;
+  /** Cuts of hourly releases that were never read. */
+  skipped: number[];
+  days: Record<string, number>;
+  counts24h: [string, number][];
+  vendors: [string, number][];
+  vendorCount: number;
+};
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const timeOrNull = (v: unknown): number | null | undefined =>
+  v === null ? null : typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : undefined;
+const DAY = /^\d{8}$/;
+const countList = (v: unknown): [string, number][] | null => {
+  if (!Array.isArray(v) || v.length > 1000) return null;
+  const out: [string, number][] = [];
+  for (const x of v) {
+    if (!Array.isArray(x) || x.length !== 2 || typeof x[0] !== "string" || x[0].length > 64) return null;
+    if (typeof x[1] !== "number" || !Number.isSafeInteger(x[1]) || x[1] < 0) return null;
+    out.push([x[0], x[1]]);
+  }
+  return out;
+};
+
+/** A cursor, or null for anything that is not exactly one (the next run then starts from nothing). */
+export function parseCursor(raw: string | null): Cursor | null {
+  if (raw === null) return null;
+  let o: unknown;
+  try {
+    o = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!isObj(o) || o.v !== 1) return null;
+  const hour = timeOrNull(o.hour);
+  const lastReadAt = timeOrNull(o.lastReadAt);
+  const okAt = timeOrNull(o.okAt);
+  const failAt = timeOrNull(o.failAt);
+  if (hour === undefined || lastReadAt === undefined || okAt === undefined || failAt === undefined) return null;
+  const { eod, skipped, days } = o;
+  if (!Array.isArray(eod) || eod.length > 31 || !eod.every((d) => typeof d === "string" && DAY.test(d))) return null;
+  if (!Array.isArray(skipped) || skipped.length > 48) return null;
+  const cuts: number[] = [];
+  for (const t of skipped) {
+    const cut = timeOrNull(t);
+    if (cut === undefined || cut === null) return null;
+    cuts.push(cut);
+  }
+  if (!isObj(days) || Object.keys(days).length > 31) return null;
+  const dayCounts: Record<string, number> = {};
+  for (const [d, n] of Object.entries(days)) {
+    if (!DAY.test(d) || typeof n !== "number" || !Number.isSafeInteger(n) || n < 0) return null;
+    dayCounts[d] = n;
+  }
+  const counts24h = countList(o.counts24h);
+  const vendors = countList(o.vendors);
+  if (counts24h === null || vendors === null || o.vendorCount !== vendors.length) return null;
+  return { v: 1, hour, eod: [...eod], lastReadAt, okAt, failAt, skipped: cuts, days: dayCounts, counts24h, vendors, vendorCount: vendors.length };
+}
+
+export function serializeCursor(c: Cursor): string {
+  return JSON.stringify({
+    v: 1,
+    hour: c.hour,
+    eod: c.eod,
+    lastReadAt: c.lastReadAt,
+    okAt: c.okAt,
+    failAt: c.failAt,
+    skipped: c.skipped,
+    days: c.days,
+    counts24h: c.counts24h,
+    vendors: c.vendors,
+    vendorCount: c.vendorCount,
+  });
+}
+
+const iso = (t: number | null): string | null => (t === null ? null : new Date(t).toISOString());
+
+/** The edition-sized report of a cursor. `state` is the caller's: a cursor alone cannot say the store is down. */
+export function statusFromCursor(c: Cursor | null, now: number, state: CveStatus["state"]): CveStatus {
+  const window = windowDays(now);
+  const eod = new Set(c?.eod ?? []);
+  return {
+    state,
+    windowDays: CVE_WINDOW_DAYS,
+    lastReadAt: iso(c?.lastReadAt ?? null),
+    okAt: iso(c?.okAt ?? null),
+    failAt: iso(c?.failAt ?? null),
+    skipped: (c?.skipped ?? []).filter((t) => t >= now - DAY_MS).sort((a, b) => a - b).map((t) => new Date(t).toISOString()),
+    missingDays: window.slice(1).filter((d) => !eod.has(d)).reverse(),
+    days: window.map((day) => ({ day, n: c?.days[day] ?? 0 })),
+    counts24h: c?.counts24h ?? [],
+    vendors: c?.vendors ?? [],
+    vendorCount: c?.vendorCount ?? 0,
+  };
+}
+
+/** Nothing is known: the store is down, not writable, or the collector has not run. */
+export function unavailableCveStatus(now: number): CveStatus {
+  return statusFromCursor(null, now, "unavailable");
+}
+
+// --- the run -----------------------------------------------------------------------------
 
 export type CollectDeps = {
   fetcher?: typeof fetchWithValidatedRedirect;
@@ -44,44 +176,161 @@ export function formatCollectorLine(d: CollectorDiag): string {
   });
 }
 
+const BLOB_TTL_SECONDS = (CVE_WINDOW_DAYS + 2) * 86_400;
+
+const byCountThenKey = (a: [string, number], b: [string, number]) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+
+function tally(rows: Iterable<StoredRow>, since: number): { counts24h: [string, number][]; vendors: [string, number][] } {
+  const recent = new Map<string, number>();
+  const all = new Map<string, number>();
+  for (const r of rows) {
+    if (r.k === UNMAPPED) continue;
+    all.set(r.k, (all.get(r.k) ?? 0) + 1);
+    if (r.ob >= since) recent.set(r.k, (recent.get(r.k) ?? 0) + 1);
+  }
+  return { counts24h: [...recent].sort(byCountThenKey), vendors: [...all].sort(byCountThenKey) };
+}
+
+function setDiag(diag: CollectorDiag, read: ReleaseRead): void {
+  if (read.status === "ok") {
+    diag.http = "ok";
+    diag.entries = read.entries;
+    diag.bytes = read.bytes;
+  } else if (read.status === "missing") {
+    diag.http = diag.kind === "none" ? "none" : "404";
+  } else {
+    diag.fail = read.kind;
+    diag.http = read.kind === "http" ? "other" : "none";
+  }
+}
+
+/** One regeneration's collector run against a writable store; returns the status and whether it ended healthy. */
+async function runWritable(store: Store, now: number, deps: CollectDeps, diag: CollectorDiag): Promise<{ ok: boolean; status: CveStatus }> {
+  const first = await store.collector.get([KV_CVE_CURSOR_KEY]);
+  if (first === null) return { ok: false, status: unavailableCveStatus(now) };
+  const cursor = parseCursor(first[0]);
+  const idle = (ok: boolean) => ({ ok, status: statusFromCursor(cursor, now, cursor === null ? "unavailable" : "ok") });
+
+  let read: ReleaseRead = { status: "missing" };
+  let cut = 0;
+  const due = expectedHourTags(now).filter((t) => cursor?.hour == null || t.cut > cursor.hour);
+  for (const t of due) {
+    diag.kind = t.kind;
+    diag.hour = new Date(t.cut).getUTCHours();
+    diag.ageMin = Math.floor((now - t.cut) / 60_000);
+    read = await readRelease(t, deps);
+    if (read.status !== "missing") {
+      cut = t.cut;
+      break;
+    }
+  }
+  setDiag(diag, read);
+  if (read.status !== "ok") return idle(read.status === "missing");
+
+  const window = windowDays(now);
+  const oldest = window[window.length - 1];
+  const dayKeys = window.map(kvCveDayKey);
+  const got = await store.collector.get([...dayKeys, KV_KEV_KEY, KV_CVE_EPSS_KEY, KV_CVE_EPSS_CHECK_KEY]);
+  if (got === null) return idle(false);
+
+  const stored = new Map<string, string>();
+  const rows = new Map<string, StoredRow>();
+  window.forEach((day, n) => {
+    const raw = got[n];
+    if (raw === null) return;
+    stored.set(day, raw);
+    for (const r of parseDayBlob(raw)?.rows ?? []) rows.set(r.i, r);
+  });
+
+  for (const [id, bytes] of read.files) {
+    let json: unknown;
+    try {
+      json = JSON.parse(new TextDecoder().decode(bytes));
+    } catch {
+      continue;
+    }
+    const rec = parseRecord(json);
+    if (rec === null || rec.id !== id || rec.state !== "PUBLISHED") continue;
+    const prev = rows.get(id);
+    if (prev !== undefined) {
+      if (prev.h !== canonicalHash(json)) rows.set(id, rowFromRecord(rec, prev.ob));
+    } else if (rec.datePublished !== null && dayKey(rec.datePublished) >= oldest) {
+      rows.set(id, rowFromRecord(rec, Math.min(Math.max(cut, rec.datePublished), now)));
+    }
+  }
+
+  const byDay = new Map<string, StoredRow[]>();
+  for (const r of rows.values()) {
+    const day = dayKey(r.ob);
+    byDay.set(day, [...(byDay.get(day) ?? []), r]);
+  }
+  const writes: CollectorWrite[] = [];
+  for (const day of window) {
+    const list = byDay.get(day);
+    if (list === undefined) continue;
+    list.sort((a, b) => compareCveId(a.i, b.i));
+    const value = serializeDayBlob({ v: 1, day, epssDate: null, rows: list });
+    if (value !== stored.get(day)) writes.push({ key: kvCveDayKey(day), value, ttlSeconds: BLOB_TTL_SECONDS });
+  }
+
+  const { counts24h, vendors } = tally(rows.values(), now - DAY_MS);
+  const next: Cursor = {
+    v: 1,
+    hour: cut,
+    eod: cursor?.eod ?? [],
+    lastReadAt: now,
+    okAt: now,
+    failAt: null,
+    skipped: [],
+    days: Object.fromEntries(window.map((day) => [day, byDay.get(day)?.length ?? 0])),
+    counts24h,
+    vendors,
+    vendorCount: vendors.length,
+  };
+  writes.push({ key: KV_CVE_CURSOR_KEY, value: serializeCursor(next), ttlSeconds: null });
+  if (!(await store.collector.put(writes))) return idle(false);
+  return { ok: true, status: statusFromCursor(next, now, "ok") };
+}
+
+/** Preview (D-06): reads the probe tag, else the newest expected hours, for the diagnostic line only. */
+async function previewRead(now: number, deps: CollectDeps, env: Record<string, string | undefined>, diag: CollectorDiag): Promise<boolean> {
+  let read: ReleaseRead = { status: "missing" };
+  // The raw value never reaches a URL: only a tag that parseTag accepts is used.
+  const probe = parseTag(env[CVE_PROBE_TAG_ENV] ?? "");
+  for (const t of probe ? [probe] : expectedHourTags(now)) {
+    diag.kind = t.kind;
+    diag.hour = t.kind === "eod" ? -1 : new Date(t.cut).getUTCHours();
+    diag.ageMin = Math.floor((now - t.cut) / 60_000);
+    read = await readRelease(t, deps);
+    if (read.status !== "missing") break;
+  }
+  setDiag(diag, read);
+  return read.status !== "failed";
+}
+
 /**
- * Reads the newest expected hourly release, or the one before it when the
- * newest is not published yet (404), then stops. Runs only where the store is
- * writable (production) or on a preview deployment; local, development, CI and
- * fixture builds make no request. Never throws.
+ * One collector run per edition regeneration. Production (a writable store) reads and stores; a
+ * preview reads one release for diagnostics and writes nothing; local, CI and fixture builds make
+ * no request. Never throws, and always returns the status the edition carries.
  */
-export async function collectCves(store: Store, now: number, deps: CollectDeps = {}): Promise<void> {
+export async function collectCves(store: Store, now: number, deps: CollectDeps = {}): Promise<CveStatus> {
   const env = deps.env ?? process.env;
-  if (!store.writable && env.VERCEL_ENV !== "preview") return;
+  const preview = env.VERCEL_ENV === "preview";
+  if (!preview && !store.writable) return unavailableCveStatus(now);
   const emit = deps.emit ?? ((line: string) => console.info(line));
   const diag: CollectorDiag = { kind: "none", hour: -1, ageMin: 0, http: "none", fail: "none", entries: 0, bytes: 0 };
+  let status = unavailableCveStatus(now);
+  const commands0 = store.commands();
   try {
     await withBudgetLine(
       "vcve",
       async () => {
-        let read: ReleaseRead = { status: "missing" };
-        // The raw value never reaches a URL: only a tag that parseTag accepts is used.
-        const probe = env.VERCEL_ENV === "preview" ? parseTag(env[CVE_PROBE_TAG_ENV] ?? "") : null;
-        for (const t of probe ? [probe] : expectedHourTags(now)) {
-          diag.kind = t.kind;
-          diag.hour = t.kind === "eod" ? -1 : new Date(t.cut).getUTCHours();
-          diag.ageMin = Math.floor((now - t.cut) / 60_000);
-          read = await readRelease(t, deps);
-          if (read.status !== "missing") break;
-        }
-        if (read.status === "ok") {
-          diag.http = "ok";
-          diag.entries = read.entries;
-          diag.bytes = read.bytes;
-        } else if (read.status === "missing") {
-          diag.http = diag.kind === "none" ? "none" : "404";
-        } else {
-          diag.fail = read.kind;
-          diag.http = read.kind === "http" ? "other" : "none";
-        }
-        return read;
+        if (preview) return previewRead(now, deps, env, diag);
+        const result = await runWritable(store, now, deps, diag);
+        status = result.status;
+        return result.ok;
       },
-      (read) => ({ n: diag.entries, bytes: diag.bytes, rcW: 0, kvCmd: 0, ok: read.status === "failed" ? 0 : 1 }),
+      (ok) => ({ n: diag.entries, bytes: diag.bytes, rcW: 0, kvCmd: store.commands() - commands0, ok: ok ? 1 : 0 }),
       emit
     );
   } catch {
@@ -92,4 +341,5 @@ export async function collectCves(store: Store, now: number, deps: CollectDeps =
   } catch {
     // logging must never change the regeneration
   }
+  return status;
 }

@@ -442,3 +442,25 @@ export type EnrichmentSnapshot = {
   byCve: Record<string, CveEnrichment>;
   health: EnrichmentHealth;
 };
+
+/**
+ * What the CVE collector reports about itself (CVE-07, D-23). Carried by the edition; the rows
+ * live in Upstash and reach the browser through the day routes. `skipped` holds ISO cuts of hourly
+ * releases that were never read (a delay, not a loss); `missingDays` are window days before today
+ * whose end-of-day release has not been read yet.
+ */
+export type CveStatus = {
+  state: "ok" | "unavailable";
+  windowDays: number;
+  lastReadAt: string | null;
+  okAt: string | null;
+  /** Set only when the last run failed after a successful read. */
+  failAt: string | null;
+  skipped: string[];
+  missingDays: string[];
+  days: { day: string; n: number }[];
+  counts24h: [string, number][];
+  /** Every mapped vendor key with a row in the window and its count, so the selector renders on the server. */
+  vendors: [string, number][];
+  vendorCount: number;
+};

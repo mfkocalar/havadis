@@ -12,7 +12,9 @@ import { NULL_STORE, type Store } from "../../src/lib/state/store.ts";
  */
 export function memoryStore() {
   const calls: string[] = [];
-  const fail = { read: false, commitEvents: false, commitState: false, commitMeta: false };
+  const fail = { read: false, commitEvents: false, commitState: false, commitMeta: false, collectorGet: false, collectorPut: false };
+  const kv = new Map<string, string>();
+  const ttl = new Map<string, number | null>();
   const meta: { value: string | null } = { value: null };
   const stories = new Map<string, string>();
   const cves = new Map<string, string>();
@@ -22,6 +24,22 @@ export function memoryStore() {
     ...NULL_STORE,
     writable: true,
     commands: () => calls.length,
+    collector: {
+      async get(keys) {
+        calls.push("collector.get");
+        if (fail.collectorGet) return null;
+        return keys.map((k) => kv.get(k) ?? null);
+      },
+      async put(writes) {
+        calls.push("collector.put");
+        if (fail.collectorPut) return false;
+        for (const w of writes) {
+          kv.set(w.key, w.value);
+          ttl.set(w.key, w.ttlSeconds);
+        }
+        return true;
+      },
+    },
     history: {
       ...NULL_STORE.history,
       async read(q) {
@@ -68,11 +86,15 @@ export function memoryStore() {
     stories,
     cves,
     events,
+    kv,
+    ttl,
     calls,
     wipe() {
       stories.clear();
       cves.clear();
       events.clear();
+      kv.clear();
+      ttl.clear();
       meta.value = null;
     },
   };
