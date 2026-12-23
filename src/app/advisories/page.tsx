@@ -1,6 +1,6 @@
 import { PageIntro } from "@/components/PageIntro";
 import { Channels } from "@/components/Channels";
-import { cveNoticeLines } from "@/lib/cve/notice";
+import { cveIncomplete, cveNoticeLines } from "@/lib/cve/notice";
 import { formatUtcDateTime } from "@/lib/formatUtcTime";
 import { getSnapshot } from "@/lib/snapshot";
 import { VendorList } from "./VendorList";
@@ -41,7 +41,7 @@ export default async function Advisories() {
           )}
         </section>
       )}
-      <VendorList generatedAt={generatedAt} cves={cves} health={enrichment.health} />
+      <VendorList generatedAt={generatedAt} cves={cves} health={enrichment.health} incomplete={cveIncomplete(cves, generatedAt)} />
     </main>
   );
 }

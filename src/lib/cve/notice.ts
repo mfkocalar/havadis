@@ -58,7 +58,13 @@ export function cveNoticeLines(status: CveStatus, generatedAt: string, health: E
   return [...lines, ...kevNoticeLines(health)];
 }
 
-/** Stub for the RED run; replaced in the GREEN commit. */
-export function cveIncomplete(_status: CveStatus, _generatedAt: string): boolean {
-  return false;
+/**
+ * True when the collector's data may be behind or partial: the state is unavailable, the last read failed, the newest read is
+ * over the lag threshold, an hourly release was skipped or an end-of-day release is still missing. The empty states of
+ * /advisories read this so "no CVEs" is never said while it could just be unread. The short-window note is not a gap.
+ */
+export function cveIncomplete(status: CveStatus, generatedAt: string): boolean {
+  if (status.state === "unavailable" || status.failAt !== null) return true;
+  const late = status.lastReadAt !== null && Date.parse(generatedAt) - Date.parse(status.lastReadAt) > CVE_LAG_THRESHOLD_MS;
+  return late || status.skipped.length > 0 || status.missingDays.length > 0;
 }

@@ -4,7 +4,7 @@ import { Fragment, useState } from "react";
 import { SignalTagView } from "@/components/CveChips";
 import { EDGE_CLASSES, OUTLET_LINK, WhyRunView } from "@/components/WhyRunView";
 import { CVE_LINK_CLASSES, IMPORTANCE_TAG_CLASSES, SEVERITY_TAG_CLASSES } from "@/lib/cveChipStyles";
-import { advisoryTags, cveOrgUrl, productsLine, publisherLabel, rowDetail, rowTitle } from "@/lib/cve/view";
+import { advisoryTags, cveOrgUrl, matchReason, productsLine, publisherLabel, rowDetail, rowTitle } from "@/lib/cve/view";
 import { capText, type CveRow as Row } from "@/lib/cve/row";
 import { UNMAPPED, vendorName } from "@/lib/cve/vendors";
 import { CONTROL_FOCUS_CLASSES } from "@/lib/filterControlStyles";
@@ -37,6 +37,7 @@ export function CveRow({ row, a, ctx, inGroup, heading: Heading, vkey }: {
   const pub = publisherLabel(row, vkey);
   const level = a.importance === "normal" ? null : a.importance;
   const tags = advisoryTags(row, ctx);
+  const reason = matchReason(row, vkey);
   const withdrawn = row.w === 1;
   const [open, setOpen] = useState(false);
   const detail = rowDetail(row);
@@ -75,6 +76,7 @@ export function CveRow({ row, a, ctx, inGroup, heading: Heading, vkey }: {
         </Heading>
         <p className="hidden text-meta md:block">{publisher}</p>
         <p className="text-meta text-ink-muted wrap-anywhere">{productsLine(row)}</p>
+        {reason !== null && <p data-match-reason className="text-meta text-ink-muted wrap-anywhere">{reason}</p>}
         {(level !== null || tags.length > 0 || withdrawn) && (
           <div className="flex flex-wrap items-center gap-2">
             {withdrawn && <span className={SEVERITY_TAG_CLASSES}>Withdrawn</span>}

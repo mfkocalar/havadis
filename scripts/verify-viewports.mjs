@@ -1393,6 +1393,56 @@ async function runShellPage(browser, cfg, shell) {
         return (await reset.isVisible()) ? "Reset filters is still visible with every filter at its default" : null;
       });
     }
+    // ADV-01, MAP-01: selector order and counts, then the filtered-empty and selection-empty states. Honest in the outage variant too.
+    if (VARIANT === "empty") skip(label, "advisory-states", "empty variant: no rows");
+    else {
+      await check(label, "advisory-states", async () => {
+        const load = async (vendors, filters) => {
+          await page.evaluate(([v, f]) => {
+            window.localStorage.setItem("havadis:vendors:v1", JSON.stringify(v));
+            window.localStorage.setItem("havadis:advisory-filters:v1", JSON.stringify(f));
+          }, [vendors, filters]);
+          await page.reload({ waitUntil: "networkidle" });
+          await page.getByText("Loading CVEs…").waitFor({ state: "detached", timeout: 15000 });
+        };
+        const options = () =>
+          page.evaluate(() => [...document.querySelectorAll("#vendor-list label")].map((l) => {
+            const spans = l.querySelectorAll("span");
+            return { name: spans[0].textContent, count: spans[1].textContent, enabled: !l.querySelector("input").disabled };
+          }));
+        const DEFAULTS = { window: 7, cvss: "any", kev: false, epss: "any", own: false };
+        await load([], DEFAULTS);
+        const all = await options();
+        if (all.length < 3 || all[all.length - 1].name !== "Unmapped vendors" || all[all.length - 1].count !== "2") return `selector order or Unmapped count wrong: ${JSON.stringify(all.slice(-2))}`;
+        const counts = all.slice(0, -1).map((o) => Number(o.count));
+        if (counts.some((n, i) => i > 0 && n > counts[i - 1])) return `selector counts are not in descending order: ${counts.join(",")}`;
+        if (!(await page.locator("#vendor-list").evaluate((el) => el.tabIndex === 0 && el.getAttribute("aria-label") === "Vendor list"))) return "#vendor-list is not a focusable, labelled list";
+        // KEV on: Cisco has no KEV row, so it reads 0 and stays selectable; the filtered-empty state offers Reset filters.
+        await load(["cisco"], { ...DEFAULTS, kev: true });
+        const cisco = (await options()).find((o) => o.name === "Cisco");
+        if (cisco === undefined || cisco.count !== "0" || !cisco.enabled) return `Cisco under the KEV filter: ${JSON.stringify(cisco)}`;
+        if (!(await page.getByRole("heading", { name: "No CVEs match these filters" }).isVisible())) return "the filtered-empty heading is missing";
+        if (!(await page.getByText("Widen the date range or reset the filters.").isVisible())) return "the filtered-empty body is missing";
+        await page.getByRole("button", { name: "Reset filters", exact: true }).last().click();
+        await page.getByRole("heading", { name: "No CVEs match these filters" }).waitFor({ state: "detached", timeout: 5000 });
+        // A selection with no record at all.
+        await load(["zzz-unknown"], DEFAULTS);
+        const text = await page.locator("#vendor-results").innerText();
+        const want = VARIANT === "outage"
+          ? "No CVEs from these vendors in this edition. The CVE List may not be fully read yet; see the data status notice above."
+          : "No CVEs from these vendors in the last 7 days.";
+        if (!text.includes(want)) return `selection-empty copy missing: ${text.slice(0, 200)}`;
+        if (/no new cves/i.test(text)) return "an empty state says 'no new CVEs'";
+        const raw = (await options()).find((o) => o.name === "zzz-unknown");
+        await page.evaluate(() => {
+          window.localStorage.removeItem("havadis:vendors:v1");
+          window.localStorage.removeItem("havadis:advisory-filters:v1");
+        });
+        // The page holds the saved choices in memory, so reload to leave the next check a clean page.
+        await page.reload({ waitUntil: "networkidle" });
+        return raw !== undefined && raw.count === "0" ? null : "a saved key with no vendor is not listed by its raw key at 0";
+      });
+    }
     await check(label, "vendor-selection", async () => {
       if (width < 768) await page.getByText("Choose vendors", { exact: true }).click();
       const search = page.getByRole("searchbox");
@@ -1412,9 +1462,50 @@ async function runShellPage(browser, cfg, shell) {
       if (!(await mine.isVisible())) return "saved vendor selection was lost after reload";
       if (width < 768) await page.getByText("Choose vendors", { exact: true }).click();
       await page.getByText("Clear selection", { exact: true }).click();
-      return await page.getByText("Choose a vendor to see its advisories.").isVisible()
-        ? null : "clearing My vendors should prompt for a selection";
+      if (!(await page.getByText("Choose a vendor to see its advisories.").isVisible())) return "clearing My vendors should prompt for a selection";
+      // MAP-03: a browser that saved the nine legacy ids opens on them as vendor keys, with no prompt and no migration (D-11).
+      const legacy = [["cisco", "Cisco"], ["fortinet", "Fortinet"], ["paloalto", "Palo Alto Networks"], ["ivanti", "Ivanti"], ["aws", "AWS"], ["jenkins", "Jenkins"], ["nodejs", "Node.js"], ["siemens", "Siemens"], ["splunk", "Splunk"]];
+      await page.evaluate((ids) => window.localStorage.setItem("havadis:vendors:v1", JSON.stringify(ids)), legacy.map(([id]) => id));
+      await page.reload({ waitUntil: "networkidle" });
+      if (!(await page.getByRole("button", { name: "My vendors (9)", pressed: true }).isVisible())) return "the nine legacy vendor ids did not open on My vendors (9)";
+      if (width < 768) await page.getByText("Choose vendors", { exact: true }).click();
+      for (const [, name] of legacy) {
+        // The label's name is the vendor name followed by its count.
+        const labelRe = new RegExp(`^${name.replace(/\./g, "\\.")}\\s*(\\d+)?$`);
+        if (!(await page.getByLabel(labelRe).isChecked())) return `legacy vendor ${name} is not ticked`;
+      }
+      await page.evaluate(() => window.localStorage.removeItem("havadis:vendors:v1"));
+      return null;
     });
+    // Roadmap amendment: one CVE naming two vendors is one row under A, B or both, counted once under each, and the
+    // secondary vendor's view says why it matched. The fixture's joint rows are CVE-2099-23000 (Microsoft, Palo Alto Networks)
+    // and CVE-2099-23001 (the same pair the other way round).
+    if (VARIANT === "") {
+      await check(label, "joint-cve", async () => {
+        const rowsFor = async (keys) => {
+          await page.evaluate((ids) => window.localStorage.setItem("havadis:vendors:v1", JSON.stringify(ids)), keys);
+          await page.reload({ waitUntil: "networkidle" });
+          await page.getByText("Loading CVEs…").waitFor({ state: "detached", timeout: 15000 });
+          return page.evaluate(() => ({
+            ids: [...document.querySelectorAll("[data-cve-row]")].map((li) => li.getAttribute("data-cve-row")),
+            reasons: [...document.querySelectorAll("[data-cve-row]")].filter((li) => li.querySelector("[data-match-reason]")).map((li) => li.getAttribute("data-cve-row")),
+          }));
+        };
+        const J = ["CVE-2099-23000", "CVE-2099-23001"];
+        const once = (r, id) => r.ids.filter((x) => x === id).length === 1;
+        const a = await rowsFor(["microsoft"]);
+        const b = await rowsFor(["paloalto"]);
+        const both = await rowsFor(["microsoft", "paloalto"]);
+        await page.evaluate(() => window.localStorage.removeItem("havadis:vendors:v1"));
+        for (const [name, r] of [["Microsoft", a], ["Palo Alto Networks", b], ["both", both]]) {
+          if (!J.every((id) => once(r, id))) return `a joint CVE is not listed exactly once under ${name}`;
+        }
+        // Each joint CVE gives a reason only under the vendor that is not its grouping vendor.
+        if (!(a.reasons.length === 1 && a.reasons[0] === "CVE-2099-23001")) return `Microsoft view reasons: ${a.reasons.join(",")}`;
+        if (!(b.reasons.length === 1 && b.reasons[0] === "CVE-2099-23000")) return `Palo Alto Networks view reasons: ${b.reasons.join(",")}`;
+        return both.reasons.length === 0 ? null : `both selected still shows a match reason: ${both.reasons.join(",")}`;
+      });
+    }
   }
   if (shell.path === "/sources") {
     await check(label, "sources-row-layout", async () => {

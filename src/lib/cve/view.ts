@@ -6,7 +6,7 @@ import type { CveEnrichment } from "../types.ts";
 import { CVE_ID_SHAPE } from "../cveChips.ts";
 import { formatUtcDay } from "../formatUtcTime.ts";
 import { capText, compareCveId, rowKeys, rowOwns, type CveRow, type DayPayload } from "./row.ts";
-import { UNMAPPED, vendorName } from "./vendors.ts";
+import { UNMAPPED, aliasKey, normVendor, vendorName } from "./vendors.ts";
 
 /**
  * The /advisories view model (ADV-01 to ADV-05): pure functions over day rows, importable from the
@@ -195,29 +195,36 @@ export function effectiveFilters(saved: AdvisoryFilters, n: number): AdvisoryFil
 /**
  * The vendor list: every key with a row in the edition window plus every saved key, counted over the filtered rows
  * (a CVE counts once for each vendor it names). Count desc, name asc, key asc; "Unmapped vendors" is always last.
+ * With `own` (the Publisher filter) pass the rows filtered WITHOUT it: a CVE then counts under a vendor only when that
+ * vendor's own CNA assigned it, so a joint CVE is not lost under its secondary vendor.
  */
 export function vendorCounts(
   windowRows: readonly CveRow[],
   filteredRows: readonly CveRow[],
   saved: readonly string[],
-  _own = false
+  own = false
 ): { key: string; name: string; count: number }[] {
   const keys = new Set([...windowRows.flatMap(keysOf), ...saved]);
   keys.delete(UNMAPPED);
-  const count = (key: string) => filteredRows.filter((r) => keysOf(r).includes(key)).length;
+  const count = (key: string) => filteredRows.filter((r) => keysOf(r).includes(key) && (!own || rowOwns(r, key))).length;
   const mapped = [...keys].map((key) => ({ key, name: vendorName(key), count: count(key) }));
   mapped.sort((a, b) => b.count - a.count || cmp(a.name.toLowerCase(), b.name.toLowerCase()) || cmp(a.name, b.name) || cmp(a.key, b.key));
   return [...mapped, { key: UNMAPPED, name: vendorName(UNMAPPED), count: count(UNMAPPED) }];
 }
 
-/** "{n} CVEs from {v} vendors, {D Mon YYYY} to {D Mon YYYY} (UTC)"; the range is the window ending at generatedAt, `selected` limits the vendor count. */
+/**
+ * "{n} CVEs from {v} vendors, {D Mon YYYY} to {D Mon YYYY} (UTC)"; the range is the window ending at generatedAt, `selected` limits the vendor count.
+ * "Unmapped" is not a vendor (the page intro counts mapped vendors only), so unmapped rows add "unmapped vendors" instead of a number.
+ */
 export function countLine(rows: readonly CveRow[], filters: AdvisoryFilters, generatedAt: string, selected: readonly string[] = []): string {
   const gen = Date.parse(generatedAt);
   const start = filters.window === "24h" ? gen - DAY_MS : dayStart(dayKey(gen)) - (filters.window - 1) * DAY_MS;
   // With a selection the vendors counted are the selected ones, so "My vendors (1)" never reads "from 2 vendors".
-  const vendors = new Set(rows.flatMap(keysOf).filter((key) => selected.length === 0 || selected.includes(key))).size;
+  const keys = new Set(rows.flatMap(keysOf).filter((key) => selected.length === 0 || selected.includes(key)));
+  const unmapped = keys.delete(UNMAPPED);
+  const from = [keys.size > 0 || !unmapped ? plural(keys.size, "vendor", "vendors") : "", unmapped ? "unmapped vendors" : ""].filter(Boolean).join(" and ");
   const range = `${formatUtcDay(new Date(start).toISOString())} to ${formatUtcDay(generatedAt)}`;
-  return `${plural(rows.length, "CVE", "CVEs")} from ${plural(vendors, "vendor", "vendors")}, ${range} (UTC)`;
+  return `${plural(rows.length, "CVE", "CVEs")} from ${from}, ${range} (UTC)`;
 }
 
 /** "Filters: ..." naming only the active filters, or null when none is active. */
@@ -271,6 +278,17 @@ export function rowTitle(row: CveRow): string {
   return first === "" ? "No title in the record" : capText(first, 160);
 }
 
+/**
+ * Why a row is listed under `key` when that is not its grouping vendor: the affected entry that names it, or, when the record
+ * keeps only six entries and the match is past them, a fixed sentence. Null for the grouping vendor, unmapped and any key the row lacks.
+ */
+export function matchReason(row: CveRow, key: string): string | null {
+  if (key === row.k || key === UNMAPPED || !rowKeys(row).includes(key)) return null;
+  const entry = row.a.find(([vendor]) => aliasKey(normVendor(vendor)) === key);
+  const name = vendorName(key);
+  return entry === undefined ? `Matched on ${name}, named in an affected entry not shown here. See the CVE record.` : `Matched on ${name}: ${entry[1]}`;
+}
+
 /** The publisher line; `key` is the vendor the reader is looking under (see viewKey), default the grouping key. */
 export function publisherLabel(row: CveRow, key: string = row.k): { text: string; title: string | null; own: boolean } {
   if (rowOwns(row, key)) return { text: "Vendor's own record", title: `Assigned by the vendor's own CNA, ${row.o}.`, own: true };
@@ -316,7 +334,3 @@ export function cveOrgUrl(id: string): string | null {
   return CVE_ID_SHAPE.test(id) ? `https://www.cve.org/CVERecord?id=${id}` : null;
 }
 
-/** Stub for the RED run; replaced in the GREEN commit. */
-export function matchReason(_row: CveRow, _key: string): string | null {
-  return null;
-}

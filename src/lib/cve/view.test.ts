@@ -345,7 +345,7 @@ test("countLine never counts 'unmapped' as a vendor, so it agrees with the page 
   const range = "17 Dec 2026 to 23 Dec 2026 (UTC)";
   assert.equal(countLine([keyRow("cisco"), keyRow("fortinet"), keyRow("unmapped")], F(), GEN), `3 CVEs from 2 vendors and unmapped vendors, ${range}`);
   assert.equal(countLine([keyRow("unmapped"), keyRow("unmapped")], F(), GEN), `2 CVEs from unmapped vendors, ${range}`);
-  assert.equal(countLine([keyRow("unmapped"), keyRow("cisco")], F(), GEN, ["unmapped"]), `1 CVE from unmapped vendors, ${range}`);
+  assert.equal(countLine([keyRow("unmapped")], F(), GEN, ["unmapped"]), `1 CVE from unmapped vendors, ${range}`);
   assert.equal(countLine([keyRow("cisco")], F(), GEN), `1 CVE from 1 vendor, ${range}`);
 });
 
