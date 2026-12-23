@@ -205,6 +205,9 @@ export function rowFromRecord(rec: ParsedRecord, observedAt: number): StoredRow 
 
 export type DayBlob = { v: 1; day: string; epssDate: string | null; rows: StoredRow[] };
 
+/** The unzipped size of one day blob that every reader accepts (T-32-16). */
+export const DAY_BLOB_MAX_BYTES = 8_388_608;
+
 /** base64 of gzip of the JSON; rows are written in canonical key order, so equal rows give equal bytes. */
 export function serializeDayBlob(blob: DayBlob): string {
   const rows = blob.rows.map((r) => ({ ...orderRow(r), h: r.h, u: r.u }));
@@ -212,7 +215,7 @@ export function serializeDayBlob(blob: DayBlob): string {
 }
 
 /** A stored blob, or null for anything that is not exactly one; the unzipped size is capped. */
-export function parseDayBlob(raw: string, maxBytes = 8_388_608): DayBlob | null {
+export function parseDayBlob(raw: string, maxBytes = DAY_BLOB_MAX_BYTES): DayBlob | null {
   try {
     const json: unknown = JSON.parse(gunzipSync(Buffer.from(raw, "base64"), { maxOutputLength: maxBytes }).toString("utf8"));
     if (!isObj(json) || Object.keys(json).length !== 4 || !Array.isArray(json.rows)) return null;
