@@ -5,7 +5,7 @@ import type { CveRow } from "./row.ts";
 import { whyText } from "../importance/why.ts";
 import { signalContext } from "../signalTags.ts";
 import {
-  activeFilterCount, advisoryTags, cveOrgUrl, countLine, effectiveFilters, filterLine, filterRows, groupHeader, hiddenLines, layoutDay, layoutDays, mergeDays,
+  activeFilterCount, advisoryTags, cveOrgUrl, countLine, effectiveFilters, filterLine, filterRows, groupHeader, hiddenLines, layoutDay, layoutDays, matchReason, mergeDays,
   productsLine, publisherLabel, rowAssessment, rowDetail, rowEnrichment, rowTitle, selectRows, SHOW_FEWER, vendorCounts, viewKey, windowOptions,
 } from "./view.ts";
 import type { AdvisoryFilters } from "../readerState.ts";
@@ -243,7 +243,7 @@ test("countLine, filterLine and hiddenLines", () => {
   const one = [mk()];
   assert.equal(countLine(one, F({ window: "24h" }), GEN), "1 CVE from 1 vendor, 22 Dec 2026 to 23 Dec 2026 (UTC)");
   assert.equal(countLine(one, F(), GEN), "1 CVE from 1 vendor, 17 Dec 2026 to 23 Dec 2026 (UTC)");
-  assert.equal(countLine([keyRow("unmapped"), keyRow("unmapped"), keyRow("cisco")], F(), GEN), "3 CVEs from 2 vendors, 17 Dec 2026 to 23 Dec 2026 (UTC)");
+  assert.equal(countLine([keyRow("unmapped"), keyRow("unmapped"), keyRow("cisco")], F(), GEN), "3 CVEs from 1 vendor and unmapped vendors, 17 Dec 2026 to 23 Dec 2026 (UTC)");
   assert.equal(countLine([], F(), GEN), "0 CVEs from 0 vendors, 17 Dec 2026 to 23 Dec 2026 (UTC)");
   assert.equal(filterLine(F(), 7), null);
   assert.equal(filterLine(F({ window: 5 }), 5), null);
@@ -339,4 +339,61 @@ test("activeFilterCount counts the filters that differ from their default, with 
   assert.equal(activeFilterCount(F({ window: 7 }), 31), 0);
   assert.equal(activeFilterCount(F({ window: "24h" }), 7), 1);
   assert.equal(activeFilterCount(F({ window: 3, cvss: "9", kev: true, epss: "50", own: true }), 7), 5);
+});
+
+test("countLine never counts 'unmapped' as a vendor, so it agrees with the page intro's vendor count", () => {
+  const range = "17 Dec 2026 to 23 Dec 2026 (UTC)";
+  assert.equal(countLine([keyRow("cisco"), keyRow("fortinet"), keyRow("unmapped")], F(), GEN), `3 CVEs from 2 vendors and unmapped vendors, ${range}`);
+  assert.equal(countLine([keyRow("unmapped"), keyRow("unmapped")], F(), GEN), `2 CVEs from unmapped vendors, ${range}`);
+  assert.equal(countLine([keyRow("unmapped"), keyRow("cisco")], F(), GEN, ["unmapped"]), `1 CVE from unmapped vendors, ${range}`);
+  assert.equal(countLine([keyRow("cisco")], F(), GEN), `1 CVE from 1 vendor, ${range}`);
+});
+
+const jointRows = () => {
+  const edge: [string, string, string] = ["Microsoft", "Edge", ""];
+  const pan: [string, string, string] = ["Palo Alto Networks", "PAN-OS", ""];
+  const joint = mk({ k: "microsoft", ks: ["microsoft", "paloalto"], ow: ["microsoft"], own: 1, a: [edge, pan], an: 2 });
+  const onlyA = mk({ k: "microsoft", own: 1, a: [edge], an: 1 });
+  const onlyB = mk({ k: "paloalto", own: 1, a: [pan], an: 1 });
+  return { joint, onlyA, onlyB, rows: [joint, onlyA, onlyB] };
+};
+
+test("one joint CVE (roadmap amendment): A only, B only and A with B each list it once, counts stay distinct, and only B's view says why it matched", () => {
+  const { joint, onlyA, onlyB, rows } = jointRows();
+  const shown = (selected: string[]) => ids(filterRows(selectRows(rows, selected), F(), GEN, selected).rows);
+  assert.deepEqual(shown(["microsoft"]), [joint.i, onlyA.i]);
+  assert.deepEqual(shown(["paloalto"]), [joint.i, onlyB.i]);
+  assert.deepEqual(shown(["microsoft", "paloalto"]), [joint.i, onlyA.i, onlyB.i], "the joint CVE is one row, not two");
+  // The selector counts the joint CVE once under each vendor; the list for both has three rows, not four.
+  assert.deepEqual(vendorCounts(rows, rows, []).filter((v) => v.count > 0).map((v) => [v.key, v.count]), [["microsoft", 2], ["paloalto", 2]]);
+  const both = selectRows(rows, ["microsoft", "paloalto"]);
+  assert.equal(countLine(both, F(), GEN, ["microsoft", "paloalto"]), "3 CVEs from 2 vendors, 17 Dec 2026 to 23 Dec 2026 (UTC)");
+  assert.equal(countLine(selectRows(rows, ["paloalto"]), F(), GEN, ["paloalto"]), "2 CVEs from 1 vendor, 17 Dec 2026 to 23 Dec 2026 (UTC)");
+  // The match reason: nothing under the grouping vendor, a line under the secondary one.
+  assert.equal(matchReason(joint, viewKey(joint, ["microsoft"])), null);
+  assert.equal(matchReason(joint, viewKey(joint, ["paloalto"])), "Matched on Palo Alto Networks: PAN-OS");
+  assert.equal(matchReason(joint, viewKey(joint, ["microsoft", "paloalto"])), null, "the grouping vendor is selected too, so it is read under that one");
+  assert.equal(matchReason(joint, viewKey(joint, [])), null);
+  assert.equal(matchReason(onlyB, "paloalto"), null);
+});
+
+test("matchReason: a vendor named only past the sixth affected entry says so, and a key the row does not carry gives nothing", () => {
+  const six = ["a", "b", "c", "d", "e", "f"].map((p): [string, string, string] => ["Linux", `Component ${p}`, ""]);
+  const late = mk({ k: "linux", ks: ["linux", "fortinet"], ow: ["linux"], own: 1, a: six, an: 7 });
+  assert.equal(matchReason(late, "fortinet"), "Matched on Fortinet, named in an affected entry not shown here. See the CVE record.");
+  assert.equal(matchReason(late, "linux"), null);
+  assert.equal(matchReason(late, "cisco"), null);
+  assert.equal(matchReason(keyRow("unmapped"), "unmapped"), null);
+});
+
+test("vendorCounts with the Publisher filter counts a CVE under a vendor only when that vendor's own CNA assigned it", () => {
+  const edge: [string, string, string] = ["Microsoft", "Edge", ""];
+  const pan: [string, string, string] = ["Palo Alto Networks", "PAN-OS", ""];
+  const byA = mk({ k: "microsoft", ks: ["microsoft", "paloalto"], ow: ["microsoft"], own: 1, a: [edge, pan], an: 2 });
+  const byB = mk({ k: "microsoft", ks: ["microsoft", "paloalto"], ow: ["paloalto"], own: 0, a: [edge, pan], an: 2 });
+  const rows = [byA, byB];
+  const counts = (own: boolean) => Object.fromEntries(vendorCounts(rows, rows, [], own).map((v) => [v.key, v.count]));
+  assert.deepEqual([counts(false).microsoft, counts(false).paloalto], [2, 2]);
+  assert.deepEqual([counts(true).microsoft, counts(true).paloalto], [1, 1]);
+  assert.equal(counts(true).unmapped, 0);
 });

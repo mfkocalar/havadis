@@ -199,7 +199,8 @@ export function effectiveFilters(saved: AdvisoryFilters, n: number): AdvisoryFil
 export function vendorCounts(
   windowRows: readonly CveRow[],
   filteredRows: readonly CveRow[],
-  saved: readonly string[]
+  saved: readonly string[],
+  _own = false
 ): { key: string; name: string; count: number }[] {
   const keys = new Set([...windowRows.flatMap(keysOf), ...saved]);
   keys.delete(UNMAPPED);
@@ -313,4 +314,9 @@ export function rowDetail(row: CveRow): {
 /** The cve.org link, only for an id that passes the CVE id shape. */
 export function cveOrgUrl(id: string): string | null {
   return CVE_ID_SHAPE.test(id) ? `https://www.cve.org/CVERecord?id=${id}` : null;
+}
+
+/** Stub for the RED run; replaced in the GREEN commit. */
+export function matchReason(_row: CveRow, _key: string): string | null {
+  return null;
 }

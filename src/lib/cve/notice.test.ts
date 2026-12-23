@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cveNoticeLines } from "./notice.ts";
+import { cveIncomplete, cveNoticeLines } from "./notice.ts";
 import { CVE_LAG_THRESHOLD_MS } from "./release.ts";
 import { enrichmentNoticeLines, kevNoticeLines } from "../enrichment/enrich.ts";
 import { formatUtcDateTime } from "../formatUtcTime.ts";
@@ -150,4 +150,24 @@ test("no line, for any combination of conditions, reassures", () => {
                     assert.doesNotMatch(line, bad, line);
                   }
   assert.ok(seen > 500);
+});
+
+test("cveIncomplete is false for a healthy status and true for each gap on its own", () => {
+  const incomplete = (over: Partial<CveStatus> = {}) => cveIncomplete(status(over), GEN);
+  assert.equal(incomplete(), false);
+  assert.equal(incomplete({ state: "unavailable" }), true);
+  assert.equal(incomplete({ lastReadAt: iso(genMs - CVE_LAG_THRESHOLD_MS) }), false, "exactly the threshold is not late");
+  assert.equal(incomplete({ lastReadAt: iso(genMs - CVE_LAG_THRESHOLD_MS - 1) }), true);
+  assert.equal(incomplete({ skipped: ["2026-12-23T08:00:00.000Z"] }), true);
+  assert.equal(incomplete({ missingDays: ["20261221"] }), true);
+  assert.equal(incomplete({ failAt: iso(genMs - 60_000) }), true);
+  assert.equal(incomplete({ lastReadAt: null }), false, "no read time alone is not a lag");
+});
+
+test("cveIncomplete agrees with cveNoticeLines: every line of the collector, other than the short-window note, comes with incomplete", () => {
+  for (const over of [{}, { state: "unavailable" as const }, { skipped: ["2026-12-23T08:00:00.000Z"] }, { missingDays: ["20261221"] }, { failAt: iso(genMs - 1) }, { lastReadAt: iso(genMs - 4 * 3_600_000) }, { windowDays: 5 }]) {
+    const s = status(over);
+    const collectorLines = cveNoticeLines(s, GEN, HEALTHY).filter((l) => !l.startsWith("This edition holds"));
+    assert.equal(cveIncomplete(s, GEN), collectorLines.length > 0, JSON.stringify(over));
+  }
 });

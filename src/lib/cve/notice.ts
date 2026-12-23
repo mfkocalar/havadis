@@ -57,3 +57,8 @@ export function cveNoticeLines(status: CveStatus, generatedAt: string, health: E
   }
   return [...lines, ...kevNoticeLines(health)];
 }
+
+/** Stub for the RED run; replaced in the GREEN commit. */
+export function cveIncomplete(_status: CveStatus, _generatedAt: string): boolean {
+  return false;
+}
