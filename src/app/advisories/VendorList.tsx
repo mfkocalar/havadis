@@ -8,6 +8,7 @@ import { countLine, effectiveFilters, filterRows, layoutDays, selectRows, viewKe
 import { formatUtcDay } from "@/lib/formatUtcTime";
 import { signalContext } from "@/lib/signalTags";
 import type { CveStatus, EnrichmentHealth } from "@/lib/types";
+import { BulkGroup } from "./BulkGroup";
 import { CveRow } from "./CveRow";
 import { useCveDays } from "./useCveDays";
 
@@ -86,7 +87,7 @@ export function VendorList({ generatedAt, cves, health }: { generatedAt: string;
           </div>
         ) : (
           <div role="status" className="my-4 space-y-1 rounded-xl bg-surface p-4 text-meta text-ink-muted">
-            {!loading && !(failedDays.length > 0 && rows.length === 0) && <p>{countLine(view.kept, filters, generatedAt)}</p>}
+            {!loading && !(failedDays.length > 0 && rows.length === 0) && <p>{countLine(view.kept, filters, generatedAt, mine ? saved : [])}</p>}
             {failedDays.map((day) => <p key={day} className="font-semibold text-ink">{`CVE records for ${dayLabel(day)} could not be loaded. Reload the page to try again.`}</p>)}
             {epssMissing && <p>EPSS data unavailable. Exploitation probability may be missing.</p>}
             <p><a href="/sources" className="inline-flex min-h-6 items-center font-medium text-ink underline decoration-identity underline-offset-4">Source status</a></p>
@@ -109,14 +110,7 @@ export function VendorList({ generatedAt, cves, health }: { generatedAt: string;
                       item.kind === "row" ? (
                         <CveRow key={item.row.i} row={item.row} a={item.a} ctx={ctx} inGroup={false} heading="h3" vkey={viewKey(item.row, mine ? saved : [])} />
                       ) : (
-                        <li key={`group-${item.key}`}>
-                          <h3 className="bg-surface px-4 py-2 text-body font-semibold">{item.header}</h3>
-                          <ul>
-                            {[...item.shown, ...item.rest].map(({ row, a }) => (
-                              <CveRow key={row.i} row={row} a={a} ctx={ctx} inGroup heading="h4" vkey={viewKey(row, mine ? saved : [])} />
-                            ))}
-                          </ul>
-                        </li>
+                        <BulkGroup key={`group-${item.key}`} group={item} ctx={ctx} selected={mine ? saved : []} />
                       ),
                     )}
                   </ul>
