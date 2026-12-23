@@ -362,7 +362,9 @@ export function createStore(
           if (!Array.isArray(meta) || meta.length !== 1) throw malformed();
           const stories = await fieldsOf(KV_HIST_STORY_KEY);
           const cves = await fieldsOf(KV_HIST_CVE_KEY);
-          const buckets = await Promise.all(bucketKeys.map((key) => issue(() => client.hgetall(key))));
+          // Sequential: 92 parallel reads from outside Vercel time out at the 1500 ms request limit.
+          const buckets: unknown[] = [];
+          for (const key of bucketKeys) buckets.push(await issue(() => client.hgetall(key)));
           const events: HistoryDump["events"] = {};
           buckets.forEach((bucket, n) => {
             // null or undefined is an absent bucket; any other non-array reply is a failed listing.
