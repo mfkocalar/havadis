@@ -1,7 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CVE_WINDOW_DAYS, windowDays } from "../cve/collect.ts";
-import { parseDayRows, rowKeys, type CveRow } from "../cve/row.ts";
+import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
+import type { FixtureVariant } from "../config/fixtureMode.ts";
+import { CVE_WINDOW_DAYS, tally, windowDays } from "../cve/collect.ts";
+import { parseRecord } from "../cve/record.ts";
+import { compareCveId, parseDayRows, rowKeys, type CveRow } from "../cve/row.ts";
 import { VENDOR_KEYS } from "../cve/vendors.ts";
 import { fixtureCveDay, fixtureCveStatus } from "./cves.ts";
 
@@ -129,4 +133,62 @@ test("multi-vendor rows: A then B, B then A, and a vendor beyond the sixth affec
   assert.equal(beyond.an, 7);
   assert.ok(beyond.a.every((x) => x[0] === "Linux"), "fortinet is named only by the seventh entry");
   assert.equal(new Set(allRows().map((r) => r.i)).size, allRows().length, "one row per CVE");
+});
+
+// --- the patch-tuesday variant (CVE-08, D-08) -----------------------------------------------------
+
+const PT = "patch-tuesday" as unknown as FixtureVariant;
+const committed = gunzipSync(readFileSync(new URL("../../../test/fixtures/cve/patch-tuesday-2026-12-08.jsonl.gz", import.meta.url)))
+  .toString("utf8")
+  .trim()
+  .split("\n")
+  .map((line) => parseRecord(JSON.parse(line))!);
+// Every PUBLISHED record with a publish time, and every REJECTED record (a withdrawn row).
+const expectedRows = committed.filter((r) => r.state === "REJECTED" || r.datePublished !== null);
+const todayStart = Date.UTC(2026, 11, 23);
+const isoOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const ptToday = () => fixtureCveDay(window[0], NOW, PT)!;
+
+test("patch-tuesday: today's rows are every PUBLISHED record and every withdrawn one of the committed set, once each", () => {
+  const rows = ptToday().rows;
+  assert.equal(rows.length, expectedRows.length);
+  assert.equal(new Set(rows.map((r) => r.i)).size, rows.length);
+  assert.deepEqual(rows.map((r) => r.i).sort(), expectedRows.map((r) => r.id).sort());
+  assert.equal(rows.filter((r) => r.w === 1).length, committed.filter((r) => r.state === "REJECTED").length);
+  assert.ok(rows.length > 2_000, String(rows.length));
+});
+
+test("patch-tuesday: three Microsoft rows are KEV listed, every other live row is not listed and EPSS not yet scored", () => {
+  const rows = ptToday().rows;
+  const listed = rows.filter((r) => typeof r.kv === "string");
+  const firstThree = rows.filter((r) => r.k === "microsoft").sort((a, b) => compareCveId(a.i, b.i)).slice(0, 3);
+  assert.equal(firstThree.length, 3);
+  assert.deepEqual(listed.map((r) => r.i).sort(), firstThree.map((r) => r.i).sort());
+  assert.ok(listed.every((r) => r.kv === isoOf(NOW - DAY_MS)));
+  for (const r of rows.filter((x) => x.w !== 1 && typeof x.kv !== "string")) assert.deepEqual([r.kv, r.e], [0, 0], r.i);
+  assert.equal(ptToday().epssDate, isoOf(NOW));
+});
+
+test("patch-tuesday: every observed time is on today and not after now, and the payload passes the browser parser inside the response limit", () => {
+  const payload = ptToday();
+  assert.ok(payload.rows.every((r) => r.ob >= todayStart && r.ob <= NOW));
+  assert.ok(payload.rows.some((r) => r.ob === NOW), "records published late in the recorded day are capped at now");
+  const json = JSON.stringify(payload);
+  assert.ok(Buffer.byteLength(json) < 4_500_000, String(Buffer.byteLength(json)));
+  assert.deepEqual(parseDayRows(JSON.parse(json)), payload);
+  assert.equal(JSON.stringify(ptToday()), json, "deterministic");
+});
+
+test("patch-tuesday: earlier window days carry the default fixture's rows, and the status follows the rows", () => {
+  for (let n = 1; n < CVE_WINDOW_DAYS; n++) assert.deepEqual(fixtureCveDay(window[n], NOW, PT), fixtureCveDay(window[n], NOW, "default"), window[n]);
+  const status = fixtureCveStatus(NOW, PT);
+  assert.equal(status.days[0].n, expectedRows.length);
+  assert.deepEqual(status.days.map((d) => d.n).slice(1), fixtureCveStatus(NOW).days.map((d) => d.n).slice(1));
+  const all = window.flatMap((d) => fixtureCveDay(d, NOW, PT)!.rows);
+  const expected = tally(all, NOW - DAY_MS);
+  assert.deepEqual([status.vendors, status.counts24h, status.vendorCount], [expected.vendors, expected.counts24h, expected.vendors.length]);
+  assert.ok(status.vendors.some(([k]) => k === "microsoft"));
+  assert.ok(Buffer.byteLength(JSON.stringify(status)) <= 8_192);
+  assert.equal(status.state, "ok");
+  assert.deepEqual([status.skipped, status.missingDays, status.failAt], [[], [], null]);
 });
