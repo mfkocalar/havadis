@@ -893,6 +893,24 @@ test("dump: read-only mode lists every record with HSCAN pages and omits absent 
   assert.equal(store.commands(), 7);
 });
 
+test("dump: day buckets are read one at a time, never in parallel (WR-07)", async () => {
+  const fake = fakeKv();
+  seedDump(fake);
+  const hgetall = fake.client.hgetall.bind(fake.client);
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const client = {
+    ...fake.client,
+    hgetall: async (key: string) => {
+      maxInFlight = Math.max(maxInFlight, ++inFlight);
+      await new Promise((r) => setTimeout(r, 1));
+      try { return await hgetall(key); } finally { inFlight--; }
+    },
+  };
+  assert.ok(await createStore(readOnlyEnv, () => client).history.dump(DAYS.slice(0, 3)));
+  assert.equal(maxInFlight, 1);
+});
+
 test("dump: an empty store gives empty records; a numeric 0 cursor ends the scan", async () => {
   const empty = fakeKv();
   assert.deepEqual(await createStore(readOnlyEnv, () => empty.client).history.dump(["20261221"]), { meta: null, stories: {}, cves: {}, events: {} });
