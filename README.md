@@ -25,7 +25,7 @@ Havadis brings together 29 curated cybersecurity feeds from national CERTs, gove
 
 ## Read an edition
 
-1. **Start with Morning Briefing.** Review up to five unread stories. Critical stories come first, followed by matches for your selected topics and vendors. Mark a story read to move through the briefing.
+1. **Start with Morning Briefing.** Review up to five unread stories. Critical stories come first, followed by matches for your selected topics. Mark a story read to move through the briefing.
 2. **Check What Changed.** The first visit saves a baseline in this browser. When the edition changes, this panel lists new stories and priority changes, newest first. Reloading the same edition keeps the comparison.
 3. **Choose vendors.** Open **Vendor Advisories** at `/advisories` to follow CVE records from the public CVE List for the vendors you follow, with KEV, EPSS and CVSS signals (the vendor table is in [`src/lib/cve/vendors.ts`](src/lib/cve/vendors.ts)). **My vendors** on the home page counts the last 24 hours for your selection and links back to the advisories. Following a vendor leaves the general news feed intact.
 4. **Scan the feed.** Use **News** for headlines or **Table** to compare signals. The lead story follows priority even when the list is sorted by publication time.
