@@ -20,7 +20,7 @@ import {
   type StoredRow,
 } from "./record.ts";
 import { eodTag, expectedHourTags, parseTag, readRelease, type ReleaseFailure, type ReleaseRead, type ReleaseTag, type ZipCaps } from "./release.ts";
-import { compareCveId, orderRow, rowKeys } from "./row.ts";
+import { compareCveId, orderRow, rowKeys, type CveRow } from "./row.ts";
 
 /**
  * The cvelistV5 collector for one edition regeneration (CVE-06, D-23). It reads the cursor with one
@@ -199,7 +199,7 @@ const BLOB_TTL_SECONDS = (CVE_WINDOW_DAYS + 2) * 86_400;
 
 const byCountThenKey = (a: [string, number], b: [string, number]) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
 
-function tally(rows: Iterable<StoredRow>, since: number): { counts24h: [string, number][]; vendors: [string, number][] } {
+export function tally(rows: Iterable<Pick<CveRow, "k" | "ks" | "ob">>, since: number): { counts24h: [string, number][]; vendors: [string, number][] } {
   const recent = new Map<string, number>();
   const all = new Map<string, number>();
   for (const r of rows) {

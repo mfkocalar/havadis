@@ -74,7 +74,7 @@ export function capText(s: string, max: number): string {
 export const MAX_ROW_KEYS = 64;
 
 /** Every vendor key of a row, `k` first; a row stored before `ks` existed has just `k`. Unmapped rows have none. */
-export function rowKeys(row: CveRow): string[] {
+export function rowKeys(row: Pick<CveRow, "k" | "ks">): string[] {
   return row.ks ?? (row.k === "unmapped" ? [] : [row.k]);
 }
 
