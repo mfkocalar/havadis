@@ -22,6 +22,9 @@ export const ZIP_MAX_ENTRIES = 20_000;
 export const ZIP_MAX_TOTAL_BYTES = 268_435_456;
 export const ZIP_MAX_FILE_BYTES = 1_048_576;
 
+/** Collector lag alarm: 3 h default because no preview ageMin was measured (D-06 skipped); never below 9_000_000 (2.5 h). */
+export const CVE_LAG_THRESHOLD_MS = 10_800_000;
+
 export type ZipCaps = {
   maxBytes: number;
   budgetMs: number;

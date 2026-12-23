@@ -107,6 +107,43 @@ HAVADIS_KV_READ=1 KV_REST_API_URL=... KV_REST_API_READ_ONLY_TOKEN=... node --exp
 
 It costs about one command per stored day plus the state listing, never overwrites an existing file, writes the file with mode 0600, and prints counts only. Keep the file out of the repository. The read-only token's permission to list hashes (HSCAN) and read event buckets (HGETALL) has not been verified against production: run the export once after the first production HSETEX has written state. If the token refuses, the script exits 1 without a file; do not fall back to the read-write token without a decision.
 
+## CVE collector (Phase 32)
+
+The collector (`src/lib/cve/collect.ts`) reads one cvelistV5 delta release zip per regeneration (`src/lib/cve/release.ts`) through the SSRF-safe redirect fetch (github.com to `release-assets.githubusercontent.com`, exact host match). It logs one `vcve` line and one `budget {"p":"vcve"...}` line. Neither holds a URL.
+
+### Preview measurements: not taken
+
+The D-06 check from a Vercel preview was skipped by the maintainer on 2026-12-23. There are no measured bytes, entries, ms, cpuMs, ageMin or http values for a Vercel read, and none are recorded here. Not verified: the github.com redirect from Vercel egress, the newest hourly zip, the peak end-of-day zip under the cap and budget, and the release age at read time. The collector fails closed, so an unverified path shows up on the first production run as a `vcve` line with a `fail` kind other than `none`: `redirect` (asset host changed), `cap` or `timeout` (peak over the caps), `http` or `network` (egress). Revisit the caps only from such a line or a later preview run.
+
+### Caps
+
+| Cap | Value | Headroom |
+|-----|-------|----------|
+| `ZIP_MAX_BYTES` | 24 MiB (25,165,824) | 1.7x the research estimate of the peak (about 14.8 MB) |
+| `ZIP_BUDGET_MS` | 20 s | not measured |
+| `ZIP_MAX_ENTRIES` | 20,000 | 2.4x the research estimate of the peak (8,235 entries) |
+| `ZIP_MAX_TOTAL_BYTES` | 256 MiB | not measured |
+| `ZIP_MAX_FILE_BYTES` | 1 MiB | not measured |
+
+The peak is the end-of-day release `cve_2026-12-15_at_end_of_day`. The headroom is stated against the RESEARCH estimate and the local tests, not a Vercel run.
+
+### Preview probe
+
+`HAVADIS_CVE_PROBE_TAG` is preview-only. It is read only when `VERCEL_ENV` is exactly `preview` and the value is a release tag the parser accepts. Production, local and CI ignore it. A preview runs on the null store, so no Upstash command is sent. To run the D-06 check later, from the repo root:
+
+```bash
+vercel deploy
+vercel inspect <deployment-url> --logs 2>&1 | grep -E '^(budget \{"p":"vcve"|vcve )'
+vercel deploy --build-env HAVADIS_CVE_PROBE_TAG=cve_2026-12-15_at_end_of_day --env HAVADIS_CVE_PROBE_TAG=cve_2026-12-15_at_end_of_day
+vercel inspect <deployment-url> --logs 2>&1 | grep -E '^(budget \{"p":"vcve"|vcve )'
+```
+
+The flags apply to the one deployment only. Both `vcve` lines should show `fail "none"` and `http "ok"`, and the second `kind "eod"`.
+
+### Lag threshold
+
+`CVE_LAG_THRESHOLD_MS` (`src/lib/cve/release.ts`) is 10,800,000 ms (3 hours), the plan default. Basis: no preview `ageMin` was measured (D-06 skipped), so it is not derived from a measurement. The floor is 9,000,000 ms (2.5 hours, from the RESEARCH publish-lag data: an hourly release appears 18 to 53 minutes after its hour). Re-derive it from a measured hourly `ageMin` plus 90 minutes if a preview run is done later.
+
 ## Development
 
 | Command | What it does |

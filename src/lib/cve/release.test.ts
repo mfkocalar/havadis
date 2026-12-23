@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { strToU8, zipSync } from "fflate";
 import {
+  CVE_LAG_THRESHOLD_MS,
   eodTag,
   expectedHourTags,
   hourTag,
@@ -176,4 +177,9 @@ test("only deflated deltaCves/CVE-*.json entries under the file cap are kept, ke
     assert.equal(res.entries, 6);
     assert.equal(res.bytes, zip.byteLength);
   }
+});
+
+test("the lag threshold is the 3 h default and never drops below the 2.5 h floor", () => {
+  assert.equal(CVE_LAG_THRESHOLD_MS, 10_800_000);
+  assert.ok(CVE_LAG_THRESHOLD_MS >= 9_000_000);
 });
