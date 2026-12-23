@@ -210,20 +210,8 @@ function build(cnas: Cna[], seen: Seen): Table {
     seeds.push({ key, name: collapse(c.organizationName, 40) || c.shortName, aliases: [c.organizationName, c.shortName], cnas: [lower] });
     claimed.add(lower);
   }
-  // A CNA's most common affected vendor is a heuristic alias: it never overrides an explicit alias, and two CNAs wanting the same one both lose it.
-  const explicit = new Map(seeds.flatMap((s) => [...s.aliases, s.name].map((a) => [normVendor(a), s.key] as const)));
-  const wanted = new Map<string, Seed[]>();
-  for (const s of seeds.slice(FOLLOWED.length)) {
-    const stats = seen.stats.get(s.cnas[0]);
-    const common = stats ? top(stats.vendors) : undefined;
-    if (!stats || common === undefined || (stats.vendors.get(common) ?? 0) * 2 < stats.records) continue;
-    wanted.set(common, [...(wanted.get(common) ?? []), s]);
-  }
-  for (const [alias, claimants] of wanted) {
-    const holder = explicit.get(alias);
-    if (claimants.length === 1 && (holder === undefined || holder === claimants[0].key)) claimants[0].aliases.push(alias);
-    else console.error(`derived alias "${alias}" dropped: wanted by ${claimants.map((c) => c.key).join(", ")}${holder ? `, explicit alias of ${holder}` : ""}`);
-  }
+  // A CNA's most common affected vendor is never added as an alias automatically: research and
+  // bug-bounty CNAs file other vendors' bugs, so it would misattribute them. --report lists candidates.
   const keyOf = new Map<string, string>();
   const names = seeds.map((s) => {
     if (!KEY.test(s.key)) problems.push(`key "${s.key}" does not match ${KEY}`);
@@ -267,6 +255,14 @@ function report(cnas: Cna[], seen: Seen, t: Table): void {
   const unmapped = [...sums].filter(([v]) => !t.keyOf.has(v)).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 40);
   console.log(`\n## 40 most frequent affected vendor strings that map to no key (records containing them)`);
   for (const [v, n] of unmapped) console.log(`- ${v}: ${n}`);
+  const followed = new Set(FOLLOWED.map((s) => s.key));
+  console.log(`\n## Alias candidates: a generated CNA's most common affected vendor (add to FOLLOWED by hand only if it is the CNA's own product)`);
+  for (const s of t.names.filter((n) => !followed.has(n.key))) {
+    const stats = seen.stats.get(s.cnas[0]);
+    const common = stats ? top(stats.vendors) : undefined;
+    if (!stats || common === undefined || (stats.vendors.get(common) ?? 0) * 2 < stats.records || t.keyOf.has(common)) continue;
+    console.log(`- ${s.key}: "${common}" (${stats.vendors.get(common)} of ${stats.records} records)`);
+  }
 }
 
 function emit(name: string, type: string, rows: unknown[], header: string): string {
