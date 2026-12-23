@@ -44,7 +44,7 @@ export const VENDOR_NAMES: readonly (readonly [key: string, name: string, aliase
   ["autodesk","Autodesk",["autodesk"]],
   ["automox","Automox Inc.",["automox"]],
   ["avaya","Avaya, Inc.",["avaya"]],
-  ["aws","AWS",["amazon","amazon web services","aws"]],
+  ["aws","AWS",["amazon","amazon web services","aws","freertos"]],
   ["axis","Axis Communications AB",["axis","axis communications ab"]],
   ["axxonsoft","AxxonSoft Limited",["axxonsoft"]],
   ["azureaccess","Azure Access Technology",["azure access","azure access technology"]],

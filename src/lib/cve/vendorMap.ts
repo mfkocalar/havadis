@@ -41,6 +41,26 @@ export function isOwnRecord(key: string, assignerOrgId: string): boolean {
   return key !== UNMAPPED && (OWNERS.get(assignerOrgId.toLowerCase())?.includes(key) ?? false);
 }
 
+/**
+ * The exact host of each vendor's own advisory pages, as their records link to it without a tag (32-09 coverage
+ * comparison). Hand-written: a host is added only after a real record of that vendor was seen linking it.
+ */
+const BULLETIN_HOSTS = new Map([
+  ["cisco", ["sec.cloudapps.cisco.com"]],
+  ["fortinet", ["fortiguard.fortinet.com"]],
+  ["siemens", ["cert-portal.siemens.com"]],
+]);
+
+/** True for an https URL whose host is, exactly, a bulletin host of one of the keys the assigning CNA owns. */
+export function isOwnBulletinUrl(url: string, ownedKeys: readonly string[]): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && ownedKeys.some((k) => BULLETIN_HOSTS.get(k)?.includes(u.hostname) ?? false);
+  } catch {
+    return false;
+  }
+}
+
 const clean = (s: string) => Array.from(s.replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim()).slice(0, 40).join("");
 
 /** The publisher label: the record's own short name, else the table's, else a fixed phrase. */

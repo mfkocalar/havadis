@@ -3,7 +3,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { CVE_ID_SHAPE } from "../cveChips.ts";
 import { parseCvss } from "../enrichment/cveRecord.ts";
 import { CVE_ROW_CAPS, MAX_ROW_KEYS, capText, isSafeUrl, orderRow, parseRow, type CveRow, type DayPayload } from "./row.ts";
-import { cnaShortName, isOwnRecord, vendorKeysOf } from "./vendorMap.ts";
+import { cnaShortName, isOwnBulletinUrl, isOwnRecord, vendorKeysOf } from "./vendorMap.ts";
 import { UNMAPPED } from "./vendors.ts";
 
 /**
@@ -165,6 +165,7 @@ export function rowFromRecord(rec: ParsedRecord, observedAt: number): StoredRow 
     return typeof v === "string" ? v : undefined;
   };
   const base = baseOf(rec, affected.map(vendorOf), observedAt);
+  const ownedKeys = (base.ks ?? [base.k]).filter((k) => isOwnRecord(k, rec.assignerOrgId));
 
   const description = english(own(cna, "descriptions"));
   const title = clean(own(cna, "title")) || firstSentence(description);
@@ -175,13 +176,15 @@ export function rowFromRecord(rec: ParsedRecord, observedAt: number): StoredRow 
   for (const x of Array.isArray(references) ? references : []) {
     if (!isObj(x)) continue;
     const tags = own(x, "tags");
-    if (!Array.isArray(tags) || !tags.some((t) => t === "vendor-advisory" || t === "patch")) continue;
     let href: string;
     try {
       href = new URL(String(own(x, "url"))).href;
     } catch {
       continue;
     }
+    // Cisco, Fortinet and Siemens link their own bulletin without a tag: kept only on the owner's own host.
+    const tagged = Array.isArray(tags) && tags.some((t) => t === "vendor-advisory" || t === "patch");
+    if (!tagged && !isOwnBulletinUrl(href, ownedKeys)) continue;
     if (!isSafeUrl(href)) continue;
     rn++;
     if (refs.length < CVE_ROW_CAPS.refs) refs.push([capText(clean(own(x, "name")), CVE_ROW_CAPS.refName), href]);

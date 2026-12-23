@@ -76,7 +76,7 @@ const FOLLOWED: Seed[] = [
   f("gitlab", "GitLab", ["GitLab"], []),
   f("github", "GitHub", ["GitHub"], ["GitHub_P"]),
   f("jenkins", "Jenkins", ["Jenkins", "Jenkins project"], ["jenkins"]),
-  f("aws", "AWS", ["AWS", "Amazon", "Amazon Web Services"], ["AMZN"]),
+  f("aws", "AWS", ["AWS", "Amazon", "Amazon Web Services", "FreeRTOS"], ["AMZN"]),
   f("google", "Google", ["Google", "Google Cloud", "Chrome", "Android"], ["Chrome", "google_android", "GoogleCloud", "Google_Devices", "Google", "ChromeOS"]),
   f("solarwinds", "SolarWinds", ["SolarWinds"], ["solarwinds"]),
   f("manageengine", "ManageEngine", ["ManageEngine", "Zohocorp", "Zoho Corporation"], ["Zohocorp", "ManageEngine"]),
