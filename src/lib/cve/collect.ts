@@ -177,6 +177,8 @@ export type CollectorDiag = {
   fail: "none" | ReleaseFailure;
   entries: number;
   bytes: number;
+  /** Records skipped as unusable: not JSON, not a valid record, or one that threw. */
+  bad: number;
 };
 
 /** Built from a fresh object in key order, so no other field can ride along. */
@@ -189,6 +191,7 @@ export function formatCollectorLine(d: CollectorDiag): string {
     fail: d.fail,
     entries: d.entries,
     bytes: d.bytes,
+    bad: d.bad,
   });
 }
 
@@ -272,24 +275,27 @@ async function runWritable(store: Store, now: number, deps: CollectDeps, diag: C
   const observedAt = (published: number) => Math.min(Math.max(used.cut, published), now);
   const inWindow = (published: number | null): published is number => published !== null && dayKey(published) >= oldest;
   for (const [id, bytes] of read.files) {
-    let json: unknown;
+    // One bad record is skipped and counted; it must never fail the run, or the cursor never moves past it.
     try {
-      json = JSON.parse(new TextDecoder().decode(bytes));
+      const json: unknown = JSON.parse(new TextDecoder().decode(bytes));
+      const rec = parseRecord(json);
+      if (rec === null || rec.id !== id) {
+        diag.bad++;
+        continue;
+      }
+      const prev = rows.get(id);
+      if (rec.state === "REJECTED") {
+        // A rejection of a stored row withdraws it; a never-published one is no row at all (Q9).
+        if (prev !== undefined) rows.set(id, withdrawnRow(prev, rejectedReason(rec), canonicalHash(json)));
+        else if (inWindow(rec.datePublished)) rows.set(id, withdrawnRow(rejectedBase(rec, observedAt(rec.datePublished)), rejectedReason(rec), canonicalHash(json)));
+      } else if (prev !== undefined) {
+        // A re-touch changes only timestamps and so keeps its hash; a real change keeps the first observedAt.
+        if (prev.h !== canonicalHash(json)) rows.set(id, rowFromRecord(rec, prev.ob));
+      } else if (inWindow(rec.datePublished)) {
+        rows.set(id, rowFromRecord(rec, observedAt(rec.datePublished)));
+      }
     } catch {
-      continue;
-    }
-    const rec = parseRecord(json);
-    if (rec === null || rec.id !== id) continue;
-    const prev = rows.get(id);
-    if (rec.state === "REJECTED") {
-      // A rejection of a stored row withdraws it; a never-published one is no row at all (Q9).
-      if (prev !== undefined) rows.set(id, withdrawnRow(prev, rejectedReason(rec), canonicalHash(json)));
-      else if (inWindow(rec.datePublished)) rows.set(id, withdrawnRow(rejectedBase(rec, observedAt(rec.datePublished)), rejectedReason(rec), canonicalHash(json)));
-    } else if (prev !== undefined) {
-      // A re-touch changes only timestamps and so keeps its hash; a real change keeps the first observedAt.
-      if (prev.h !== canonicalHash(json)) rows.set(id, rowFromRecord(rec, prev.ob));
-    } else if (inWindow(rec.datePublished)) {
-      rows.set(id, rowFromRecord(rec, observedAt(rec.datePublished)));
+      diag.bad++;
     }
   }
 
@@ -379,7 +385,7 @@ export async function collectCves(store: Store, now: number, deps: CollectDeps =
   const preview = env.VERCEL_ENV === "preview";
   if (!preview && !store.writable) return unavailableCveStatus(now);
   const emit = deps.emit ?? ((line: string) => console.info(line));
-  const diag: CollectorDiag = { kind: "none", hour: -1, ageMin: 0, http: "none", fail: "none", entries: 0, bytes: 0 };
+  const diag: CollectorDiag = { kind: "none", hour: -1, ageMin: 0, http: "none", fail: "none", entries: 0, bytes: 0, bad: 0 };
   let status = unavailableCveStatus(now);
   const commands0 = store.commands();
   try {
