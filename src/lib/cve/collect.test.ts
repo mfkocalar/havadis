@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { strToU8, zipSync } from "fflate";
 import { NULL_STORE, type Store } from "../state/store.ts";
 import { memoryStore } from "../../../test/fixtures/memoryStore.ts";
-import { KV_CVE_CURSOR_KEY, KV_CVE_EPSS_CHECK_KEY, KV_CVE_EPSS_KEY, KV_EPSS_KEY, KV_KEV_KEY, kvCveDayKey } from "../state/kv.ts";
-import type { CollectorWrite } from "../state/store.ts";
+import { KV_CVE_CURSOR_KEY, KV_CVE_EPSS_CHECK_KEY, KV_CVE_EPSS_KEY, KV_EPSS_KEY, KV_KEV_CHECK_KEY, KV_KEV_KEY, kvCveDayKey } from "../state/kv.ts";
+import { serializeCheckRecord, type CollectorWrite } from "../state/store.ts";
 import { epssBulkFile } from "../../../test/fixtures/enrichmentServer.ts";
 import { collectCves, parseCursor, serializeCursor, type CollectDeps, type Cursor } from "./collect.ts";
 import { parseDayBlob } from "./record.ts";
@@ -383,6 +383,22 @@ test("KEV: a listed id gets its dateAdded, an unlisted one 0; a missing or unrea
     await go(x, NOW, { [tagOf(15)]: zip });
     assert.deepEqual(rowsOf(x).map((r) => r.kv), [expected, expected], String(stored));
   }
+});
+
+test("KEV: a stale copy keeps listed ids and leaves unlisted ones out; its age is the last successful check, as kevHealth reads it (D-31)", async () => {
+  const zip = zipRecords([record("CVE-2026-1001", at(14)), record("CVE-2026-1002", at(14))]);
+  const old = JSON.parse(kevRecord({ "CVE-2026-1001": "2026-12-02" })) as { map: { fetchedAt: string } };
+  old.map.fetchedAt = iso(NOW - 73 * 3_600_000);
+  const stale = world();
+  stale.mem.kv.set(KV_KEV_KEY, JSON.stringify(old));
+  await go(stale, NOW, { [tagOf(15)]: zip });
+  assert.deepEqual(rowsOf(stale).map((r) => r.kv), ["2026-12-02", undefined]);
+  // A 304 never moves map.fetchedAt; the check record's checkedAt is the last successful check.
+  const confirmed = world();
+  confirmed.mem.kv.set(KV_KEV_KEY, JSON.stringify(old));
+  confirmed.mem.kv.set(KV_KEV_CHECK_KEY, serializeCheckRecord({ v: 1, checkedAt: NOW - 3_600_000, nextAt: NOW + 3_600_000 }));
+  await go(confirmed, NOW, { [tagOf(15)]: zip });
+  assert.deepEqual(rowsOf(confirmed).map((r) => r.kv), ["2026-12-02", 0]);
 });
 
 test("EPSS: with no collector record it downloads once, stores under the collector keys and decorates rows", async () => {
