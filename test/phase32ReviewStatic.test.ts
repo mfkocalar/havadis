@@ -30,3 +30,22 @@ test("UI-1: the failed-day lines stay visible in the results box", () => {
   assert.match(box, /failedDays\.map\(\(day\) => <p /);
   assert.match(box, /could not be loaded/);
 });
+
+const FILTERS = read("src/app/advisories/AdvisoryFilters.tsx");
+const handler = (src: string, label: string) => {
+  const at = src.indexOf(`>${label}</button>`);
+  assert.ok(at > 0, `${label} button exists`);
+  return src.slice(src.lastIndexOf("<button", at), at);
+};
+
+test("UI-2: a reset moves focus to the first filter control, from the filter Reset and from the empty-state Reset that unmounts", () => {
+  assert.match(FILTERS, /export function focusFirstFilter\(/);
+  assert.match(handler(FILTERS, "Reset filters").replace(/\s+/g, " "), /onClick=\{\(\) => \{[^}]*setAdvisoryFilters\(DEFAULT_ADVISORY_FILTERS\);[^}]*focusFirstFilter\(\)/);
+  assert.match(handler(LIST, "Reset filters"), /focusFirstFilter\(\)/);
+  assert.match(LIST, /import \{[^}]*\bfocusFirstFilter\b[^}]*\} from "\.\/AdvisoryFilters"/);
+});
+
+test("UI-2: when the filter groups are collapsed (below md) the focus target is the Filters button", () => {
+  assert.match(FILTERS, /id="advisory-filters-toggle"/);
+  assert.match(FILTERS, /getElementById\("advisory-filters-toggle"\)/);
+});
