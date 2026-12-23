@@ -381,3 +381,44 @@ test("a 304 is returned as-is: one request, the Location header is never read (P
     assert.equal(locationReads, 0, "a 304 carries no Location and must not be inspected for one");
   });
 });
+
+// --- Opt-in redirect allowlist (CVE-06, T-32-01), via a deterministic mocked fetch ---
+
+const ASSET_HOST = "release-assets.githubusercontent.com";
+const ALLOW = { allowedRedirectHosts: [ASSET_HOST] };
+
+function redirectTo(location: string) {
+  return mockFetchSequence([() => new Response(null, { status: 302, headers: { location } })]);
+}
+
+test("an allowlisted redirect host is followed", async () => {
+  await withMockFetch(
+    mockFetchSequence([
+      () => new Response(null, { status: 302, headers: { location: `https://${ASSET_HOST}/a?sig=x` } }),
+      () => new Response("ok", { status: 200 }),
+    ]),
+    async () => {
+      const res = await fetchWithValidatedRedirect("https://github.com/x/y.zip", {}, ALLOW);
+      assert.equal(res.status, 200);
+    }
+  );
+});
+
+for (const [label, location, pattern] of [
+  ["a subdomain of the allowed host", `https://evil.${ASSET_HOST}/a`, /host mismatch/],
+  ["the allowed host as a prefix of a longer domain", `https://${ASSET_HOST}.evil.net/a`, /host mismatch/],
+  ["the allowed host with a port", `https://${ASSET_HOST}:8443/a`, /host mismatch/],
+  ["a non-https target on the allowed host", `http://${ASSET_HOST}/a`, /non-HTTPS/],
+] as const) {
+  test(`with an allowlist, ${label} is still rejected`, async () => {
+    await withMockFetch(redirectTo(location), async () => {
+      await assert.rejects(() => fetchWithValidatedRedirect("https://github.com/x/y.zip", {}, ALLOW), pattern);
+    });
+  });
+}
+
+test("without an allowlist the same cross-host redirect is rejected (default unchanged)", async () => {
+  await withMockFetch(redirectTo(`https://${ASSET_HOST}/a?sig=x`), async () => {
+    await assert.rejects(() => fetchWithValidatedRedirect("https://github.com/x/y.zip"), /host mismatch/);
+  });
+});

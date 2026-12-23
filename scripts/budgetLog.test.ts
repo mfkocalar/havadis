@@ -361,6 +361,13 @@ test("renderTable has a cve row after epss that counts cve lines (D-10)", () => 
   assert.ok(out[cve].startsWith("| cve | 1.0 | 1/0 |"), out[cve]);
 });
 
+test("renderTable has a vcve row right after the cve row (CVE-06)", () => {
+  const out = renderTable(fullDay([brow("vcve", 0, "v1", { n: 1197, bytes: 9249805 })]), SHARE_OPTS).split("\n");
+  const vcve = out.findIndex((l) => l.startsWith("| vcve |"));
+  assert.equal(vcve, out.findIndex((l) => l.startsWith("| cve |")) + 1);
+  assert.ok(out[vcve].startsWith("| vcve | 1.0 | 1/0 |"), out[vcve]);
+});
+
 test("the Upstash row is NOT-MEASURED while every kvCmd is 0 and never reads OK", () => {
   const rows = fullDay([brow("edition", 0, "e1"), brow("kev", 0, "k1")]);
   const opts = { allot: { rcWrites: 200000, rcReads: 1000000, kv: 500000, cpuS: 14400 } };

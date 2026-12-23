@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { strToU8, zipSync } from "fflate";
 import { NULL_STORE, type Store } from "../state/store.ts";
 import { collectCves } from "./collect.ts";
+import type { fetchWithValidatedRedirect } from "../pipeline/fetchWithValidatedRedirect.ts";
 
 const WRITABLE: Store = { ...NULL_STORE, writable: true };
 // 2026-12-23T15:25:00Z: the newest expected hour is 15:00Z.
@@ -45,4 +46,65 @@ test("tracer: one regeneration reads the newest hourly zip through the allowlist
 
   assert.equal(lines.length, 2);
   for (const l of lines) assert.doesNotMatch(l, /SECRET|https:\/\/|sig=/, "no URL or signature in a log line");
+});
+
+// --- closed outcomes, with an injected fetcher ------------------------------------
+
+type Fetcher = typeof fetchWithValidatedRedirect;
+const DIAG_KEYS = ["kind", "hour", "ageMin", "http", "fail", "entries", "bytes"];
+const ONE_ZIP = () => Buffer.from(zipOf(["deltaCves/CVE-2099-0001.json"]));
+
+async function run(
+  responses: Array<() => Response | Promise<never>>,
+  over: { store?: Store; env?: Record<string, string | undefined> } = {}
+) {
+  const urls: string[] = [];
+  const fetcher = (async (url: string) => {
+    urls.push(url);
+    return responses[Math.min(urls.length - 1, responses.length - 1)]();
+  }) as Fetcher;
+  const lines: string[] = [];
+  await collectCves(over.store ?? WRITABLE, NOW, { fetcher, env: over.env ?? {}, emit: (l) => lines.push(l) });
+  const budget = lines.filter((l) => l.startsWith("budget ")).map((l) => JSON.parse(l.slice(7)) as Record<string, number | string>);
+  const diag = lines.filter((l) => l.startsWith("vcve ")).map((l) => JSON.parse(l.slice(5)) as Record<string, number | string>);
+  for (const l of lines) assert.doesNotMatch(l, /https?:|sig=|jwt=|Rejected/, "no URL, signature or error text in a log line");
+  for (const d of diag) assert.deepEqual(Object.keys(d), DIAG_KEYS);
+  return { urls, lines, budget, diag };
+}
+
+test("a store that is not writable outside preview makes no request and logs nothing", async () => {
+  const r = await run([() => new Response(ONE_ZIP())], { store: NULL_STORE, env: {} });
+  assert.deepEqual([r.urls.length, r.lines.length], [0, 0]);
+});
+
+test("a preview deployment reads even with a store that is not writable", async () => {
+  const r = await run([() => new Response(ONE_ZIP())], { store: NULL_STORE, env: { VERCEL_ENV: "preview" } });
+  assert.equal(r.urls.length, 1);
+  assert.equal(r.diag[0].http, "ok");
+});
+
+test("a 404 for the newest hour falls back to the hour before, then stops", async () => {
+  const r = await run([() => new Response(null, { status: 404 }), () => new Response(ONE_ZIP())]);
+  assert.equal(r.urls.length, 2);
+  assert.ok(r.urls[0].includes("cve_2026-12-23_1500Z") && r.urls[1].includes("cve_2026-12-23_1400Z"));
+  assert.deepEqual([r.diag[0].http, r.diag[0].hour, r.diag[0].fail, r.diag[0].entries], ["ok", 14, "none", 1]);
+});
+
+test("both hours 404: two requests, a healthy budget line with n 0 and http 404", async () => {
+  const r = await run([() => new Response(null, { status: 404 })]);
+  assert.equal(r.urls.length, 2);
+  assert.deepEqual([r.budget[0].ok, r.budget[0].n], [1, 0]);
+  assert.deepEqual([r.diag[0].http, r.diag[0].fail], ["404", "none"]);
+});
+
+test("a failed read stops after one request, reports ok 0 and the failure kind", async () => {
+  const r = await run([() => new Response("no", { status: 500 })]);
+  assert.equal(r.urls.length, 1);
+  assert.equal(r.budget[0].ok, 0);
+  assert.deepEqual([r.diag[0].http, r.diag[0].fail], ["other", "http"]);
+});
+
+test("a rejected redirect is reported by kind only, never by its message", async () => {
+  const r = await run([() => Promise.reject(new Error("Rejected redirect: host mismatch (https://x?sig=1 !== y)"))]);
+  assert.equal(r.diag[0].fail, "redirect");
 });

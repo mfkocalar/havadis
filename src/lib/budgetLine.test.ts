@@ -33,6 +33,7 @@ const PRODUCERS: BudgetLine[] = [
   { ...BASE, p: "ssvc", n: 1, bytes: 90, st: "assessed" },
   { ...BASE, p: "epss", n: 120, bytes: 40000, rcW: 3 },
   { ...BASE, p: "cve", n: 100, bytes: 31000, rcW: 0 },
+  { ...BASE, p: "vcve", n: 1197, bytes: 9249805, rcW: 0, rcR: 0 },
   { ...BASE, p: "render", n: 120, bytes: 0, rcW: 0, rcR: 19 },
 ];
 
