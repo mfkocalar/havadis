@@ -108,3 +108,48 @@ test("a rejected redirect is reported by kind only, never by its message", async
   const r = await run([() => Promise.reject(new Error("Rejected redirect: host mismatch (https://x?sig=1 !== y)"))]);
   assert.equal(r.diag[0].fail, "redirect");
 });
+
+// --- preview-only probe tag (D-06) -------------------------------------------------
+
+const EOD_TAG = "cve_2026-12-15_at_end_of_day";
+
+test("probe: a preview with a valid tag reads exactly that release once and reports its kind", async () => {
+  const r = await run([() => new Response(ONE_ZIP())], {
+    store: NULL_STORE,
+    env: { VERCEL_ENV: "preview", HAVADIS_CVE_PROBE_TAG: EOD_TAG },
+  });
+  assert.equal(r.urls.length, 1);
+  assert.ok(r.urls[0].endsWith("/cve_2026-12-15_at_end_of_day/2026-12-15_delta_CVEs_at_end_of_day.zip"));
+  assert.deepEqual([r.diag[0].kind, r.diag[0].hour, r.diag[0].http], ["eod", -1, "ok"]);
+});
+
+test("probe: the variable is ignored in production, even with a writable store", async () => {
+  const r = await run([() => new Response(ONE_ZIP())], { env: { VERCEL_ENV: "production", HAVADIS_CVE_PROBE_TAG: EOD_TAG } });
+  assert.ok(r.urls[0].includes("cve_2026-12-23_1500Z"));
+  assert.equal(r.diag[0].kind, "hour");
+});
+
+test("probe: a preview ignores a traversal path or an absolute URL and falls back to hourly tags", async () => {
+  for (const bad of [`${EOD_TAG}/../../x`, "https://evil.test/x"]) {
+    const r = await run([() => new Response(ONE_ZIP())], {
+      store: NULL_STORE,
+      env: { VERCEL_ENV: "preview", HAVADIS_CVE_PROBE_TAG: bad },
+    });
+    assert.ok(r.urls[0].includes("cve_2026-12-23_1500Z"), bad);
+    assert.ok(r.urls.every((u) => !u.includes("evil")), bad);
+  }
+});
+
+test("probe: no case writes to a store", async () => {
+  let writes = 0;
+  const counting = new Proxy(WRITABLE, {
+    get(target, prop, receiver) {
+      const v = Reflect.get(target, prop, receiver);
+      return typeof v === "function" ? (...a: unknown[]) => { writes++; return v.apply(target, a); } : v;
+    },
+  });
+  for (const env of [{ VERCEL_ENV: "preview", HAVADIS_CVE_PROBE_TAG: EOD_TAG }, { VERCEL_ENV: "production", HAVADIS_CVE_PROBE_TAG: EOD_TAG }]) {
+    await run([() => new Response(ONE_ZIP())], { store: counting, env });
+  }
+  assert.equal(writes, 0);
+});

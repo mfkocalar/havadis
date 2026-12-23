@@ -1,7 +1,7 @@
 import { withBudgetLine } from "../budgetLine.ts";
 import type { fetchWithValidatedRedirect } from "../pipeline/fetchWithValidatedRedirect.ts";
 import type { Store } from "../state/store.ts";
-import { expectedHourTags, readRelease, type ReleaseFailure, type ReleaseRead, type ZipCaps } from "./release.ts";
+import { expectedHourTags, parseTag, readRelease, type ReleaseFailure, type ReleaseRead, type ZipCaps } from "./release.ts";
 
 /**
  * The cvelistV5 collector for one edition regeneration (CVE-06). This plan
@@ -10,6 +10,9 @@ import { expectedHourTags, readRelease, type ReleaseFailure, type ReleaseRead, t
  * URL or error text (the signed asset URL carries `sig` and `jwt`), and holds
  * no module-level mutable state, so concurrent regenerations cannot interfere.
  */
+
+/** Preview-only (D-06): names one release to read instead of the newest hours. */
+export const CVE_PROBE_TAG_ENV = "HAVADIS_CVE_PROBE_TAG";
 
 export type CollectDeps = {
   fetcher?: typeof fetchWithValidatedRedirect;
@@ -57,9 +60,11 @@ export async function collectCves(store: Store, now: number, deps: CollectDeps =
       "vcve",
       async () => {
         let read: ReleaseRead = { status: "missing" };
-        for (const t of expectedHourTags(now)) {
+        // The raw value never reaches a URL: only a tag that parseTag accepts is used.
+        const probe = env.VERCEL_ENV === "preview" ? parseTag(env[CVE_PROBE_TAG_ENV] ?? "") : null;
+        for (const t of probe ? [probe] : expectedHourTags(now)) {
           diag.kind = t.kind;
-          diag.hour = new Date(t.cut).getUTCHours();
+          diag.hour = t.kind === "eod" ? -1 : new Date(t.cut).getUTCHours();
           diag.ageMin = Math.floor((now - t.cut) / 60_000);
           read = await readRelease(t, deps);
           if (read.status !== "missing") break;
