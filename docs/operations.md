@@ -28,7 +28,7 @@ Failure policy, one sentence each. Edition: the last good edition is kept, and a
 | Route | Data and checks |
 | --- | --- |
 | `/` | Latest sorts by publication time. Check that the lead still follows priority. Morning Briefing and What Changed use browser state. |
-| `/advisories` | First-party bulletins use the [vendor registry](../src/lib/vendors.ts) before clustering. Check vendor selection across reloads. |
+| `/advisories` | CVE rows load from `/advisories/cves/[day]` (CDN-cached); the vendor table is `src/lib/cve/vendors.ts`. Check vendor selection and filters across reloads. |
 | `/archive/3d`, `/archive/7d` | Statically generated ranges combine current stories with older items from the same snapshot. Check that no known cluster member appears twice. |
 | `/sources` | Feed health reflects the available source records. Unknown is expected on ordinary previews. |
 | `/feeds`, `/about` | Feed directory and reader documentation. The XML and JSON endpoints serve the current edition. |
@@ -144,6 +144,25 @@ The flags apply to the one deployment only. Both `vcve` lines should show `fail 
 
 `CVE_LAG_THRESHOLD_MS` (`src/lib/cve/release.ts`) is 10,800,000 ms (3 hours), the plan default. Basis: no preview `ageMin` was measured (D-06 skipped), so it is not derived from a measurement. The floor is 9,000,000 ms (2.5 hours, from the RESEARCH publish-lag data: an hourly release appears 18 to 53 minutes after its hour). Re-derive it from a measured hourly `ageMin` plus 90 minutes if a preview run is done later.
 
+### Coverage comparison before the vendor feeds were retired
+
+On 2026-12-23 the 12 vendor advisory feeds (the ones the CVE rows replace) were compared with the CVE List for the items dated 2026-12-09 to 2026-12-23: 151 items. Each CVE id in an item was looked up in the public cvelistV5 `main` branch and run through the production record parser and vendor mapping. This was a 14-day comparison against cvelistV5 as it stood that day. It is not a production measurement and not a record of what the collector stored or showed.
+
+- **Items:** 88 first-party items with CVE ids from 9 feeds (85 distinct advisories; Siemens revises the same advisory several times). Ivanti and Splunk had no item in the window, so they show nothing either way. The ZDI feed (third party) had 63 items: 2 had no CVE id yet, and 18 named CVEs the CVE List had not published.
+- **No CVE-free notice** appeared among the first-party items.
+- **Multi-CVE advisories** were fully covered where the CVEs are the publisher's own (Chrome 236 CVEs, Node.js 25, Jenkins 18, GitLab 30, most of AWS).
+- **Timing:** the largest delay from the publisher's item to the CVE's publication was 22 hours (GitLab); none exceeded 24 hours.
+- **Fixed in this phase:** Cisco, Fortinet and Siemens records link their own advisory page without a tag, so rows lost that link (0 of 28 such items had one); a link on the publisher's own advisory host is now kept when the assigning CNA owns the vendor (28 of 28 on a re-run). AWS records that name FreeRTOS now map to aws, which moved one AWS advisory out of the gaps below.
+
+#### Accepted coverage gaps
+
+15 of the 85 distinct advisories had no CVE under their publisher's own vendor key (16 before the FreeRTOS alias above). They fall into two gaps, accepted by the maintainer on 2026-12-23:
+
+1. **A critical patch whose only CVE sits in a third-party component that never names the vendor.** GitLab's critical patch release of 2026-12-15 fixes only CVE-2026-151084 (ExifTool, assigned by CPANSec); that record names no vendor, so the row is under Unmapped and a reader following GitLab does not see it.
+2. **Vendor impact notices for third-party CVEs.** Palo Alto, Cisco, AWS and Siemens publish notices saying their products are affected by nginx, PHP, Java, IIS and similar CVEs (the other 14: Palo Alto 4, Cisco 3, AWS 2, Siemens 4, and one Fortinet notice about an OpenSSH CVE assigned by mitre). The CVEs appear under the owning vendors, but the statement that the publisher is affected is not in any CVE record and is lost.
+
+Neither is fixable from CVE records alone. Rows carry no fix or workaround text, only the reference links.
+
 ### Stored rows and the cursor
 
 Production regenerations store what the collector reads in Upstash, on its own client with a 5 s timeout (the history client keeps 1.5 s). Previews, CI, fixture and local builds never write: only a writable (production) store receives collector writes.
@@ -164,26 +183,34 @@ Two concurrent regenerations that read different releases both end with the newe
 
 `src/lib/cve/budget.test.ts` runs the real collector on the recorded 2026-12-08 records (`test/fixtures/cve/`, attribution in its README) and prints one `cve-budget` line. This fixture replaces the 2026-12-05 stand-in for the CVE side of the D-19 re-run. Locally (Node 26.3.1, Apple silicon), 2026-12-23:
 
-    cve-budget {"rows":2755,"blobBytes":335316,"responseBytes":2172244,"largestWrite":335316,"cmdFirst":6,"cmdReplay":3,"cpuMs":368,"statusBytes":1782,"statusBytesMax":10794,"kvMonth":69015,"bandwidthMonth":2691896000,"windowDays":7,"maxWindowDays":20}
+    cve-budget {"rows":2755,"blobBytes":356784,"responseBytes":2173771,"allRowsKeys":{"response2":2251313,"response3":2276108,"response64":3802378,"blob2":358544,"blob3":359136,"blob64":397868},"largestWrite":356784,"cmdFirst":6,"cmdReplay":3,"cpuMs":369,"statusBytes":1782,"statusBytesMax":10794,"kvMonth":69015,"bandwidthMonth":2820704000,"windowDays":7,"maxWindowDays":18}
 
 | Meter | Figure | Limit |
 |-------|--------|-------|
 | Rows for the day | 2,755 (2,752 new, 3 re-touches inside the window; 297 older re-touches are not rows) | none |
-| Day blob in Upstash | 335,316 bytes | 10,000,000 per request |
-| Day response to the browser | 2,172,244 bytes | 4,500,000 (function response) |
+| Day blob in Upstash | 356,784 bytes | 10,000,000 per request |
+| Day response to the browser | 2,173,771 bytes (3.80 MB if every row had 64 vendor keys) | 4,500,000 (function response) |
 | Commands, first run | 6 (2 reads, blob, EPSS record, EPSS check, cursor) | |
 | Commands, replay | 3 (2 reads, cursor) | |
-| Collector CPU, one run | 368 ms | 1,500 ms |
+| Collector CPU, one run | 369 ms | 1,500 ms |
 | ISR writes | 0 | the edition grows only by the status object |
 | Status object | 1,782 bytes on this day, 10,794 bytes if every one of the 505 vendors had rows | 8,192 (one write unit) |
 | Commands a month | 69,015 (Phase 31's 16 per regeneration, a cursor read on each, and 750 release reads at 6) | 300,000 tripwire |
-| Bandwidth a month | 2.69 GB (Phase 31's 680 MB, then 750 reads of the 7 window blobs at the Patch Tuesday size, and 750 blob writes) | 6 GB tripwire |
+| Bandwidth a month | 2.82 GB (Phase 31's 680 MB, then 750 reads of the 7 window blobs at the Patch Tuesday size, and 750 blob writes) | 6 GB tripwire |
 
 The CPU figure leaves out the real EPSS file scan (about 130 ms, once a day), which the test replaces with a five-row file. The status object is the one place the figure is a fixture day: a week in which most of the 505 vendors have rows passes one write unit and stays under two, which the test also asserts. The edition entry has 108 KB of headroom.
 
+### Fail-closed behaviour
+
+The collector and the day route refuse to guess. These are expected stops, not bugs:
+
+- **A stored day blob that does not parse** fails every run until the blob's 9-day TTL ends or someone deletes the key `prod:v1:v:j:<YYYYMMDD>`. Rebuilding it would drop its rows and their observed times.
+- **A day over the 8 MiB blob cap** fails (`fail "cap"`) until that day leaves the 7-day window.
+- **A day response over 4.5 MB** is answered by the day route with a 500 and `too-large`.
+
 ### Window length
 
-`CVE_WINDOW_DAYS` is 7 (D-12). The bandwidth tripwire allows at most 20 days with every read at the Patch Tuesday size, so 7 is confirmed and a change needs only the constant. The commands and the response size do not depend on it: a response is one day.
+`CVE_WINDOW_DAYS` is 7 (D-12). The bandwidth tripwire allows at most 18 days with every read at the Patch Tuesday size, so 7 is confirmed and a change needs only the constant. The commands and the response size do not depend on it: a response is one day.
 
 ## Development
 
