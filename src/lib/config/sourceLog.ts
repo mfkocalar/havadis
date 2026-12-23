@@ -425,6 +425,19 @@ export const REMOVED_SOURCES: readonly RemovedSource[] = [
     removedAt: "2026-12-23",
     reason: "Product or marketing weight, or overlaps the kept research set.",
   },
+  // Phase 32 D-21 swap: a candidate that passed its probe replaces one kept feed, in the order risky-business, citizen-lab, dfir-report.
+  {
+    id: "risky-business",
+    name: "Risky Business News",
+    removedAt: "2026-12-23",
+    reason: "Replaced by VulnCheck in the Phase 32 source swap.",
+  },
+  {
+    id: "citizen-lab",
+    name: "Citizen Lab",
+    removedAt: "2026-12-23",
+    reason: "Replaced by GreyNoise in the Phase 32 source swap.",
+  },
 ];
 
 /** Why a feed is not configured; the page prints `GAP_REASON_LABEL[code]`. */
@@ -493,6 +506,8 @@ export const COVERAGE_GAPS: readonly CoverageGap[] = [
   { id: "wired-security", name: "WIRED Security", reason: "mixed-feed" },
   // rapid7-blog (https://www.rapid7.com/rss.xml): mixed feed. rapid7-emergent-threats already carries its security posts through a tag feed (D-05 cut; not probed).
   { id: "rapid7-blog", name: "Rapid7 Blog", reason: "mixed-feed" },
+  // Phase 32 D-21 swap candidate 3 (shadowserver, https://www.shadowserver.org/): no feed. Probes of 2026-12-23: /feed/, /rss.xml, /news/feed/, /news-insights/feed/, /blog/rss.xml and /what-we-do/network-reporting/feed/ all answer 404 (text/html), and the home page links no feed (RESEARCH A8). Its swap partner dfir-report stays enabled.
+  { id: "shadowserver", name: "Shadowserver", reason: "no-feed" },
   // Phase 32 accepted gaps, from the 14-day comparison of the 12 advisory feeds with cvelistV5 (2026-12-09 to 2026-12-23; not production evidence; maintainer decision 2026-12-23, plan 32-09). Both follow from retiring the per-vendor feeds.
   // A: the GitLab Critical Patch Release of 2026-12-15. Its only CVE, CVE-2026-151084 (ExifTool), was assigned by CPANSec and names no vendor, so the row sits under Unmapped.
   { id: "gitlab-unnamed-cve-patches", name: "GitLab patches whose only CVE names no vendor", reason: "not-in-cve" },

@@ -459,25 +459,6 @@ export const SOURCES: SourceConfig[] = [
     family: "dfir-report",
     url: "https://thedfirreport.com/feed/",
   }),
-  // Citizen Lab (Phase 7.1 SRC-07), an independent research group, so research type (D-06). Probed 2026-10-31 from a laptop: 200, 26,203 bytes, 10 items,
-  // newestAgeHours 79.7, inWindow 0.
-  // Laptop probe through the probe harness 2026-11-02: httpStatus 200, application/rss+xml; charset=UTF-8, 26,203 bytes, rawItems 10, datedItems 10, normalizedItems 10, newestAgeHours 116.9, inWindow 0, maxPerWindow 2.
-  // Netlify-egress probe 2026-11-02 (Netlify deploy, Next server function): httpStatus 200, application/rss+xml; charset=UTF-8, 26,203 bytes, rawItems 10, datedItems 10, normalizedItems 10, newestAgeHours 117.6, inWindow 0, maxPerWindow 2.
-  defineSource({
-    id: "citizen-lab",
-    name: "Citizen Lab",
-    tier: "Security Research",
-    sourceType: "research",
-    lang: "en",
-    publisher: "The Citizen Lab",
-    homepage: "https://citizenlab.ca/",
-    protocol: "rss",
-    region: "global",
-    addedAt: "2026-11-02",
-    verifiedAt: "2026-11-02",
-    family: "citizen-lab",
-    url: "https://citizenlab.ca/feed/",
-  }),
   // Huntress Blog (Phase 7.1 SRC-07), Huntress's threat-research and product blog, so vendor type (D-06).
   // D-14: no security-only feed; title include evaluated 2026-11-02 on 40 titles, in-sample precision 0.74, recall 0.88.
   // Items carry no category element, so no label feed exists; the pattern keeps research posts and drops product, compliance and trend posts.
@@ -611,28 +592,6 @@ export const SOURCES: SourceConfig[] = [
     family: "watchtowr",
     url: "https://labs.watchtowr.com/rss/",
   }),
-  // Risky Business News (Phase 24 SRC-16 wave A): news type (news roundup, closest to hacker-news and the-record), Threat Intelligence tier.
-  // Vercel-egress probe 2026-12-01 (preview, fetchWithValidatedRedirect): final URL https://risky.biz/feeds/risky-business-news/, 200, application/xml, 183,670 bytes, 100 items, 100 dated, newestAgeHours 23.5, medianGapDays 1, maxPerWindow 3.
-  // Robots 2026-12-01: 404 robots.txt, no restriction. Terms 2026-12-01: no terms page found; silence passes (D-04).
-  // D-07: titleExclude, sample 50 titles, dropped 7 Sponsored, kept 43.
-  defineSource({
-    id: "risky-business",
-    name: "Risky Business News",
-    tier: "Threat Intelligence",
-    sourceType: "news",
-    lang: "en",
-    publisher: "Risky Business Media",
-    homepage: "https://risky.biz/",
-    protocol: "rss",
-    region: "global",
-    addedAt: "2026-12-01",
-    verifiedAt: "2026-12-01",
-    termsCheckedAt: "2026-12-01",
-    family: "risky-business",
-    url: "https://risky.biz/feeds/risky-business-news/",
-    titleExclude: /^Sponsored:/,
-    relation: "rewriter", // D-16: news roundup; most sample items re-report others' disclosures (Risky Bulletin)
-  }),
   // CyberScoop (Phase 24 SRC-16 wave A): news type (policy and government cyber news, closest to the-record), Threat Intelligence tier.
   // Vercel-egress probe 2026-12-01 (preview, fetchWithValidatedRedirect): final URL https://cyberscoop.com/feed/, 200, application/rss+xml; charset=UTF-8, 58,280 bytes, 10 items, 10 dated, newestAgeHours 2.8, medianGapDays 0, maxPerWindow 6.
   // Robots 2026-12-01: allowed, no rule for the feed path (200 robots.txt). Terms 2026-12-01: no terms page found; silence passes (D-04).
@@ -696,6 +655,48 @@ export const SOURCES: SourceConfig[] = [
     url: "https://securityaffairs.com/feed",
     maxItems: 5,
     relation: "rewriter", // D-16: items mostly re-report CISA, vendor and other-outlet disclosures
+  }),
+  // VulnCheck (Phase 32 SRC-22, D-21 swap candidate 1): vendor type (vendor convention), Threat Intelligence tier. Replaces risky-business.
+  // Local-egress probe through fetchFeed (2026-12-23): ok, final URL https://www.vulncheck.com/feed/blog/atom.xml (no redirect), 200, application/xml, 198,218 bytes, 225 items, 225 dated, newestAgeHours 43.3, medianGapDays 5, maxPerWindow 7. Vercel-egress probe (D-21 step 3): pending, an end-of-phase check on the phase preview.
+  // Robots 2026-12-23: allowed (200 robots.txt, `User-agent: *` with an empty `Disallow:`). Terms 2026-12-23 (https://www.vulncheck.com/terms): a generic ban on crawling, scraping or spidering any part of the Site, with no aggregation or feed rule. The blog page advertises this Atom feed with rel="alternate", so only the feed is read, as syndication.
+  // On topic (read by hand, 30 newest titles): roughly three in four are exploit and vulnerability research, the rest company or product news; no filter.
+  // Cap: maxPerWindow 7, so maxItems 5 caps a busy day (D-13). Host: the www host, because vulncheck.com redirects to it and the fetcher rejects cross-host redirects.
+  defineSource({
+    id: "vulncheck",
+    name: "VulnCheck",
+    tier: "Threat Intelligence",
+    sourceType: "vendor",
+    lang: "en",
+    publisher: "VulnCheck",
+    homepage: "https://www.vulncheck.com/",
+    protocol: "atom",
+    region: "global",
+    addedAt: "2026-12-23",
+    verifiedAt: "2026-12-23",
+    termsCheckedAt: "2026-12-23",
+    family: "vulncheck",
+    url: "https://www.vulncheck.com/feed/blog/atom.xml",
+    maxItems: 5,
+  }),
+  // GreyNoise (Phase 32 SRC-22, D-21 swap candidate 2): vendor type (vendor convention), Threat Intelligence tier. Replaces citizen-lab.
+  // Local-egress probe through fetchFeed (2026-12-23): ok, final URL https://www.greynoise.io/blog/rss.xml (no redirect), 200, application/rss+xml; charset=utf-8, 91,069 bytes, 100 items, 100 dated, newestAgeHours 67.3, medianGapDays 6, maxPerWindow 4. Vercel-egress probe (D-21 step 3): pending, an end-of-phase check on the phase preview.
+  // Robots 2026-12-23: allowed (200 robots.txt, a sitemap line and no rule). Terms 2026-12-23 (https://www.greynoise.io/terms): a customer EULA for the platform; no scraping, aggregation or feed ban found. The blog page links this feed.
+  // On topic (read by hand, 30 newest titles): roughly half are threat reports, the rest product and company news; no filter (a titleInclude can be added later if the product posts crowd the page).
+  defineSource({
+    id: "greynoise",
+    name: "GreyNoise",
+    tier: "Threat Intelligence",
+    sourceType: "vendor",
+    lang: "en",
+    publisher: "GreyNoise Intelligence",
+    homepage: "https://www.greynoise.io/",
+    protocol: "rss",
+    region: "global",
+    addedAt: "2026-12-23",
+    verifiedAt: "2026-12-23",
+    termsCheckedAt: "2026-12-23",
+    family: "greynoise",
+    url: "https://www.greynoise.io/blog/rss.xml",
   }),
 ];
 

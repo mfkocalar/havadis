@@ -163,7 +163,6 @@ const EXPECTED_SOURCE_TYPE: Record<string, SourceType> = {
   sentinellabs: "vendor",
   "check-point-research": "vendor",
   "dfir-report": "research",
-  "citizen-lab": "research",
   huntress: "vendor",
   // Phase 7.1 D-22 trusted additions (SRC-08)
   "the-record": "news",
@@ -172,16 +171,18 @@ const EXPECTED_SOURCE_TYPE: Record<string, SourceType> = {
   volexity: "vendor",
   "watchtowr-labs": "vendor",
   // Phase 24 wave A (SRC-16)
-  "risky-business": "news",
   "cyberscoop": "news",
   "rapid7-emergent-threats": "vendor",
   // Phase 24 wave B (SRC-16)
   "security-affairs": "news",
+  // Phase 32 D-21 swap
+  vulncheck: "vendor",
+  greynoise: "vendor",
 };
 
 // Feeds whose live probe showed a batch-day flood and so carry maxItems (D-13).
 // Plans 07.1-03 and 07.1-06 extend this list as flood feeds are configured.
-const FLOOD_FEEDS: string[] = ["cccs", "cyberscoop", "security-affairs"];
+const FLOOD_FEEDS: string[] = ["cccs", "cyberscoop", "security-affairs", "vulncheck"];
 
 test("D-03 mapping: every source carries exactly the type the table assigns it", () => {
   assert.deepEqual(
@@ -424,20 +425,8 @@ test("every titleInclude keeps its on-topic sample titles and drops its marketin
 });
 
 // Phase 24 D-07: titleExclude cases, copied verbatim from the probe sample of 2026-12-01. Delete a row with the titleExclude it covers.
-const TITLE_EXCLUDE_CASES: Record<string, { keep: string[]; drop: string[] }> = {
-  "risky-business": {
-    keep: [
-      "Risky Bulletin: Hackers breach CIA OSINT system",
-      "Between Two Nerds: Learning to love China's hackers",
-      "Srsly Risky Biz: America needs homegrown open-weight models",
-    ],
-    drop: [
-      "Sponsored: Using ARTEX to pentest your own infrastructure",
-      "Sponsored: ENT on AI agents, the new type of insiders",
-      "Sponsored: The evolution of ASD's Essential Eight",
-    ],
-  },
-};
+// Phase 32 D-21 swapped out risky-business, the only source with a titleExclude, so no row is left. Add one with the next titleExclude.
+const TITLE_EXCLUDE_CASES: Record<string, { keep: string[]; drop: string[] }> = {};
 
 test("every titleExclude is anchored, stateless and linear (Phase 24 D-07)", () => {
   const hostile = "a ".repeat(50_000) + "x";
@@ -569,7 +558,6 @@ test("verifiedAt and addedAt are real calendar dates and addedAt is not after ve
 const EXPECTED_RELATIONS: Record<string, "rewriter"> = {
   "hacker-news": "rewriter",
   "help-net-security": "rewriter",
-  "risky-business": "rewriter",
   "security-affairs": "rewriter",
 };
 
@@ -605,9 +593,9 @@ test("every source added from 2026-12-01 carries a real termsCheckedAt on or aft
   }
 });
 
-test("the removed-source log has 64 entries (13 before Phase 32, plus the 51 cut) and the gap list 21 (19 before Phase 32, plus its two accepted CVE gaps), with ids unique across both and SOURCES", () => {
-  assert.equal(REMOVED_SOURCES.length, 64);
-  assert.equal(COVERAGE_GAPS.length, 21);
+test("the removed-source log has 66 entries (13 before Phase 32, plus the 51 cut and 2 swapped out) and the gap list 22 (19 before Phase 32, plus its two accepted CVE gaps and Shadowserver), with ids unique across both and SOURCES", () => {
+  assert.equal(REMOVED_SOURCES.length, 66);
+  assert.equal(COVERAGE_GAPS.length, 22);
   const ids = [...SOURCES.map((s) => s.id), ...REMOVED_SOURCES.map((r) => r.id), ...COVERAGE_GAPS.map((g) => g.id)];
   assert.equal(new Set(ids).size, ids.length, "a log id equals a live source id or another log id");
   for (const removed of REMOVED_SOURCES) {
@@ -818,4 +806,18 @@ test("the demoted sources are exactly the probe-measured ones, each at its expec
       assert.equal(Number(DEMOTED_REASON.exec(source.pollTierReason)?.[2]), expected.gapDays, `${source.id}: gap in reason`);
     }
   }
+});
+
+// Phase 32 SRC-22, D-21: the swap decided by probes. VulnCheck and GreyNoise passed and replaced risky-business and
+// citizen-lab; Shadowserver has no feed, so its partner dfir-report stays. Counts: 9 news, 4 CERT, 16 vendor plus research.
+test("the D-21 swap: two passing candidates in, their partners logged as replaced, Shadowserver a no-feed gap, 9 + 4 + 16 = 29", () => {
+  const count = (types: SourceType[]) => SOURCES.filter((s) => types.includes(s.sourceType)).length;
+  assert.deepEqual([count(["news"]), count(["cert"]), count(["vendor", "research"])], [9, 4, 16]);
+  for (const [added, name, partner] of [["vulncheck", "VulnCheck", "risky-business"], ["greynoise", "GreyNoise", "citizen-lab"]] as const) {
+    assert.ok(SOURCES.some((s) => s.id === added), `${added} must be enabled`);
+    assert.equal(REMOVED_SOURCES.find((r) => r.id === partner)?.reason, `Replaced by ${name} in the Phase 32 source swap.`);
+  }
+  assert.equal(SOURCES.find((s) => s.id === "vulncheck")?.url, "https://www.vulncheck.com/feed/blog/atom.xml", "the final www host, since the fetcher rejects a cross-host redirect");
+  assert.equal(COVERAGE_GAPS.find((g) => g.id === "shadowserver")?.reason, "no-feed");
+  assert.ok(SOURCES.some((s) => s.id === "dfir-report"), "dfir-report stays: no third candidate passed");
 });
