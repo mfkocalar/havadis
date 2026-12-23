@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { CVE_ID_SHAPE } from "../cveChips.ts";
 import { parseCvss } from "../enrichment/cveRecord.ts";
-import { CVE_ROW_CAPS, capText, orderRow, parseRow, type CveRow, type DayPayload } from "./row.ts";
+import { CVE_ROW_CAPS, capText, isSafeUrl, orderRow, parseRow, type CveRow, type DayPayload } from "./row.ts";
 import { cnaShortName, isOwnRecord, vendorKeyOf } from "./vendorMap.ts";
 
 /**
@@ -85,42 +85,111 @@ export function canonicalHash(json: unknown): string {
 
 export type StoredRow = CveRow & { h: string };
 
+const firstSentence = (s: string): string => /^.*?[.!?](?=\s|$)/.exec(s)?.[0] ?? s;
+
+/** The first entry of a `{lang, value}` list whose language is English ("en", "en-US"), cleaned. */
+function english(list: unknown): string {
+  if (!Array.isArray(list)) return "";
+  for (const x of list) {
+    if (!isObj(x)) continue;
+    const lang = own(x, "lang");
+    if (typeof lang === "string" && /^en(-|$)/i.test(lang)) return clean(own(x, "value"));
+  }
+  return "";
+}
+
+/** "1.0 to before 2.0", "7.4.0–7.4.5" or the bare version, for `affected` entries only; never normalised. */
+export function versionSummary(versions: unknown): string {
+  if (!Array.isArray(versions)) return "";
+  const parts: string[] = [];
+  for (const x of versions) {
+    if (!isObj(x) || own(x, "status") !== "affected") continue;
+    const version = clean(own(x, "version"));
+    if (version === "") continue;
+    const lt = clean(own(x, "lessThan"));
+    const lte = clean(own(x, "lessThanOrEqual"));
+    parts.push(lt !== "" ? `${version} to before ${lt}` : lte !== "" ? `${version}–${lte}` : version);
+  }
+  return capText(parts.join(", "), CVE_ROW_CAPS.versions);
+}
+
 type Base = { i: string; o: string; k: string; own: 0 | 1; ob: number };
 
-/** Task 1 fills the identity, title and score; the products, references and description come with the full rules. */
-export function rowFromRecord(rec: ParsedRecord, observedAt: number): StoredRow {
-  const cna = cnaOf(rec.json) ?? {};
-  const affected = Array.isArray(own(cna, "affected")) ? (own(cna, "affected") as unknown[]).filter(isObj) : [];
-  const vendors = affected.map((x) => {
-    const v = own(x, "vendor");
-    return typeof v === "string" ? v : undefined;
-  });
+function baseOf(rec: ParsedRecord, vendors: (string | undefined)[], observedAt: number): Base {
   const k = vendorKeyOf({ assignerOrgId: rec.assignerOrgId, affectedVendors: vendors });
-  const cvss = parseCvss(rec.json);
-  const base: Base = {
+  return {
     i: rec.id,
     o: cnaShortName(rec.assignerOrgId, rec.assignerShortName),
     k,
     own: isOwnRecord(k, rec.assignerOrgId) ? 1 : 0,
     ob: observedAt,
   };
+}
+
+/** A withdrawn row keeps the identity of the row it replaces (or of the rejected record) and nothing else. */
+export function withdrawnRow(base: Base, reason: string, hash: string): StoredRow {
+  const { i, o, k, own, ob } = base;
+  return { ...orderRow({ i, o, k, own, ob, w: 1, t: capText(firstSentence(reason), CVE_ROW_CAPS.title), d: "", a: [], an: 0, r: [], rn: 0, s: 0 }), h: hash };
+}
+
+/** The row of a REJECTED record that was never stored, with no vendor to read. */
+export function rejectedBase(rec: ParsedRecord, observedAt: number): Base {
+  return baseOf(rec, [], observedAt);
+}
+
+export function rejectedReason(rec: ParsedRecord): string {
+  const cna = cnaOf(rec.json);
+  return cna === null ? "" : english(own(cna, "rejectedReasons"));
+}
+
+export function rowFromRecord(rec: ParsedRecord, observedAt: number): StoredRow {
+  const cna = cnaOf(rec.json) ?? {};
+  const affected = Array.isArray(own(cna, "affected")) ? (own(cna, "affected") as unknown[]).filter(isObj) : [];
+  const vendorOf = (x: Record<string, unknown>) => {
+    const v = own(x, "vendor");
+    return typeof v === "string" ? v : undefined;
+  };
+  const base = baseOf(rec, affected.map(vendorOf), observedAt);
+
+  const description = english(own(cna, "descriptions"));
+  const title = clean(own(cna, "title")) || firstSentence(description);
+
+  const refs: [string, string][] = [];
+  let rn = 0;
+  const references = own(cna, "references");
+  for (const x of Array.isArray(references) ? references : []) {
+    if (!isObj(x)) continue;
+    const tags = own(x, "tags");
+    if (!Array.isArray(tags) || !tags.some((t) => t === "vendor-advisory" || t === "patch")) continue;
+    let href: string;
+    try {
+      href = new URL(String(own(x, "url"))).href;
+    } catch {
+      continue;
+    }
+    if (!isSafeUrl(href)) continue;
+    rn++;
+    if (refs.length < CVE_ROW_CAPS.refs) refs.push([capText(clean(own(x, "name")), CVE_ROW_CAPS.refName), href]);
+  }
+
+  const cvss = parseCvss(rec.json);
   const row = orderRow({
     ...base,
-    t: capText(clean(own(cna, "title")), CVE_ROW_CAPS.title),
-    d: "",
-    a: [],
-    an: 0,
-    r: [],
-    rn: 0,
+    t: capText(title, CVE_ROW_CAPS.title),
+    d: capText(description, CVE_ROW_CAPS.description),
+    ...(Array.from(description).length > CVE_ROW_CAPS.description ? { dc: 1 as const } : {}),
+    a: affected.slice(0, CVE_ROW_CAPS.affected).map((x) => [
+      capText(clean(own(x, "vendor")), CVE_ROW_CAPS.vendor),
+      capText(clean(own(x, "product")), CVE_ROW_CAPS.product),
+      versionSummary(own(x, "versions")),
+    ]),
+    an: affected.length,
+    r: refs,
+    rn,
     s: cvss.state === "scored" ? [cvss.score, cvss.version, cvss.source] : 0,
   });
   return { ...row, h: canonicalHash(rec.json) };
 }
-
-// RED stubs, replaced by the full rules in the GREEN commit.
-export const versionSummary = (_versions: unknown): string => "";
-export const withdrawnRow = (_base: Base, _reason: string, _hash: string): StoredRow =>
-  ({ i: "", o: "", k: "", own: 0, ob: 0, t: "", d: "", a: [], an: 0, r: [], rn: 0, s: 0, h: "" });
 
 // --- day blobs ---------------------------------------------------------------------------
 

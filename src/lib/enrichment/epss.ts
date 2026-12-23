@@ -218,6 +218,10 @@ export type EpssLoadDeps = Partial<Omit<EpssCaps, "signal">> & {
   fetcher?: typeof fetchWithValidatedRedirect;
   timeoutMs?: number;
   emit?: (line: string) => void;
+  /** Where the record and its check record are written; the story keys by default. The CVE collector keeps its own. */
+  keys?: { epss: string; chk: string };
+  /** False: an id missing from a fresh record never triggers a download (default true). */
+  refreshOnMissing?: boolean;
 };
 
 class RetryError extends Error {
@@ -271,11 +275,14 @@ export async function loadEpss(
   let record = parseStoredEpss(stored.epss);
   const chk = parseCheckRecord(stored.chk);
   const writes: Record<string, string> = {};
+  const keys = deps.keys ?? { epss: KV_EPSS_KEY, chk: KV_EPSS_CHECK_KEY };
 
   const stale = (r: StoredEpss): boolean => now - Date.parse(r.scoreDate) > EPSS_REFRESH_AGE_MS;
   const needed =
     wanted.size > 0 &&
-    (record === null || stale(record) || [...wanted].some((id) => !Object.hasOwn(record!.rows, id)));
+    (record === null ||
+      stale(record) ||
+      (deps.refreshOnMissing !== false && [...wanted].some((id) => !Object.hasOwn(record!.rows, id))));
   if (needed && (chk === null || now >= chk.nextAt)) {
     let retryAfterMs: number | null = null;
     try {
@@ -288,15 +295,15 @@ export async function loadEpss(
       const rows: StoredEpss["rows"] = Object.create(null);
       for (const id of wanted) rows[id] = scan.found.get(id) ?? null;
       record = { v: 1, scoreDate: scan.scoreDate, modelVersion: scan.modelVersion, fetchedAt: now, rows };
-      writes[KV_EPSS_KEY] = JSON.stringify(record);
-      writes[KV_EPSS_CHECK_KEY] = serializeCheckRecord({
+      writes[keys.epss] = JSON.stringify(record);
+      writes[keys.chk] = serializeCheckRecord({
         v: 1,
         checkedAt: now,
         nextAt: nextCheckAt(now, true, EPSS_CHECK_INTERVAL_MS),
       });
     } catch (err) {
       if (err instanceof RetryError) retryAfterMs = err.retryAfterMs;
-      writes[KV_EPSS_CHECK_KEY] = serializeCheckRecord({
+      writes[keys.chk] = serializeCheckRecord({
         v: 1,
         checkedAt: chk?.checkedAt ?? null,
         nextAt: nextCheckAt(now, false, EPSS_CHECK_INTERVAL_MS, retryAfterMs),

@@ -97,9 +97,10 @@ test("a 404 for the newest hour falls back to the hour before, then stops", asyn
   assert.deepEqual([r.diag[0].http, r.diag[0].hour, r.diag[0].fail, r.diag[0].entries], ["ok", 14, "none", 1]);
 });
 
-test("both hours 404: two requests, a healthy budget line with n 0 and http 404", async () => {
+test("both hours 404: the end-of-day catch-up is tried once, then stop; a healthy budget line with n 0 and http 404", async () => {
   const r = await run([() => new Response(null, { status: 404 })]);
-  assert.equal(r.urls.length, 2);
+  assert.equal(r.urls.length, 3);
+  assert.ok(r.urls[2].includes("cve_2026-12-22_at_end_of_day"));
   assert.deepEqual([r.budget[0].ok, r.budget[0].n], [1, 0]);
   assert.deepEqual([r.diag[0].http, r.diag[0].fail], ["404", "none"]);
 });
@@ -211,7 +212,8 @@ test("tracer: one release becomes the day's rows, then the cursor, then an ok st
     record("CVE-2026-0900", NOW - 30 * 86_400_000),
   ]);
   const { fetcher } = releases({ "cve_2026-12-23_1500Z": zip });
-  const status = await collectCves(mem.store, NOW, { fetcher, env: {}, emit: () => {} });
+  const offline = (async () => new Response(null, { status: 503 })) as never;
+  const status = await collectCves(mem.store, NOW, { fetcher, env: {}, emit: () => {}, epss: { fetcher: offline } });
 
   const blob = parseDayBlob(mem.kv.get(kvCveDayKey(TODAY))!);
   assert.deepEqual(blob?.rows.map((r) => [r.i, r.k, r.own]), [["CVE-2026-1001", "microsoft", 1], ["CVE-2026-1002", "microsoft", 1]]);
@@ -554,7 +556,38 @@ test("status: counts24h holds only mapped keys observed in the last 24 h, vendor
 test("the budget line counts the store commands of the run, and no line carries an id, a URL or a title", async () => {
   const w = world();
   const r = await go(w, NOW, { [tagOf(15)]: zipRecords([record("CVE-2026-1001", at(14))]) });
-  const b = JSON.parse(r.lines.find((l) => l.startsWith("budget "))!.slice(7)) as { kvCmd: number };
+  const b = JSON.parse(r.lines.find((l) => l.startsWith('budget {"p":"vcve"'))!.slice(7)) as { kvCmd: number };
   assert.equal(b.kvCmd, w.mem.calls.length);
   for (const l of r.lines) assert.doesNotMatch(l, /CVE-2026|Title of|https?:/);
+});
+
+test("rows in a blob are ordered by year then sequence number, and a window day with no rows has no blob and n 0 (CVE-08)", async () => {
+  const w = world();
+  const r = await go(w, NOW, { [tagOf(15)]: zipRecords([record("CVE-2026-1000", at(14)), record("CVE-2026-999", at(14)), record("CVE-2025-99999", at(14))]) });
+  assert.deepEqual(rowsOf(w).map((x) => x.i), ["CVE-2025-99999", "CVE-2026-999", "CVE-2026-1000"]);
+  assert.deepEqual([...w.mem.kv.keys()].filter((k) => k.includes(":v:j:")), [kvCveDayKey(TODAY)]);
+  assert.deepEqual(r.status.days.map((d) => d.n), [3, 0, 0, 0, 0, 0, 0]);
+});
+
+test("two runs at once that read different releases end with the newest release's rows after the next read (CVE-06)", async () => {
+  const w = world();
+  const x = record("CVE-2026-1001", at(14));
+  const y = record("CVE-2026-1002", at(15, 30));
+  await Promise.all([
+    go(w, at(15, 25), { [tagOf(15)]: zipRecords([x]) }),
+    go(w, at(16, 25), { [tagOf(16)]: zipRecords([x, y]) }),
+  ]);
+  await go(w, at(16, 40), { [tagOf(16)]: zipRecords([x, y]) });
+  const rows = rowsOf(w);
+  assert.deepEqual(rows.map((r) => r.i), ["CVE-2026-1001", "CVE-2026-1002"]);
+  // observedAt may differ by one release cut between the two orders; both are accepted.
+  assert.ok(rows[0].ob === at(15) || rows[0].ob === at(16));
+});
+
+test("a stored row is never duplicated by a second read of the same record", async () => {
+  const w = world();
+  const zip = zipRecords([record("CVE-2026-1001", at(14))]);
+  await go(w, at(15, 25), { [tagOf(15)]: zip });
+  await go(w, at(16, 25), { [tagOf(16)]: zip });
+  assert.equal(rowsOf(w).length, 1);
 });

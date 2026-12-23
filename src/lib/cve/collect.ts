@@ -1,12 +1,25 @@
 import { withBudgetLine } from "../budgetLine.ts";
+import { EPSS_MAX_AGE_MS } from "../enrichment/config.ts";
+import { loadEpss, parseStoredEpss, type EpssLoadDeps } from "../enrichment/epss.ts";
+import { parseStoredKev } from "../enrichment/kev.ts";
 import { dayKey } from "../history/record.ts";
 import type { fetchWithValidatedRedirect } from "../pipeline/fetchWithValidatedRedirect.ts";
 import { KV_CVE_CURSOR_KEY, KV_CVE_EPSS_CHECK_KEY, KV_CVE_EPSS_KEY, KV_KEV_KEY, kvCveDayKey } from "../state/kv.ts";
 import type { CollectorWrite, Store } from "../state/store.ts";
 import type { CveStatus } from "../types.ts";
-import { canonicalHash, parseDayBlob, parseRecord, rowFromRecord, serializeDayBlob, type StoredRow } from "./record.ts";
-import { expectedHourTags, parseTag, readRelease, type ReleaseFailure, type ReleaseRead, type ZipCaps } from "./release.ts";
-import { compareCveId } from "./row.ts";
+import {
+  canonicalHash,
+  parseDayBlob,
+  parseRecord,
+  rejectedBase,
+  rejectedReason,
+  rowFromRecord,
+  serializeDayBlob,
+  withdrawnRow,
+  type StoredRow,
+} from "./record.ts";
+import { eodTag, expectedHourTags, parseTag, readRelease, type ReleaseFailure, type ReleaseRead, type ReleaseTag, type ZipCaps } from "./release.ts";
+import { compareCveId, orderRow } from "./row.ts";
 import { UNMAPPED } from "./vendors.ts";
 
 /**
@@ -26,6 +39,7 @@ export const CVE_PROBE_TAG_ENV = "HAVADIS_CVE_PROBE_TAG";
 export const CVE_WINDOW_DAYS = 7;
 
 const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
 
 /** The window's UTC days ending with today, newest first. */
 export function windowDays(now: number): string[] {
@@ -151,6 +165,8 @@ export type CollectDeps = {
   caps?: Partial<ZipCaps>;
   emit?: (line: string) => void;
   env?: Record<string, string | undefined>;
+  /** Passed through to the EPSS download (tests inject a fetcher and small row floors). */
+  epss?: EpssLoadDeps;
 };
 
 export type CollectorDiag = {
@@ -209,29 +225,40 @@ async function runWritable(store: Store, now: number, deps: CollectDeps, diag: C
   const first = await store.collector.get([KV_CVE_CURSOR_KEY]);
   if (first === null) return { ok: false, status: unavailableCveStatus(now) };
   const cursor = parseCursor(first[0]);
-  const idle = (ok: boolean) => ({ ok, status: statusFromCursor(cursor, now, cursor === null ? "unavailable" : "ok") });
+  const state = cursor === null ? "unavailable" : "ok";
+  const idle = { ok: true, status: statusFromCursor(cursor, now, state) };
+  // failAt is memory only: no cursor is written, so the next run reads the same release again. Only a failure after a success counts.
+  const failed = () => ({
+    ok: false,
+    status: statusFromCursor(cursor && { ...cursor, failAt: cursor.okAt === null ? null : now }, now, state),
+  });
 
+  const window = windowDays(now);
+  const oldest = window[window.length - 1];
+  // Hourly releases newer than the cursor first; when none is due, or all are not published yet, one end-of-day catch-up (D-24, Q5).
+  const missing = window.slice(1).find((d) => !cursor?.eod.includes(d));
+  const candidates: ReleaseTag[] = [
+    ...expectedHourTags(now).filter((t) => cursor?.hour == null || t.cut > cursor.hour),
+    ...(missing === undefined ? [] : [eodTag(missing)]),
+  ];
   let read: ReleaseRead = { status: "missing" };
-  let cut = 0;
-  const due = expectedHourTags(now).filter((t) => cursor?.hour == null || t.cut > cursor.hour);
-  for (const t of due) {
+  let used: ReleaseTag | null = null;
+  for (const t of candidates) {
     diag.kind = t.kind;
-    diag.hour = new Date(t.cut).getUTCHours();
+    diag.hour = t.kind === "eod" ? -1 : new Date(t.cut).getUTCHours();
     diag.ageMin = Math.floor((now - t.cut) / 60_000);
     read = await readRelease(t, deps);
     if (read.status !== "missing") {
-      cut = t.cut;
+      used = t;
       break;
     }
   }
   setDiag(diag, read);
-  if (read.status !== "ok") return idle(read.status === "missing");
+  if (read.status === "missing") return idle;
+  if (read.status === "failed" || used === null) return failed();
 
-  const window = windowDays(now);
-  const oldest = window[window.length - 1];
-  const dayKeys = window.map(kvCveDayKey);
-  const got = await store.collector.get([...dayKeys, KV_KEV_KEY, KV_CVE_EPSS_KEY, KV_CVE_EPSS_CHECK_KEY]);
-  if (got === null) return idle(false);
+  const got = await store.collector.get([...window.map(kvCveDayKey), KV_KEV_KEY, KV_CVE_EPSS_KEY, KV_CVE_EPSS_CHECK_KEY]);
+  if (got === null) return failed();
 
   const stored = new Map<string, string>();
   const rows = new Map<string, StoredRow>();
@@ -242,6 +269,8 @@ async function runWritable(store: Store, now: number, deps: CollectDeps, diag: C
     for (const r of parseDayBlob(raw)?.rows ?? []) rows.set(r.i, r);
   });
 
+  const observedAt = (published: number) => Math.min(Math.max(used.cut, published), now);
+  const inWindow = (published: number | null): published is number => published !== null && dayKey(published) >= oldest;
   for (const [id, bytes] of read.files) {
     let json: unknown;
     try {
@@ -250,13 +279,36 @@ async function runWritable(store: Store, now: number, deps: CollectDeps, diag: C
       continue;
     }
     const rec = parseRecord(json);
-    if (rec === null || rec.id !== id || rec.state !== "PUBLISHED") continue;
+    if (rec === null || rec.id !== id) continue;
     const prev = rows.get(id);
-    if (prev !== undefined) {
+    if (rec.state === "REJECTED") {
+      // A rejection of a stored row withdraws it; a never-published one is no row at all (Q9).
+      if (prev !== undefined) rows.set(id, withdrawnRow(prev, rejectedReason(rec), canonicalHash(json)));
+      else if (inWindow(rec.datePublished)) rows.set(id, withdrawnRow(rejectedBase(rec, observedAt(rec.datePublished)), rejectedReason(rec), canonicalHash(json)));
+    } else if (prev !== undefined) {
+      // A re-touch changes only timestamps and so keeps its hash; a real change keeps the first observedAt.
       if (prev.h !== canonicalHash(json)) rows.set(id, rowFromRecord(rec, prev.ob));
-    } else if (rec.datePublished !== null && dayKey(rec.datePublished) >= oldest) {
-      rows.set(id, rowFromRecord(rec, Math.min(Math.max(cut, rec.datePublished), now)));
+    } else if (inWindow(rec.datePublished)) {
+      rows.set(id, rowFromRecord(rec, observedAt(rec.datePublished)));
     }
+  }
+
+  // KEV comes from the stored record only (never a download); EPSS from the collector's own watch set, refreshed
+  // when missing or old, never because new ids appeared (D-03). Neither touches the story signal path.
+  const kev = parseStoredKev(got[window.length]);
+  const live = [...rows.values()].filter((r) => r.w !== 1);
+  const epss = await loadEpss({ epss: got[window.length + 1], chk: got[window.length + 2] }, live.map((r) => r.i), now, {
+    ...deps.epss,
+    keys: { epss: KV_CVE_EPSS_KEY, chk: KV_CVE_EPSS_CHECK_KEY },
+    refreshOnMissing: false,
+    emit: deps.emit,
+  });
+  const record = parseStoredEpss(epss.writes[KV_CVE_EPSS_KEY] ?? got[window.length + 1]);
+  const usable = record !== null && now - Date.parse(record.scoreDate) <= EPSS_MAX_AGE_MS ? record : null;
+  for (const r of live) {
+    const score = usable !== null && Object.hasOwn(usable.rows, r.i) ? usable.rows[r.i] : undefined;
+    const e = usable === null ? undefined : score === undefined ? (r.ob > usable.fetchedAt ? 0 : undefined) : (score ?? 0);
+    rows.set(r.i, { ...orderRow({ ...r, kv: kev === null ? undefined : (kev.map.entries[r.i]?.added ?? 0), e }), h: r.h });
   }
 
   const byDay = new Map<string, StoredRow[]>();
@@ -269,26 +321,35 @@ async function runWritable(store: Store, now: number, deps: CollectDeps, diag: C
     const list = byDay.get(day);
     if (list === undefined) continue;
     list.sort((a, b) => compareCveId(a.i, b.i));
-    const value = serializeDayBlob({ v: 1, day, epssDate: null, rows: list });
+    const value = serializeDayBlob({ v: 1, day, epssDate: usable?.scoreDate.slice(0, 10) ?? null, rows: list });
     if (value !== stored.get(day)) writes.push({ key: kvCveDayKey(day), value, ttlSeconds: BLOB_TTL_SECONDS });
   }
+  for (const [key, value] of Object.entries(epss.writes)) writes.push({ key, value, ttlSeconds: null });
 
+  // An hourly cut that is not the next one after the last read leaves the hours between unread (a delay, not a loss);
+  // a cut on a new UTC day records none, because the day's end-of-day release covers it.
+  const skipped = (cursor?.skipped ?? []).filter((t) => t >= now - DAY_MS);
+  if (used.kind === "hour" && cursor?.hour != null && dayKey(cursor.hour) === dayKey(used.cut)) {
+    for (let h = cursor.hour + HOUR_MS; h < used.cut; h += HOUR_MS) skipped.push(h);
+  }
+  const hourly = used.kind === "hour";
   const { counts24h, vendors } = tally(rows.values(), now - DAY_MS);
   const next: Cursor = {
     v: 1,
-    hour: cut,
-    eod: cursor?.eod ?? [],
-    lastReadAt: now,
+    hour: hourly ? used.cut : (cursor?.hour ?? null),
+    eod: [...new Set([...(cursor?.eod ?? []), ...(hourly ? [] : [used.day])])].filter((d) => d >= oldest),
+    // Lag is about the hourly stream; an end-of-day catch-up must not hide a stalled one.
+    lastReadAt: hourly ? now : (cursor?.lastReadAt ?? null),
     okAt: now,
     failAt: null,
-    skipped: [],
+    skipped,
     days: Object.fromEntries(window.map((day) => [day, byDay.get(day)?.length ?? 0])),
     counts24h,
     vendors,
     vendorCount: vendors.length,
   };
   writes.push({ key: KV_CVE_CURSOR_KEY, value: serializeCursor(next), ttlSeconds: null });
-  if (!(await store.collector.put(writes))) return idle(false);
+  if (!(await store.collector.put(writes))) return failed();
   return { ok: true, status: statusFromCursor(next, now, "ok") };
 }
 
