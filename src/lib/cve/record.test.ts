@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 import { CISA_ADP_ORG_ID } from "../enrichment/config.ts";
-import { canonicalHash, parseDayBlob, parseRecord, rowFromRecord, serializeDayBlob, versionSummary, withdrawnRow, publicRows } from "./record.ts";
+import { DAY_BLOB_MAX_BYTES, canonicalHash, parseDayBlob, parseRecord, rowFromRecord, serializeDayBlob, versionSummary, withdrawnRow, publicRows } from "./record.ts";
 import { VENDOR_ORGS } from "./vendorOrgs.data.ts";
 
 /** Real cvelistV5 shapes, inline. Untrusted input: the hostile cases are as important as the happy ones (T-32-10, T-32-11). */
@@ -202,4 +202,13 @@ test("day blob: anything but exactly a blob is null, and the unzipped size is ca
   const raw = serializeDayBlob({ v: 1, day: "20261208", epssDate: null, rows: [rowOf({ title: "one" })] });
   assert.ok(parseDayBlob(raw));
   assert.equal(parseDayBlob(raw, 10), null);
+});
+
+test("day blob: the writer refuses a day over the reader's cap, so a stored day is never read back as empty", () => {
+  const big = rowOf({ title: "x".repeat(160), descriptions: [en("y".repeat(400))] });
+  const per = Buffer.byteLength(JSON.stringify({ ...big, i: "CVE-2026-10000" })) + 1;
+  const rows = Array.from({ length: Math.ceil(DAY_BLOB_MAX_BYTES / per) + 1 }, (_, k) => ({ ...big, i: `CVE-2026-${10000 + k}` }));
+  assert.equal(serializeDayBlob({ v: 1, day: "20261208", epssDate: null, rows }), null);
+  const fits = serializeDayBlob({ v: 1, day: "20261208", epssDate: null, rows: rows.slice(0, Math.floor((DAY_BLOB_MAX_BYTES - 100) / per)) });
+  assert.ok(fits !== null && parseDayBlob(fits) !== null, "a day just under the cap is written and read back");
 });

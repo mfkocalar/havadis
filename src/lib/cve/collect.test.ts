@@ -7,7 +7,7 @@ import { KV_CVE_CURSOR_KEY, KV_CVE_EPSS_CHECK_KEY, KV_CVE_EPSS_KEY, KV_EPSS_KEY,
 import { serializeCheckRecord, type CollectorWrite } from "../state/store.ts";
 import { epssBulkFile } from "../../../test/fixtures/enrichmentServer.ts";
 import { collectCves, parseCursor, serializeCursor, type CollectDeps, type Cursor } from "./collect.ts";
-import { parseDayBlob } from "./record.ts";
+import { DAY_BLOB_MAX_BYTES, parseDayBlob, parseRecord, rowFromRecord, serializeDayBlob } from "./record.ts";
 import { VENDOR_ORGS } from "./vendorOrgs.data.ts";
 import type { fetchWithValidatedRedirect } from "../pipeline/fetchWithValidatedRedirect.ts";
 
@@ -558,6 +558,34 @@ test("a failed write leaves the cursor alone, and the next run with the same rel
   w.mem.fail.collectorPut = false;
   await go(w, NOW, { [tagOf(15)]: zip });
   assert.equal(w.mem.kv.get(kvCveDayKey(TODAY)), clean.mem.kv.get(kvCveDayKey(TODAY)));
+});
+
+test("a day over the reader's cap fails the run with fail cap: nothing is written and the cursor stays (CVE-08)", async () => {
+  const w = world();
+  seed(w, { hour: at(14), okAt: at(14, 25), lastReadAt: at(14, 25) });
+  const big = (id: string) => record(id, at(14), { cna: { title: "x".repeat(160), descriptions: [{ lang: "en", value: "y".repeat(400) }] } });
+  const row = rowFromRecord(parseRecord(big("CVE-2026-10000"))!, at(14));
+  const per = Buffer.byteLength(JSON.stringify(row)) + 1;
+  const stored = Array.from({ length: Math.floor((DAY_BLOB_MAX_BYTES - 1000) / per) }, (_, k) => ({ ...row, i: `CVE-2026-${10000 + k}` }));
+  w.mem.kv.set(kvCveDayKey(TODAY), serializeDayBlob({ v: 1, day: TODAY, epssDate: null, rows: stored })!);
+  const before = new Map(w.mem.kv);
+  const r = await go(w, NOW, { [tagOf(15)]: zipRecords(["CVE-2026-30001", "CVE-2026-30002", "CVE-2026-30003", "CVE-2026-30004"].map(big)) });
+  assert.equal(w.puts.length, 0);
+  assert.deepEqual(new Map(w.mem.kv), before);
+  assert.equal(r.status.failAt, iso(NOW));
+  const d = JSON.parse(r.lines.find((l) => l.startsWith("vcve "))!.slice(5)) as { fail: string };
+  assert.equal(d.fail, "cap");
+});
+
+test("a stored day blob that does not parse fails the run instead of reading as an empty day", async () => {
+  const w = world();
+  seed(w, { hour: at(14), okAt: at(14, 25), lastReadAt: at(14, 25) });
+  w.mem.kv.set(kvCveDayKey("20261222"), "not a blob");
+  const before = new Map(w.mem.kv);
+  const r = await go(w, NOW, { [tagOf(15)]: zipRecords([record("CVE-2026-1001", at(14))]) });
+  assert.equal(w.puts.length, 0);
+  assert.deepEqual(new Map(w.mem.kv), before);
+  assert.deepEqual([r.status.state, r.status.failAt, r.status.okAt], ["ok", iso(NOW), iso(at(14, 25))]);
 });
 
 // status (CVE-07)
