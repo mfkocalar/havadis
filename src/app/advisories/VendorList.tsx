@@ -1,27 +1,44 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import { readerActions, useReaderState } from "@/components/useReaderState";
-import type { SourceStatus } from "@/lib/types";
+import { DEFAULT_ADVISORY_FILTERS } from "@/lib/readerState";
+import { matchesVendorQuery, vendorName } from "@/lib/cve/vendors";
+import { countLine, effectiveFilters, filterRows, layoutDays, selectRows, viewKey } from "@/lib/cve/view";
+import { formatUtcDay } from "@/lib/formatUtcTime";
+import { signalContext } from "@/lib/signalTags";
+import type { CveStatus, EnrichmentHealth } from "@/lib/types";
+import { CveRow } from "./CveRow";
+import { useCveDays } from "./useCveDays";
 
-type Vendor = { id: string; name: string; alias: string; status: SourceStatus };
+const dayLabel = (day: string): string => formatUtcDay(`${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6, 8)}T00:00:00Z`);
 
-export function VendorList({ vendors, rows }: {
-  vendors: Vendor[];
-  rows: { vendorId: string; content: ReactNode }[];
-}) {
+export function VendorList({ generatedAt, cves, health }: { generatedAt: string; cves: CveStatus; health: EnrichmentHealth }) {
   const { vendors: saved } = useReaderState();
   const [mode, setMine] = useState<boolean | null>(null);
   const [query, setQuery] = useState("");
-  const selected = vendors.filter((v) => saved.includes(v.id));
-  const mine = mode ?? selected.length > 0;
-  const active = mine ? selected : vendors;
-  const visible = rows.filter((row) => active.some((v) => v.id === row.vendorId));
-  const matches = vendors.filter((v) =>
-    [v.name, v.alias, v.id].some((term) => term.toLowerCase().includes(query.trim().toLowerCase())),
-  );
-  const failed = active.filter((v) => v.status === "degraded" || v.status === "backing-off");
-  const unknown = active.filter((v) => v.status === "unknown");
+  const { rows, loading, failedDays, epssMissing } = useCveDays(cves.days);
+
+  // The selector comes from the edition's vendor counts, so it renders on the server; a saved key with no record stays listed at 0.
+  const options = useMemo(() => {
+    const counts = new Map(cves.vendors);
+    for (const key of saved) if (!counts.has(key)) counts.set(key, 0);
+    return [...counts]
+      .map(([key, count]) => ({ key, name: vendorName(key), count }))
+      .sort((a, b) => b.count - a.count || (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : a.name.toLowerCase() > b.name.toLowerCase() ? 1 : 0) || (a.key < b.key ? -1 : 1));
+  }, [cves.vendors, saved]);
+  const matches = options.filter((o) => matchesVendorQuery(o.key, query));
+  const mine = mode ?? saved.length > 0;
+  const noSelection = mine && saved.length === 0;
+
+  const filters = useMemo(() => effectiveFilters(DEFAULT_ADVISORY_FILTERS, cves.windowDays), [cves.windowDays]);
+  const view = useMemo(() => {
+    const picked = mine ? selectRows(rows, saved) : rows;
+    const kept = filterRows(picked, filters, generatedAt, mine ? saved : []).rows;
+    return { kept, days: layoutDays(kept, generatedAt) };
+  }, [rows, mine, saved, filters, generatedAt]);
+  const ctx = signalContext(health, generatedAt);
+  const unavailable = cves.state === "unavailable" && cves.days.every((d) => d.n === 0);
 
   return (
     <div className="grid items-start gap-5 md:grid-cols-[17rem_minmax(0,1fr)] md:gap-8">
@@ -35,14 +52,15 @@ export function VendorList({ vendors, rows }: {
         <input type="search" aria-label="Find a vendor" placeholder="Find a vendor" value={query}
           onChange={(e) => setQuery(e.target.value)}
           className="my-3 min-h-11 w-full rounded-control border border-edge bg-ground px-3 text-body" />
-        {matches.map(({ id, name }) => (
-          <label key={id} className="flex min-h-10 cursor-pointer items-center gap-3 rounded-control px-2 text-meta hover:bg-raised has-checked:bg-raised has-checked:font-semibold">
-            <input type="checkbox" className="size-6 shrink-0 accent-identity" checked={saved.includes(id)}
+        {matches.map(({ key, name, count }) => (
+          <label key={key} className="flex min-h-10 cursor-pointer items-center gap-3 rounded-control px-2 text-meta hover:bg-raised has-checked:bg-raised has-checked:font-semibold">
+            <input type="checkbox" className="size-6 shrink-0 accent-identity" checked={saved.includes(key)}
               onChange={(e) => {
-                readerActions.setVendors(e.target.checked ? [...saved, id] : saved.filter((v) => v !== id));
+                readerActions.setVendors(e.target.checked ? [...saved, key] : saved.filter((v) => v !== key));
                 if (e.target.checked) setMine(true);
               }} />
-            {name}
+            <span className="min-w-0 wrap-anywhere">{name}</span>
+            <span className="ml-auto font-mono text-ink-muted">{count}</span>
           </label>
         ))}
         {!matches.length && <p role="status">No supported vendor matches. <a className="inline-flex min-h-6 items-center underline" href="https://github.com/mfkocalar/havadis/issues/new?template=source_request.yml">Request a source</a></p>}
@@ -54,23 +72,62 @@ export function VendorList({ vendors, rows }: {
             <button key={label} type="button" aria-pressed={mine === (index === 1)}
               onClick={() => setMine(index === 1)}
               className="min-h-11 cursor-pointer text-ink-muted aria-pressed:underline decoration-identity decoration-2 underline-offset-8 aria-pressed:text-ink">
-              {label}{index === 1 ? ` (${selected.length})` : ""}
+              {label}{index === 1 ? ` (${saved.length})` : ""}
             </button>
           ))}
         </div>
-        <div role="status" className="my-4 space-y-1 rounded-xl bg-surface p-4 text-meta text-ink-muted">
-          {active.length === 0 ? <p>Choose a vendor to see its advisories.</p> : (
-            <>
-              <p>{visible.length ? `${visible.length} ${visible.length === 1 ? "advisory" : "advisories"} in this edition` : "No advisories in this edition for these vendors."}</p>
-              {failed.length > 0 && <p className="font-semibold text-ink">Feed updates interrupted for {failed.map((v) => v.name).join(", ")}. Coverage may be incomplete.</p>}
-              {unknown.length > 0 && <p>{unknown.length === active.length ? "Feed health is unknown for all vendors in this view." : `Feed health unknown for ${unknown.map((v) => v.name).join(", ")}.`}</p>}
-              <p><a href="/sources" className="inline-flex min-h-6 items-center font-medium text-ink underline decoration-identity underline-offset-4">Source status</a></p>
-            </>
-          )}
-        </div>
+        {noSelection ? (
+          <div role="status" className="my-4 space-y-1 rounded-xl bg-surface p-4 text-meta text-ink-muted"><p>Choose a vendor to see its advisories.</p></div>
+        ) : unavailable ? (
+          <div className="my-4 space-y-2 rounded-xl bg-surface p-4 text-meta text-ink-muted">
+            <h3 className="text-heading font-semibold text-ink">CVE records unavailable</h3>
+            <p>Havadis has no CVE data for this edition. This does not mean no CVEs were published. Try again after the next hourly release.</p>
+            <p><a href="/sources" className="inline-flex min-h-6 items-center font-medium text-ink underline decoration-identity underline-offset-4">Source status</a></p>
+          </div>
+        ) : (
+          <div role="status" className="my-4 space-y-1 rounded-xl bg-surface p-4 text-meta text-ink-muted">
+            {!loading && !(failedDays.length > 0 && rows.length === 0) && <p>{countLine(view.kept, filters, generatedAt)}</p>}
+            {failedDays.map((day) => <p key={day} className="font-semibold text-ink">{`CVE records for ${dayLabel(day)} could not be loaded. Reload the page to try again.`}</p>)}
+            {epssMissing && <p>EPSS data unavailable. Exploitation probability may be missing.</p>}
+            <p><a href="/sources" className="inline-flex min-h-6 items-center font-medium text-ink underline decoration-identity underline-offset-4">Source status</a></p>
+          </div>
+        )}
         <a href="#vendor-selection" className="mb-3 inline-flex min-h-10 items-center rounded-control bg-ink px-4 text-meta font-semibold text-ground md:hidden">Choose vendors</a>
-        <ul>{visible.map((row) => row.content)}</ul>
-        {visible.length > 0 && <p className="mt-4 text-meta text-ink-muted">Separate bulletin IDs are unavailable in this feed. Check the original notice for its identifier.</p>}
+        {!noSelection && !unavailable && (
+          <>
+            {loading && <p role="status" className="min-h-24 text-meta text-ink-muted">Loading CVEs…</p>}
+            <noscript><p className="text-meta text-ink-muted">CVE records load in the browser. Turn on JavaScript to see them.</p></noscript>
+            <ol>
+              {view.days.map((d) => (
+                <li key={d.day}>
+                  <h2 className="flex items-baseline gap-2 border-b border-rule pt-6 pb-2">
+                    <span className="text-body font-semibold">{d.label}</span>
+                    <span className="text-meta text-ink-muted">{d.count}</span>
+                  </h2>
+                  <ul>
+                    {d.items.map((item) =>
+                      item.kind === "row" ? (
+                        <CveRow key={item.row.i} row={item.row} a={item.a} ctx={ctx} inGroup={false} heading="h3" vkey={viewKey(item.row, mine ? saved : [])} />
+                      ) : (
+                        <li key={`group-${item.key}`}>
+                          <h3 className="bg-surface px-4 py-2 text-body font-semibold">{item.header}</h3>
+                          <ul>
+                            {[...item.shown, ...item.rest].map(({ row, a }) => (
+                              <CveRow key={row.i} row={row} a={a} ctx={ctx} inGroup heading="h4" vkey={viewKey(row, mine ? saved : [])} />
+                            ))}
+                          </ul>
+                        </li>
+                      ),
+                    )}
+                  </ul>
+                </li>
+              ))}
+            </ol>
+            {!loading && view.days.length > 0 && (
+              <p className="mt-4 text-meta text-ink-muted">Times are when Havadis observed the record, in UTC. Check affected versions in the vendor&apos;s own notice.</p>
+            )}
+          </>
+        )}
       </section>
     </div>
   );

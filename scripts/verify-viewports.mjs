@@ -1356,10 +1356,34 @@ async function runShellPage(browser, cfg, shell) {
     return r.spread <= 4 ? null : `wordmark and nav links are not on one row (centres differ by ${r.spread}px)`;
   });
   if (shell.path === "/advisories") {
+    // Rows load in the browser from /advisories/cves/<day> (D-23), so wait for the loading line to go before counting them.
+    // Runs before vendor-selection, which leaves "My vendors" empty. The empty variant has no records: no row is the pass.
+    await check(label, "cve-rows", async () => {
+      await page.getByText("Loading CVEs…").waitFor({ state: "detached", timeout: 15000 });
+      const r = await page.evaluate(() => ({
+        sw: document.documentElement.scrollWidth,
+        rows: [...document.querySelectorAll("main li")].filter((li) =>
+          [...li.querySelectorAll("a")].some(
+            (a) => a.href.startsWith("https://www.cve.org/CVERecord?id=") && /^CVE-\d{4}-\d{4,}$/.test(a.textContent.trim()),
+          ),
+        ).length,
+      }));
+      if (VARIANT === "empty") return r.rows === 0 ? null : `${r.rows} rows rendered in the empty variant`;
+      if (r.rows === 0) return "no row with a cve.org link rendered";
+      return r.sw <= width ? null : `scrollWidth ${r.sw} > device width ${width}`;
+    });
     await check(label, "vendor-selection", async () => {
       if (width < 768) await page.getByText("Choose vendors", { exact: true }).click();
       const search = page.getByRole("searchbox");
       await search.fill("PANW");
+      // The empty window lists no vendor (ADV-01 builds the list from the data), so nothing can be picked.
+      if (VARIANT === "empty") {
+        if (!(await page.getByText("No supported vendor matches.").isVisible())) return "PANW should match no vendor in the empty window";
+        if (width < 768) await page.getByText("View results", { exact: true }).click();
+        await page.getByRole("button", { name: /^My vendors/ }).click();
+        return (await page.getByText("Choose a vendor to see its advisories.").isVisible())
+          ? null : "My vendors without a selection should prompt for one";
+      }
       await page.getByLabel("Palo Alto Networks").check();
       if (width < 768) await page.getByText("View results", { exact: true }).click();
       await page.reload({ waitUntil: "networkidle" });
