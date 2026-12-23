@@ -15,20 +15,20 @@ import { USER_AGENT } from "../config/crawler.ts";
  * response exposes no readable stream) enforce `maxBytes` and observe
  * `signal` — neither path can return an uncapped or unabortable body.
  */
-export async function readBodyWithCap(
+export async function readBytesWithCap(
   res: Response,
   maxBytes: number,
   signal: AbortSignal
-): Promise<string> {
+): Promise<Buffer> {
   if (!res.body) {
     if (signal.aborted) {
       throw signal.reason instanceof Error ? signal.reason : new Error("aborted");
     }
-    const text = await res.text();
-    if (Buffer.byteLength(text, "utf-8") > maxBytes) {
+    const bytes = Buffer.from(await res.arrayBuffer());
+    if (bytes.byteLength > maxBytes) {
       throw new Error(`Response body exceeded ${maxBytes} byte cap`);
     }
-    return text;
+    return bytes;
   }
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -53,7 +53,16 @@ export async function readBodyWithCap(
   } finally {
     reader.releaseLock();
   }
-  return Buffer.concat(chunks.map((c) => Buffer.from(c))).toString("utf-8");
+  return Buffer.concat(chunks.map((c) => Buffer.from(c)));
+}
+
+/** `readBytesWithCap`, decoded as UTF-8. */
+export async function readBodyWithCap(
+  res: Response,
+  maxBytes: number,
+  signal: AbortSignal
+): Promise<string> {
+  return (await readBytesWithCap(res, maxBytes, signal)).toString("utf-8");
 }
 
 /**

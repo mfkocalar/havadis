@@ -10,6 +10,7 @@ import { fixtureHistory } from "../fixture/history.ts";
 import { assessStory } from "../importance/assess.ts";
 import { type Detected, bestClaim, bestIncident, detectClaim, detectIncident } from "../importance/claims.ts";
 import { whyText } from "../importance/why.ts";
+import { collectCves } from "../cve/collect.ts";
 import { collectorEnabled, readCollector } from "../ingest/collectorReader.ts";
 import { runIngest } from "../ingest/runIngest.ts";
 import { recordHistory } from "../history/record-history.ts";
@@ -197,9 +198,11 @@ export async function getFrontPage(
   }
   try {
     // With no store (the KV-down path) every status is unknown (SRC-14).
-    const ingest = collectorEnabled(process.env)
-      ? await readCollector(enabled, now)
-      : await runIngest(enabled, now, { store });
+    const ingestRun = collectorEnabled(process.env)
+      ? readCollector(enabled, now)
+      : runIngest(enabled, now, { store });
+    // The CVE read runs beside the ingest and never throws, so it cannot fail the edition.
+    const [ingest] = await Promise.all([ingestRun, collectCves(store, now)]);
     return { ...(await buildEdition(ingest.articles, now, store)), archive: ingest.archive, sources: ingest.views };
   } catch (err) {
     // WR-03: page.tsx discards `reason` and renders the same quiet empty
