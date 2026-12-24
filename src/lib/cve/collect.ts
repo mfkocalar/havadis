@@ -155,7 +155,7 @@ export function statusFromCursor(c: Cursor | null, now: number, state: CveStatus
     missingDays: window.slice(1).filter((d) => !eod.has(d)).reverse(),
     days: window.map((day) => ({ day, n: c?.days[day] ?? 0 })),
     counts24h: c?.counts24h ?? [],
-    joint24h: c?.joint24h,
+    joint24h: c?.joint24h ?? null,
     vendors: c?.vendors ?? [],
     vendorCount: c?.vendorCount ?? 0,
   };

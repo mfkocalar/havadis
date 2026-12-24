@@ -94,7 +94,7 @@ export default async function Home() {
               counts={result.cves.counts24h.map(([id, count]) => ({ id, name: vendorName(id), count }))}
               vendorCount={result.cves.vendorCount}
               available={result.cves.state === "ok"}
-              joint24h={result.cves.joint24h}
+              joint24h={result.cves.joint24h ?? undefined}
               incomplete={!result.cves.joint24h || !result.cves.lastReadAt || cveIncomplete(result.cves, result.generatedAt)}
             />
           </div>

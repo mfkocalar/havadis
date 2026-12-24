@@ -28,6 +28,7 @@ const status = (over: Partial<CveStatus> = {}): CveStatus => ({
   missingDays: [],
   days: [],
   counts24h: [],
+  joint24h: [],
   vendors: [],
   vendorCount: 0,
   ...over,
