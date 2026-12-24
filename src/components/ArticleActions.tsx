@@ -18,7 +18,7 @@ import { isMarked } from "@/lib/readerState";
 const BUTTON_CLASSES =
   "-my-1 inline-flex size-8 items-center justify-center rounded-control transition-colors duration-150 hover:text-ink group-hover/row:text-ink group-focus-within/row:text-ink";
 
-export function ArticleActions({ ids, titleId }: { ids: readonly string[]; titleId: string }) {
+export function ArticleActions({ ids, cves, titleId }: { ids: readonly string[]; cves: readonly string[]; titleId: string }) {
   const { read, flags, prefs } = useReaderState();
   const isRead = isMarked(read, ids);
   const isFlagged = isMarked(flags, ids);
@@ -62,7 +62,7 @@ export function ArticleActions({ ids, titleId }: { ids: readonly string[]; title
         aria-keyshortcuts={prefs.keyShortcuts ? "f" : undefined}
         data-action="flag"
         title={isFlagged ? "Remove flag" : "Flag for follow-up"}
-        onClick={() => readerActions.toggleFlag(ids)}
+        onClick={() => readerActions.toggleFlag(ids, cves)}
         className={clsx(
           BUTTON_CLASSES,
           CONTROL_FOCUS_CLASSES,

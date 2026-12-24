@@ -9,7 +9,10 @@ const key = "havadis:editions:v1";
 const panels = ["Morning Briefing", "What Changed"] as const;
 
 export function Briefing({ at, items, links, historyLine }: { at: string; items: BriefItem[]; links: Record<string, ReactNode>; historyLine: HistoryLineView }) {
-  const { prefs, read, vendors } = useReaderState();
+  const { prefs, read, vendors, flags } = useReaderState();
+  useEffect(() => {
+    if (Object.keys(flags).length) readerActions.rememberFollows(items);
+  }, [items, flags]);
   const [open, setOpen] = useState<typeof panels[number] | null>(null);
   const [history, setHistory] = useState<ReturnType<typeof visit>>(null);
   useEffect(() => {

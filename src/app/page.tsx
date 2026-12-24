@@ -72,7 +72,7 @@ export default async function Home() {
             historyLine={historyLine(result.history)}
             items={result.articles.map(a => ({
               id: a.id, ids: a.memberIds, published: Date.parse(a.publishedAt), section: a.section, importance: a.importance,
-              vendors: [],
+              cves: a.cves, url: a.url, vendors: [],
             }))}
             links={Object.fromEntries(result.articles.map(a => [
               a.id,
