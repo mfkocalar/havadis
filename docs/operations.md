@@ -91,9 +91,27 @@ The first production regeneration is the first time HSETEX runs against the real
 
 The first run, and the first run after the history keys are wiped, records state only: no change events are written and the Briefing says "History since <date>", the day the baseline was recorded. Marks appear for changes observed after that day, never for the stories that were already there.
 
+### CVE record changes and daily brief
+
+The collector compares published and rejected records before the seven-day advisory filter. A first comparison of an older record establishes its baseline. The history writer combines news and collector evidence, writes events before state and only then allows the release cursor to advance. On failure check history availability and retry the release. The same event ID survives retries. The raw history export includes revision state and evidence.
+
+The edition lists nonempty UTC days and counts for the last 72 hours. Fetch each listed day at `/brief/YYYYMMDD`. The CDN caches today for 30 minutes and earlier days for six hours. Treat a failed read or incomplete coverage as unavailable. Filter to the edition time and deduplicate by event ID before comparing counts. If neither a KEV instruction nor CNA guidance is available, check the linked record before acting. Recent KEV instructions take priority over English CNA guidance. The source link falls back to the CVE record.
+
+The recorded Patch Tuesday test in `src/lib/cve/budget.test.ts` measured 1,594,658 bytes of state, 743,384 bytes of stored events, a 633,371-byte day response and 122 bytes of edition history without news. The monthly model projects 72,615 commands and 5.89 GB against the 6 GB warning threshold. It assumes one CDN region, 20,887 new entries and 1% of 65,096 updates producing events. Check actual bandwidth, cache misses and history timeouts after rollout. A second region with the same cache miss rate brings the model to 6.24 GB, above the warning threshold. Check regional cache misses before widening the rollout.
+
+### Evaluating Daily Brief
+
+Use the default fixture for the automated review workflow in `npm run verify:viewports`. It exercises keyboard navigation, copying with and without clipboard access, relabelling, JSON export, reload, a failed day request, retry and blocked storage. The outage fixture checks the history warning. Synthetic labels and automated timings are excluded from reader results.
+
+For each real session record the edition time and coverage in UTC, the first relevant event ID, seconds until the reader found it, seconds until a sourced note was shared, and any missing sources. Record incomplete tasks explicitly. Keep the three baseline mornings separate. The usability target is four of five readers completing both tasks within 60 and 300 seconds respectively.
+
+Use **Export labels (JSON)** in Morning Briefing. Version 1 stores one current decision per event in each browser, with `at` in epoch milliseconds. Repeated exports from the same browser overlap. Use the latest decision per reader and event. Divide relevant decisions by all decisions, including uncertain. Report the sample size and leave the rate blank at zero. The relevance target is at least 80% across at least 100 decisions.
+
+Each week compare the same sources and UTC window with the displayed findings. Log missed important changes with the source URL, expected match, observation time, coverage gaps and follow-up. Resolve serious misses before release. Missing samples leave recall unverified.
+
 ### Measured cost
 
-The re-run on the recorded real day of 2026-12-05, a stand-in for the Phase 32 Patch Tuesday fixture, is the `budget re-run` test in `src/lib/state/kv.test.ts`. A regeneration that records changes costs 10 history commands (7 reads and 3 writes), a replay 7, so with the existing 6 worst-case commands the month is 60,720 commands (12.1% of 500,000, 20.2% of the 300,000 tripwire). Plan on the higher estimate of 49,000 to 70,000 history commands a month. The edition stays 18 Runtime Cache write units (68,310 a month, 34.2% of 200,000) and the history reads add about 680 MB a month of Upstash bandwidth (6.8% of 10 GB). `.planning/docs/platform-budget.md` holds the full "Phase 31 re-check" and its tripwires.
+The re-run on the recorded real day of 2026-12-05, a stand-in for the Phase 32 Patch Tuesday fixture, is the `budget re-run` test in `src/lib/state/kv.test.ts`. A regeneration that records changes costs 10 history commands (7 reads and 3 writes), a replay 7, so with the existing 6 worst-case commands the month is 60,720 commands (12.1% of 500,000, 20.2% of the 300,000 tripwire). Plan on the higher estimate of 49,000 to 70,000 history commands a month. The edition stays 18 Runtime Cache write units (68,310 a month, 34.2% of 200,000) and news and history reads together account for about 728 MB a month of Upstash bandwidth (7.3% of 10 GB). `.planning/docs/platform-budget.md` holds the full "Phase 31 re-check" and its tripwires.
 
 After the first production regeneration, compare the edition budget line's `kvCmd` and `hSt` with the Upstash console's daily command count. `kvCmd` should be 15 to 16 on a regeneration that recorded changes and 12 to 13 on one that did not, and `hSt` is `baseline` on the very first run, then `ok`.
 
@@ -196,11 +214,11 @@ Two concurrent regenerations that read different releases both end with the newe
 | Day response to the browser | 2,173,771 bytes (3.80 MB if every row had 64 vendor keys) | 4,500,000 (function response) |
 | Commands, first run | 6 (2 reads, blob, EPSS record, EPSS check, cursor) | |
 | Commands, replay | 3 (2 reads, cursor) | |
-| Collector CPU, one run | 369 ms | 1,500 ms |
+| Collector CPU, one run | 469 ms plus 226 ms for revision history | 1,500 ms |
 | ISR writes | 0 | the edition grows only by the status object |
-| Status object | 1,782 bytes on this day, 10,794 bytes if every one of the 505 vendors had rows | 8,192 (one write unit) |
+| Status object | 1,796 bytes on this day, 10,808 bytes if every one of the 505 vendors had rows | 8,192 (one write unit) |
 | Commands a month | 69,015 (Phase 31's 16 per regeneration, a cursor read on each, and 750 release reads at 6) | 300,000 tripwire |
-| Bandwidth a month | 2.82 GB (Phase 31's 680 MB, then 750 reads of the 7 window blobs at the Patch Tuesday size, and 750 blob writes) | 6 GB tripwire |
+| Bandwidth a month | 2.87 GB before Daily Brief event reads (728 MB of news and history, then 750 reads of the 7 window blobs at the Patch Tuesday size, and 750 blob writes) | 6 GB tripwire |
 
 The CPU figure leaves out the real EPSS file scan (about 130 ms, once a day), which the test replaces with a five-row file. The status object is the one place the figure is a fixture day: a week in which most of the 505 vendors have rows passes one write unit and stays under two, which the test also asserts. The edition entry has 108 KB of headroom.
 

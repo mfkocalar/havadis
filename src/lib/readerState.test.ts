@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  labelExport,
+  parseLabels,
   addMarks,
   addSavedSearch,
   countVisible,
@@ -174,5 +176,26 @@ test("parseAdvisoryFilters: strict record, anything else is the defaults (T-32-2
   }
   for (const bad of [{ window: 0 }, { window: 32 }, { window: 2.5 }, { window: "7d" }, { cvss: "8" }, { kev: "yes" }, { epss: 10 }, { own: 1 }]) {
     assert.deepEqual(parseAdvisoryFilters(JSON.stringify({ ...DEFAULT_ADVISORY_FILTERS, ...bad })), DEFAULT_ADVISORY_FILTERS, JSON.stringify(bad));
+  }
+});
+
+test("brief labels round trip by event ID, replace a decision and count uncertain", () => {
+  const id = "a".repeat(16);
+  const two = "b".repeat(16);
+  const labels = parseLabels(JSON.stringify({ [id]: { label: "relevant", at: 100 }, [two]: { label: "uncertain", at: 200 } }));
+  assert.equal(labelExport(labels).counts.relevant, 1);
+  const changed = labelExport({ ...labels, [id]: { label: "irrelevant", at: 300 } });
+  assert.equal(changed.version, 1);
+  assert.deepEqual(changed.counts, { relevant: 0, irrelevant: 1, uncertain: 1, total: 2 });
+  assert.deepEqual(changed.decisions[0], { id, label: "irrelevant", at: 300 });
+  assert.deepEqual(parseLabels(JSON.stringify(labels)), labels);
+});
+
+test("invalid labels cannot enter the export and empty exports have no percentage", () => {
+  for (const raw of ["{", null, "[]", '{"bad":{"label":"relevant","at":1}}',
+    '{"aaaaaaaaaaaaaaaa":{"label":"other","at":1}}', '{"aaaaaaaaaaaaaaaa":{"label":"relevant","at":-1}}']) {
+    assert.deepEqual(labelExport(parseLabels(raw)), {
+      version: 1, decisions: [], counts: { relevant: 0, irrelevant: 0, uncertain: 0, total: 0 },
+    });
   }
 });

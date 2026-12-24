@@ -367,7 +367,9 @@ const GEN_ISO = new Date(NOW).toISOString();
 const fh = fixtureHistory(NOW, "default");
 
 test("fixtureHistory default: baseline four days back and exactly five events, newest first", () => {
-  assert.deepEqual(fh.history, { status: "ok", baselineAt: new Date(NOW - 4 * D).toISOString() });
+  const { briefDays, ...history } = fh.history;
+  assert.equal(briefDays?.reduce((sum, d) => sum + d.n, 0), 8);
+  assert.deepEqual(history, { status: "ok", baselineAt: new Date(NOW - 4 * D).toISOString() });
   const expected = [
     ["claim", "CVE-2099-10202", MINISTRY, 2 * H],
     ["claim", "CVE-2099-10201", "Fixture CERT", 8 * H],

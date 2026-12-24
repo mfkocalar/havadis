@@ -1,11 +1,15 @@
 import type { CveEnrichment, EditionHistory, ChangeEvent, Story } from "../types.ts";
+import type { RevisionBatch } from "../cve/collect.ts";
+import { attachEvidence, includeRevisions } from "./revisions.ts";
 import type { Detected } from "../importance/claims.ts";
 import { CVE_ID_SHAPE } from "../cveChips.ts";
 import { STORY_ID_SHAPE, type Store } from "../state/store.ts";
 import { deriveEvents, type Derived, type Observed } from "./diff.ts";
 import {
+  briefDays,
   dayKey,
   historyDays,
+  isRevision,
   parseChangeEvent,
   parseCveState,
   parseMeta,
@@ -19,6 +23,7 @@ import {
 } from "./record.ts";
 
 export type HistoryInput = {
+  batch?: RevisionBatch;
   stories: readonly Story[];
   detected: ReadonlyMap<string, Detected>;
   byCve: Readonly<Record<string, CveEnrichment>>;
@@ -50,7 +55,7 @@ const serializedState = (d: Derived) => ({
 export async function recordHistory(store: Store, now: number, input: HistoryInput): Promise<HistoryResult> {
   try {
     const stories = [...new Set(input.stories.flatMap((s) => s.memberIds))].filter((id) => STORY_ID_SHAPE.test(id));
-    const cves = [...new Set(input.stories.flatMap((s) => s.cves))].filter((id) => CVE_ID_SHAPE.test(id));
+    const cves = [...new Set([...input.stories.flatMap((s) => s.cves), ...(input.batch?.records.keys() ?? [])])].filter((id) => CVE_ID_SHAPE.test(id));
     const day = dayKey(now);
     const read = await store.history.read({ stories, cves, days: historyDays(now) });
     if (read === null) return unavailableHistory();
@@ -64,6 +69,11 @@ export async function recordHistory(store: Store, now: number, input: HistoryInp
       stories: new Map(stories.flatMap((id, i) => { const v = parseStoryState(read.stories[i] ?? null); return v ? [[id, v] as [string, StoryState]] : []; })),
       cves: new Map(cves.flatMap((id, i) => { const v = parseCveState(read.cves[i] ?? null); return v ? [[id, v] as [string, CveState]] : []; })),
     };
+    for (const [i, id] of cves.entries()) {
+      const state = prev.cves.get(id);
+      if (state?.revision && state.revision.id !== id) return unavailableHistory();
+      if (!state && input.batch?.records.has(id) && read.cves[i] != null) return unavailableHistory();
+    }
     const observed: Observed = {
       at: now,
       stories: input.stories
@@ -83,6 +93,7 @@ export async function recordHistory(store: Store, now: number, input: HistoryInp
     };
     const derived = deriveEvents(prev, observed, baseline);
 
+    if (input.batch) includeRevisions(derived, prev.cves, input.batch, now, baselineAt, baseline);
     if (baseline) {
       // State first, then meta with SET NX: an interrupted baseline simply baselines again (HIST-06).
       if (hasState(derived) && !(await store.history.commitState(day, serializedState(derived)))) return unavailableHistory();
@@ -90,6 +101,7 @@ export async function recordHistory(store: Store, now: number, input: HistoryInp
       return ok([]);
     }
 
+    attachEvidence(derived, prev.cves, input);
     const firsts = derived.events.filter((e) => e.t === "first").length;
     const flooded = firsts > Math.max(FLOOD_MIN_FIRST, Math.ceil(FLOOD_SHARE * (observed.stories.length + cves.length)));
     // D-26: nothing is discarded; the warning is the only effect and the cap is on this edition's `changes` below.
@@ -104,17 +116,20 @@ export async function recordHistory(store: Store, now: number, input: HistoryInp
       newEvents.length === 0 ||
       (await store.history.commitEvents(day, Object.fromEntries(newEvents.map((e) => [e.id, serializeChangeEvent(e)]))));
     // D-25: only changed subjects are in the derived state, so an unchanged sighting never refreshes a TTL.
-    if (recorded && hasState(derived)) await store.history.commitState(day, serializedState(derived));
+    if (!recorded || (hasState(derived) && !(await store.history.commitState(day, serializedState(derived))))) return unavailableHistory();
 
     const earliest = new Map<string, ChangeEvent>();
-    for (const e of [...stored, ...(recorded && !flooded ? newEvents : [])]) {
+    for (const e of [...stored, ...newEvents]) {
       const have = earliest.get(e.id);
       if (!have || e.at < have.at) earliest.set(e.id, e);
     }
-    const changes = [...earliest.values()]
-      .filter((e) => e.t !== "first" && e.at >= now - WINDOW_MS && e.at <= now)
+    const recent = [...earliest.values()].filter(e => e.at >= now - WINDOW_MS && e.at <= now);
+    const changes = recent.filter(e => e.t !== "first" && !isRevision(e.t) && (!flooded || storedIds.has(e.id)))
+      .map(({ id, t, s, f, at }) => ({ id, t, s, f, at }))
       .sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    return ok(changes);
+    const result = ok(changes);
+    if (recent.length) result.history.briefDays = briefDays(recent, now);
+    return result;
   } catch {
     console.warn(`history ${JSON.stringify({ op: "record", class: "other" })}`);
     return unavailableHistory();

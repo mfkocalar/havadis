@@ -253,7 +253,7 @@ export function TableBar({ articles }: { articles: readonly TriageArticle[] }) {
         ))}
       </div>
       <label className="inline-flex min-h-10 items-center gap-2 text-meta text-ink-muted">
-        Time range
+        <span className="max-sm:sr-only">Time range</span>
         <select className={clsx("min-h-10 rounded-control bg-surface px-2 font-semibold text-ink", CONTROL_FOCUS_CLASSES)} value={range}
           onChange={event => {
             const hours = Number(event.target.value);

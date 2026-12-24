@@ -1,3 +1,4 @@
+import { CVE_ID_SHAPE } from "./cveChips.ts";
 import type { Importance, Section } from "./types.ts";
 
 /**
@@ -6,8 +7,7 @@ import type { Importance, Section } from "./types.ts";
  * and flag marks. The client store in `useReaderState.ts` persists these in
  * localStorage; everything here is storage-free so `node --test` can load it.
  *
- * Like `sectionFilter.ts`, this module has type-only imports, so it adds only
- * these functions to the client bundle. Story identity is the opaque story id
+ * Like `sectionFilter.ts`, this module is browser-safe. Story identity is the opaque story id
  * and member ids (`memberIds`) from the edition, never a feed URL or title (T-01-07).
  */
 
@@ -236,4 +236,78 @@ export function parseAdvisoryFilters(raw: string | null): AdvisoryFilters {
   if (window === null || !["any", "7", "9"].includes(o.cvss as string) || !["any", "10", "50"].includes(o.epss as string)) return DEFAULT_ADVISORY_FILTERS;
   if (typeof o.kev !== "boolean" || typeof o.own !== "boolean") return DEFAULT_ADVISORY_FILTERS;
   return { window, cvss: o.cvss as AdvisoryFilters["cvss"], kev: o.kev, epss: o.epss as AdvisoryFilters["epss"], own: o.own };
+}
+
+/** Flag IDs own their CVE associations, even after the story leaves the front page. */
+export type Follows = Readonly<Record<string, readonly string[]>>;
+
+export function followStories(flags: Marks, saved: Follows, items: readonly { ids: readonly string[]; cves?: readonly string[] }[]): Follows {
+  const next: Record<string, readonly string[]> = {};
+  for (const id of Object.keys(flags)) {
+    const ids = new Set(saved[id] ?? []);
+    for (const item of items) {
+      if (item.ids.includes(id)) for (const cve of item.cves ?? []) ids.add(cve);
+    }
+    if (ids.size) next[id] = [...ids];
+  }
+  return next;
+}
+
+export function parseFollows(raw: string | null, flags: Marks): Follows {
+  try {
+    const saved = JSON.parse(raw ?? "{}");
+    const result: Record<string, string[]> = {};
+    for (const id of Object.keys(flags)) {
+      if (Array.isArray(saved[id])) result[id] = saved[id].filter((v: unknown) => typeof v === "string" && CVE_ID_SHAPE.test(v));
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+export type BriefReview = { since: number | null; completed: number | null; seen: Marks };
+
+export function parseReview(raw: string | null): BriefReview {
+  const empty = { since: null, completed: null, seen: {} };
+  try {
+    const value = JSON.parse(raw ?? "null");
+    if (!value || !Number.isSafeInteger(value.since) || value.since < 0 ||
+        (value.completed !== null && (!Number.isSafeInteger(value.completed) || value.completed < 0)) ||
+        !value.seen || typeof value.seen !== "object" || Array.isArray(value.seen)) return empty;
+    const seen: Record<string, number> = {};
+    for (const [id, at] of Object.entries(value.seen)) {
+      if (/^[a-f0-9]{16}$/.test(id) && typeof at === "number" && Number.isSafeInteger(at) && at >= value.since) seen[id] = at;
+    }
+    return { since: value.since, completed: value.completed, seen };
+  } catch {
+    return empty;
+  }
+}
+
+export const LABELS = ["relevant", "irrelevant", "uncertain"] as const;
+export type Label = typeof LABELS[number];
+export type Labels = Readonly<Record<string, { label: Label; at: number }>>;
+
+export function parseLabels(raw: string | null): Labels {
+  try {
+    const saved = JSON.parse(raw ?? "{}");
+    const result: Record<string, Labels[string]> = {};
+    for (const id of Object.keys(saved)) {
+      const row = saved[id];
+      if (/^[a-f0-9]{16}$/.test(id) && LABELS.includes(row?.label) && Number.isSafeInteger(row.at) && row.at >= 0) {
+        result[id] = { label: row.label, at: row.at };
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+export function labelExport(labels: Labels) {
+  const decisions = Object.keys(labels).sort().map(id => ({ id, label: labels[id].label, at: labels[id].at }));
+  const counts = { relevant: 0, irrelevant: 0, uncertain: 0, total: decisions.length };
+  for (const decision of decisions) counts[decision.label]++;
+  return { version: 1, decisions, counts };
 }

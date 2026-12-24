@@ -7,7 +7,7 @@ import { dayKey } from "../history/record.ts";
 import type { fetchWithValidatedRedirect } from "../pipeline/fetchWithValidatedRedirect.ts";
 import { KV_CVE_CURSOR_KEY, KV_CVE_EPSS_CHECK_KEY, KV_CVE_EPSS_KEY, KV_KEV_CHECK_KEY, KV_KEV_KEY, kvCveDayKey } from "../state/kv.ts";
 import { parseCheckRecord, type CollectorWrite, type Store } from "../state/store.ts";
-import type { CveStatus } from "../types.ts";
+import type { CveStatus, KevEntry } from "../types.ts";
 import {
   canonicalHash,
   parseDayBlob,
@@ -18,6 +18,7 @@ import {
   serializeDayBlob,
   withdrawnRow,
   type StoredRow,
+  type ParsedRecord,
 } from "./record.ts";
 import { eodTag, expectedHourTags, parseTag, readRelease, type ReleaseFailure, type ReleaseRead, type ReleaseTag, type ZipCaps } from "./release.ts";
 import { compareCveId, orderRow, rowKeys, type CveRow } from "./row.ts";
@@ -171,7 +172,11 @@ export function unavailableCveStatus(now: number): CveStatus {
 
 // --- the run -----------------------------------------------------------------------------
 
+export type RevisionBatch = { records: Map<string, ParsedRecord>; kev: Record<string, KevEntry> };
+
 export type CollectDeps = {
+  /** The edition commits history once for both news and CVEs before acknowledging the release. */
+  beforeCommit?: (batch: RevisionBatch) => Promise<boolean>;
   fetcher?: typeof fetchWithValidatedRedirect;
   caps?: Partial<ZipCaps>;
   emit?: (line: string) => void;
@@ -298,6 +303,7 @@ async function runWritable(store: Store, now: number, deps: CollectDeps, diag: C
 
   const observedAt = (published: number) => Math.min(Math.max(used.cut, published), now);
   const inWindow = (published: number | null): published is number => published !== null && dayKey(published) >= oldest;
+  const records = new Map<string, ParsedRecord>();
   for (const [id, bytes] of read.files) {
     // One bad record is skipped and counted; it must never fail the run, or the cursor never moves past it.
     try {
@@ -307,6 +313,7 @@ async function runWritable(store: Store, now: number, deps: CollectDeps, diag: C
         diag.bad++;
         continue;
       }
+      if (deps.beforeCommit) records.set(id, rec);
       const prev = rows.get(id);
       const updated = rec.dateUpdated ?? 0;
       // A stored row changes only for a strictly newer record: an end-of-day catch-up is an older cut than the hourly reads.
@@ -389,6 +396,7 @@ async function runWritable(store: Store, now: number, deps: CollectDeps, diag: C
     vendorCount: vendors.length,
   };
   writes.push({ key: KV_CVE_CURSOR_KEY, value: serializeCursor(next), ttlSeconds: null });
+  if (deps.beforeCommit && !(await deps.beforeCommit({ records, kev: kev?.map.entries ?? {} }))) return failed();
   if (!(await store.collector.put(writes))) return failed();
   return { ok: true, status: statusFromCursor(next, now, "ok") };
 }

@@ -73,7 +73,7 @@
  */
 
 import { spawn } from "node:child_process";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -1134,6 +1134,7 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
     const panel = page.locator("#briefing-content");
     const changes = page.getByRole("button", { name: "What Changed" });
     await press(page.getByRole("button", { name: "Morning Briefing" }));
+    if (VARIANT === "outage" && !await panel.getByText(/Change history is unavailable/).isVisible()) return "missing history outage";
     const count = await panel.locator("li a").count();
     if (count !== Math.min(storyCount, 5)) return "unexpected morning story count";
     if (await page.evaluate(() => document.documentElement.scrollWidth) > width) return "briefing overflow";
@@ -1868,6 +1869,71 @@ async function runLegacyMarkCheck(browser) {
   }
 }
 
+/** Isolate reader decisions from the filtering, first-visit and legacy mark checks. */
+async function runBriefReview(browser, width, colorScheme) {
+  const context = await newPassContext(browser, { viewport: { width, height: 800 }, colorScheme });
+  try {
+    await context.addInitScript(() => {
+      localStorage.setItem("havadis:vendors:v1", JSON.stringify(["microsoft", "oracle"]));
+      Object.defineProperty(navigator, "clipboard", { value: {
+        writeText: async (text) => {
+          if (innerWidth === 360) throw new Error("clipboard disabled");
+          window.copiedNote = text;
+        },
+      } });
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    const panel = page.locator("#briefing-content");
+    const rows = panel.locator("#brief-matches > li");
+    const button = (name) => page.getByRole("button", { name }).first();
+    const open = async () => {
+      await page.goto(BASE_URL, { waitUntil: "networkidle" });
+      if (width === 360) {
+        const first = await page.locator(HEADLINE_SEL).first().boundingBox();
+        if (!first || first.y + first.height > 800) throw new Error(`first headline with followed vendors ends at ${first ? first.y + first.height : "unknown"}px`);
+      }
+      await button(/Morning Briefing/).press("Enter");
+      await panel.waitFor();
+    };
+    await check(`brief-${width}-${colorScheme}`, "review-workflow", async () => {
+      await open();
+      await rows.nth(2).waitFor();
+      if (await rows.count() !== 3 || !(await rows.filter({ hasText: "Record withdrawn" }).count())) return "missing vendor findings";
+      const correction = rows.filter({ hasText: "Correction" });
+      const copy = correction.getByRole("button", { name: "Copy review note" });
+      await copy.press("Enter");
+      await correction.getByRole("status").filter({ hasText: /copied|Clipboard unavailable/ }).waitFor();
+      const note = width === 360 ? await correction.locator("textarea").inputValue() : await page.evaluate(() => window.copiedNote);
+      if (!["Microsoft", "Oracle", "Correction", "https://", "UTC"].every(word => note.includes(word))) return "incomplete review note";
+      if (!await copy.evaluate(el => el === document.activeElement)) return "copy lost focus";
+      for (const name of [/^relevant$/i, /uncertain/i]) await correction.getByRole("button", { name }).press("Enter");
+      const download = page.waitForEvent("download");
+      await button("Export labels").press("Enter");
+      const data = JSON.parse(await readFile(await (await download).path(), "utf8"));
+      if (data.version !== 1 || data.counts.total !== 1 || data.counts.uncertain !== 1 || data.decisions.length !== 1) return "wrong label totals";
+      if (await page.evaluate(() => localStorage.getItem("havadis:brief-review:v1"))) return "implicit review";
+      await correction.getByRole("button", { name: "Mark reviewed" }).press("Enter");
+      await open();
+      if (await rows.count() !== 2 || await correction.count()) return "review did not survive reload";
+
+      await page.route("**/brief/*", route => route.fulfill({ status: 503, body: "" }));
+      await open();
+      await panel.getByText(/Days unavailable/).waitFor();
+      if (await button("Complete review").count()) return "incomplete day allowed completion";
+      await page.unroute("**/brief/*");
+      await button("Retry").press("Enter");
+      await rows.nth(1).waitFor();
+      await page.evaluate(() => { Storage.prototype.setItem = () => { throw new Error("storage disabled"); }; });
+      await button(/^relevant$/i).press("Enter");
+      await panel.getByRole("alert").waitFor();
+      return await page.evaluate(() => document.documentElement.scrollWidth) > width ? "brief overflow" : null;
+    });
+  } finally {
+    await context.close();
+  }
+}
+
 let exitCode = 0;
 try {
   await startServer();
@@ -1903,7 +1969,11 @@ try {
       await runForcedColorsPass(browser, cfg);
     }
     await runReflowPass(browser);
-    if (VARIANT === "") await runAdvisoryReflowPass(browser);
+    if (VARIANT === "") {
+      await runAdvisoryReflowPass(browser);
+      await runBriefReview(browser, 360, "dark");
+      await runBriefReview(browser, 1280, "light");
+    }
     await runNoJsPass(browser);
     for (const cfg of CONFIGS) {
       for (const shell of SHELL_PAGES) await runShellPage(browser, cfg, shell);

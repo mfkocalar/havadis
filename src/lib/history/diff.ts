@@ -104,7 +104,7 @@ export function deriveEvents(prev: Prev, observed: Observed, baseline: boolean):
       for (const sp of fresh) emit("claim", cve, sp);
     }
     if (!cur || kev !== kevStored || ssvc !== ssvcStored || fresh.length > 0) {
-      out.cves[cve] = { v: 1, first: cur?.first ?? at, last: at, kev, ssvc, cl: union(known, fresh) };
+      out.cves[cve] = { v: 1, first: cur?.first ?? at, last: at, kev, ssvc, cl: union(known, fresh), ...(cur?.revision && { revision: cur.revision }) };
     }
   }
   return out;

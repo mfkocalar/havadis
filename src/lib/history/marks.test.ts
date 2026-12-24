@@ -147,3 +147,9 @@ test("changeMarks: keys are unique within a row", () => {
 test("changeMarks: NO_MARKS is frozen", () => {
   assert.ok(Object.isFrozen(NO_MARKS));
 });
+
+test("record changes never mark a story as newly exploited", () => {
+  for (const kind of ["correction", "mitigation", "withdrawn"] as const) {
+    assert.equal(changeMarks(OK, [ev(kind, STORY.cves[0], "a".repeat(24), 1)], STORY, GEN), NO_MARKS);
+  }
+});

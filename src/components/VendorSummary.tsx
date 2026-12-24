@@ -24,8 +24,16 @@ export function VendorSummary({ counts, vendorCount, available, incomplete, join
       </div>
       {summary.followed ? (
         <div role="status">
-          <p className="my-1 text-body font-semibold text-ink">{summary.headline}</p>
-          {summary.detail && <p>{summary.detail}</p>}
+          {summary.detail && (
+            <details className="md:hidden">
+              <summary className="min-h-6 cursor-pointer font-semibold leading-6 text-ink">{summary.headline}</summary>
+              <p>{summary.detail}</p>
+            </details>
+          )}
+          <div className={summary.detail ? "hidden md:block" : undefined}>
+            <p className="font-semibold text-ink md:my-1 md:text-body">{summary.headline}</p>
+            {summary.detail && <p>{summary.detail}</p>}
+          </div>
         </div>
       ) : (
         <div className="mt-2 hidden md:block">

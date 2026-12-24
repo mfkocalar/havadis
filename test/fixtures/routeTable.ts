@@ -26,6 +26,7 @@ export const ROUTE_TABLE: Readonly<Record<string, RouteExpectation>> = {
   "/advisories": 1800,
   // Day JSON for the CVE rows: CDN-cached by its own Cache-Control, never through ISR (D-23).
   "/advisories/cves/[day]": "dynamic",
+  "/brief/[day]": "dynamic",
   "/feed.xml": 1800,
   "/feed.json": 1800,
   "/feed/[name]": 1800,

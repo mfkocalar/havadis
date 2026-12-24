@@ -1,3 +1,4 @@
+import { SOURCES } from "@/lib/config/sources";
 import { NewsFeed } from "@/components/NewsFeed";
 import { tableRows } from "@/lib/storyTable";
 import type { Metadata } from "next";
@@ -43,11 +44,34 @@ export const metadata: Metadata = {
 export default async function Home() {
   const { result, enrichment } = await getFrontPageData();
 
+  const briefing = result.status === "ok" && (
+    <Briefing
+      at={result.generatedAt}
+      historyLine={historyLine(result.history)}
+      coverage={result.history}
+      missingSources={[
+        ...result.sources.filter(s => s.status !== "healthy" && s.status !== "quiet")
+          .map(s => SOURCES.find(source => source.id === s.id)?.name ?? s.id),
+        ...(!result.cves.lastReadAt || cveIncomplete(result.cves, result.generatedAt) ? ["CVE List"] : []),
+        ...(enrichment.health.kev.status === "ok" ? [] : ["CISA KEV"]),
+        ...(enrichment.health.ssvc.status === "ok" ? [] : ["SSVC"]),
+      ]}
+      items={result.articles.map(a => ({
+        id: a.id, ids: a.memberIds, published: Date.parse(a.publishedAt), section: a.section, importance: a.importance,
+        cves: a.cves, url: a.url, title: a.title, vendors: [],
+      }))}
+      links={Object.fromEntries(result.articles.map(a => [
+        a.id,
+        <a key={a.id} href={a.url} target="_blank" rel="noopener noreferrer" className="text-body font-semibold text-ink hover:underline">{a.title}</a>,
+      ]))}
+    />
+  );
   if (result.status !== "ok" || result.sections.length === 0) {
     return (
       <main className="mx-auto w-full max-w-3xl flex-1 bg-ground px-4 pb-16 sm:px-6">
         <h1 className="sr-only">Latest</h1>
         <Channels current="/" />
+        {result.status === "ok" && !!result.history.briefDays?.length && briefing}
         <EmptyState />
       </main>
     );
@@ -67,18 +91,7 @@ export default async function Home() {
             <Channels current="/" />
             <time dateTime={result.generatedAt} className="hidden text-meta font-medium text-ink-muted md:block">{editionDate} UTC</time>
           </div>
-          <Briefing
-            at={result.generatedAt}
-            historyLine={historyLine(result.history)}
-            items={result.articles.map(a => ({
-              id: a.id, ids: a.memberIds, published: Date.parse(a.publishedAt), section: a.section, importance: a.importance,
-              vendors: [],
-            }))}
-            links={Object.fromEntries(result.articles.map(a => [
-              a.id,
-              <a key={a.id} href={a.url} target="_blank" rel="noopener noreferrer" className="text-body font-semibold text-ink hover:underline">{a.title}</a>,
-            ]))}
-          />
+          {briefing}
           <div className="grid gap-3 border-b border-rule pb-2 md:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)] md:gap-6 md:py-1">
             <article className="lead-story relative hidden min-w-0 flex-col justify-center overflow-hidden rounded-2xl bg-surface px-5 py-3 wrap-anywhere md:flex xl:min-h-40 xl:p-5">
               <p className="relative mb-3 text-meta text-ink-muted">

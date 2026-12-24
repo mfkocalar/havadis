@@ -295,10 +295,20 @@ const PINNED_SHAPES: Record<
     health: ["epss", "kev", "ssvc"],
     cves: ["counts24h", "days", "failAt", "joint24h", "lastReadAt", "missingDays", "okAt", "skipped", "state", "vendorCount", "vendors", "windowDays"],
   },
+  "havadis-snapshot-v12": {
+    edition: ["archive", "articles", "changes", "cves", "enrichment", "generatedAt", "history", "sections", "sources", "status"],
+    group: ["articles", "section"],
+    article: ["cves", "id", "importance", "importanceReason", "independentPublishers", "memberIds", "members", "mentionedCves", "publishedAt", "section", "source", "sourceTier", "sourceType", "summary", "title", "url", "why"],
+    source: ["id", "lastNewItemAt", "lastSuccessAt", "nextTryAt", "reason", "status"],
+    enrichment: ["byCve", "health"],
+    byCve: ["cvss", "epss", "kev", "ssvc"],
+    health: ["epss", "kev", "ssvc"],
+    cves: ["counts24h", "days", "failAt", "joint24h", "lastReadAt", "missingDays", "okAt", "skipped", "state", "vendorCount", "vendors", "windowDays"],
+  },
 };
 
-test("the edition schema key is v11: the edition records joint CVEs (Phase 32)", () => {
-  assert.equal(EDITION_SCHEMA_KEY, "havadis-snapshot-v11");
+test("the edition schema key is v12: history includes brief coverage (Phase 33)", () => {
+  assert.equal(EDITION_SCHEMA_KEY, "havadis-snapshot-v12");
 });
 
 test("composeFrontPage builds no vendor bulletins: the field left the edition (ADV-01)", () => {
