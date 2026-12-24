@@ -425,12 +425,11 @@ export const REMOVED_SOURCES: readonly RemovedSource[] = [
     removedAt: "2026-12-23",
     reason: "Product or marketing weight, or overlaps the kept research set.",
   },
-  // Phase 32 D-21 swap: a candidate that passed its probe replaces one kept feed, in the order risky-business, citizen-lab, dfir-report.
   {
-    id: "risky-business",
-    name: "Risky Business News",
-    removedAt: "2026-12-23",
-    reason: "Replaced by VulnCheck in the Phase 32 source swap.",
+    id: "vulncheck",
+    name: "VulnCheck",
+    removedAt: "2026-12-24",
+    reason: "Publisher terms restrict automated collection and republication. Feed permission is unconfirmed.",
   },
   {
     id: "citizen-lab",

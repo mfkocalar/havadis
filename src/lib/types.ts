@@ -35,12 +35,8 @@ export type PollTier = "P0" | "P1" | "P2" | "P3";
 /** The root element of a feed: RSS 2.0, Atom or RSS 1.0 (RDF). */
 export type FeedProtocol = "rss" | "atom" | "rdf";
 
-/**
- * What the pipeline may do with a source's items. "snippet-and-link" is the
- * only policy implemented: title, a summary capped at 400 code points, and a
- * link back to the publisher.
- */
-export type LicencePolicy = "snippet-and-link";
+/** Both policies link to the publisher. Only snippet-and-link includes a summary. */
+export type LicencePolicy = "snippet-and-link" | "title-and-link";
 
 /**
  * Static configuration for one RSS/Atom source.

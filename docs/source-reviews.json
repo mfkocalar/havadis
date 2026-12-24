@@ -1,0 +1,18 @@
+{
+  "risky-business": {
+    "feed": "https://risky.biz/feeds/risky-business-news/",
+    "checkedAt": "2026-12-24",
+    "evidence": "https://risky.biz/feeds/",
+    "robots": "https://risky.biz/robots.txt returned 404.",
+    "terms": "Publisher lists this RSS feed. No express permission for public summary redistribution found.",
+    "policy": "title-and-link"
+  },
+  "vulncheck": {
+    "feed": "https://www.vulncheck.com/feed/blog/atom.xml",
+    "checkedAt": "2026-12-24",
+    "evidence": "https://www.vulncheck.com/terms",
+    "robots": "https://www.vulncheck.com/robots.txt had no disallow rule on 2026-12-23.",
+    "terms": "Sections 1 and 3 restrict collection and public redistribution. No confirmed feed exception.",
+    "policy": "hold"
+  }
+}

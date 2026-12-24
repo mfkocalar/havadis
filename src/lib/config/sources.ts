@@ -656,27 +656,28 @@ export const SOURCES: SourceConfig[] = [
     maxItems: 5,
     relation: "rewriter", // D-16: items mostly re-report CISA, vendor and other-outlet disclosures
   }),
-  // VulnCheck (Phase 32 SRC-22, D-21 swap candidate 1): vendor type (vendor convention), Threat Intelligence tier. Replaces risky-business.
-  // Local-egress probe through fetchFeed (2026-12-23): ok, final URL https://www.vulncheck.com/feed/blog/atom.xml (no redirect), 200, application/xml, 198,218 bytes, 225 items, 225 dated, newestAgeHours 43.3, medianGapDays 5, maxPerWindow 7. Vercel-egress probe (D-21 step 3): pending, an end-of-phase check on the phase preview.
-  // Robots 2026-12-23: allowed (200 robots.txt, `User-agent: *` with an empty `Disallow:`). Terms 2026-12-23 (https://www.vulncheck.com/terms): a generic ban on crawling, scraping or spidering any part of the Site, with no aggregation or feed rule. The blog page advertises this Atom feed with rel="alternate", so only the feed is read, as syndication.
-  // On topic (read by hand, 30 newest titles): roughly three in four are exploit and vulnerability research, the rest company or product news; no filter.
-  // Cap: maxPerWindow 7, so maxItems 5 caps a busy day (D-13). Host: the www host, because vulncheck.com redirects to it and the fetcher rejects cross-host redirects.
+  // Risky Business News (Phase 24 SRC-16 wave A): news type (news roundup, closest to hacker-news and the-record), Threat Intelligence tier.
+  // Vercel-egress probe 2026-12-01 (preview, fetchWithValidatedRedirect): final URL https://risky.biz/feeds/risky-business-news/, 200, application/xml, 183,670 bytes, 100 items, 100 dated, newestAgeHours 23.5, medianGapDays 1, maxPerWindow 3.
+  // Restored after the 2026-12-24 review in docs/source-reviews.json. Keep publisher summaries out of public feeds.
+  // D-07: titleExclude, sample 50 titles, dropped 7 Sponsored, kept 43.
   defineSource({
-    id: "vulncheck",
-    name: "VulnCheck",
+    id: "risky-business",
+    name: "Risky Business News",
     tier: "Threat Intelligence",
-    sourceType: "vendor",
+    sourceType: "news",
     lang: "en",
-    publisher: "VulnCheck",
-    homepage: "https://www.vulncheck.com/",
-    protocol: "atom",
+    publisher: "Risky Business Media",
+    homepage: "https://risky.biz/",
+    protocol: "rss",
     region: "global",
-    addedAt: "2026-12-23",
-    verifiedAt: "2026-12-23",
-    termsCheckedAt: "2026-12-23",
-    family: "vulncheck",
-    url: "https://www.vulncheck.com/feed/blog/atom.xml",
-    maxItems: 5,
+    addedAt: "2026-12-01",
+    verifiedAt: "2026-12-24",
+    termsCheckedAt: "2026-12-24",
+    licencePolicy: "title-and-link",
+    family: "risky-business",
+    url: "https://risky.biz/feeds/risky-business-news/",
+    titleExclude: /^Sponsored:/,
+    relation: "rewriter", // D-16: news roundup; most sample items re-report others' disclosures (Risky Bulletin)
   }),
   // GreyNoise (Phase 32 SRC-22, D-21 swap candidate 2): vendor type (vendor convention), Threat Intelligence tier. Replaces citizen-lab.
   // Local-egress probe through fetchFeed (2026-12-23): ok, final URL https://www.greynoise.io/blog/rss.xml (no redirect), 200, application/rss+xml; charset=utf-8, 91,069 bytes, 100 items, 100 dated, newestAgeHours 67.3, medianGapDays 6, maxPerWindow 4. Vercel-egress probe (D-21 step 3): pending, an end-of-phase check on the phase preview.

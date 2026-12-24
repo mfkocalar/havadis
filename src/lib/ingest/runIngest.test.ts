@@ -619,3 +619,22 @@ test(
     assert.ok(elapsed < 12_000, `elapsed ${elapsed}ms: the stalled budget must not be serialised behind the others`);
   }
 );
+
+test("title-and-link suppresses fresh and previously cached summaries", async () => {
+  const source = makeSource({ licencePolicy: "title-and-link", pollTier: "P1" });
+  const story = makeArticle({ title: "Bulletin", summary: "Publisher's text", publishedAt: hoursAgo(1) });
+  const fs = fakeStore();
+  const run = (now: number) => runIngest([source], now, {
+    fetchFeed: async () => okOutcome([story]), store: fs.store, emit: () => {},
+  });
+  const fresh = await run(NOW);
+  assert.equal(fresh.articles[0].summary, "");
+  assert.equal(fresh.articles[0].url, story.url);
+  const stored = fs.items.get(source.id)!.items[0];
+  assert.equal(stored.summary, "");
+  stored.summary = "Cached before review";
+  const cached = await run(NOW + 60_000);
+  assert.equal(cached.counts.skipped, 1);
+  assert.equal(cached.articles[0].title, "Bulletin");
+  assert.equal(cached.articles[0].summary, "");
+});

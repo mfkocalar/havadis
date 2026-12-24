@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_POLL_TIER, SOURCES } from "./sources.ts";
@@ -128,6 +129,21 @@ const D23_FORBIDDEN_URLS: readonly string[] = [
   "https://arstechnica.com/security/feed/",
 ];
 
+test("new and re-reviewed feeds match a dated, documented publication decision", () => {
+  const reviews = JSON.parse(readFileSync(new URL("../../../docs/source-reviews.json", import.meta.url), "utf8"));
+  for (const source of SOURCES) {
+    const review = reviews[source.id];
+    if (!review && source.addedAt < "2026-12-24" && (source.termsCheckedAt ?? "") < "2026-12-24") continue;
+    assert.ok(review, `${source.id}: record the feed review in docs/source-reviews.json`);
+    assert.equal(review.feed, source.url, source.id);
+    assert.equal(review.checkedAt, source.termsCheckedAt, source.id);
+    assert.ok(review.checkedAt >= source.addedAt, source.id);
+    assert.equal(new URL(review.evidence).protocol, "https:", source.id);
+    assert.ok(review.robots.trim() && review.terms.trim(), source.id);
+    assert.equal(review.policy, source.licencePolicy, `${source.id}: held feeds must stay inactive and publication scope must match`);
+  }
+});
+
 test("the removed-source log still lists the seven D-23 ids", () => {
   assert.deepEqual(
     [...D23_REMOVED_IDS].sort(),
@@ -176,13 +192,13 @@ const EXPECTED_SOURCE_TYPE: Record<string, SourceType> = {
   // Phase 24 wave B (SRC-16)
   "security-affairs": "news",
   // Phase 32 D-21 swap
-  vulncheck: "vendor",
+  "risky-business": "news",
   greynoise: "vendor",
 };
 
 // Feeds whose live probe showed a batch-day flood and so carry maxItems (D-13).
 // Plans 07.1-03 and 07.1-06 extend this list as flood feeds are configured.
-const FLOOD_FEEDS: string[] = ["cccs", "cyberscoop", "security-affairs", "vulncheck"];
+const FLOOD_FEEDS: string[] = ["cccs", "cyberscoop", "security-affairs"];
 
 test("D-03 mapping: every source carries exactly the type the table assigns it", () => {
   assert.deepEqual(
@@ -425,8 +441,20 @@ test("every titleInclude keeps its on-topic sample titles and drops its marketin
 });
 
 // Phase 24 D-07: titleExclude cases, copied verbatim from the probe sample of 2026-12-01. Delete a row with the titleExclude it covers.
-// Phase 32 D-21 swapped out risky-business, the only source with a titleExclude, so no row is left. Add one with the next titleExclude.
-const TITLE_EXCLUDE_CASES: Record<string, { keep: string[]; drop: string[] }> = {};
+const TITLE_EXCLUDE_CASES: Record<string, { keep: string[]; drop: string[] }> = {
+  "risky-business": {
+    keep: [
+      "Risky Bulletin: Hackers breach CIA OSINT system",
+      "Between Two Nerds: Learning to love China's hackers",
+      "Srsly Risky Biz: America needs homegrown open-weight models",
+    ],
+    drop: [
+      "Sponsored: Using ARTEX to pentest your own infrastructure",
+      "Sponsored: ENT on AI agents, the new type of insiders",
+      "Sponsored: The evolution of ASD's Essential Eight",
+    ],
+  },
+};
 
 test("every titleExclude is anchored, stateless and linear (Phase 24 D-07)", () => {
   const hostile = "a ".repeat(50_000) + "x";
@@ -463,7 +491,7 @@ test("every titleExclude drops its sample titles and keeps its other sample titl
 
 const POLL_TIERS: readonly PollTier[] = ["P0", "P1", "P2", "P3"];
 const PROTOCOLS: readonly FeedProtocol[] = ["rss", "atom", "rdf"];
-const LICENCE_POLICIES: readonly LicencePolicy[] = ["snippet-and-link"];
+const LICENCE_POLICIES: readonly LicencePolicy[] = ["snippet-and-link", "title-and-link"];
 const PRIORITY_RULE: Record<SourceType, number> = {
   advisory: 1,
   cert: 1,
@@ -558,6 +586,7 @@ test("verifiedAt and addedAt are real calendar dates and addedAt is not after ve
 const EXPECTED_RELATIONS: Record<string, "rewriter"> = {
   "hacker-news": "rewriter",
   "help-net-security": "rewriter",
+  "risky-business": "rewriter",
   "security-affairs": "rewriter",
 };
 
@@ -593,7 +622,7 @@ test("every source added from 2026-12-01 carries a real termsCheckedAt on or aft
   }
 });
 
-test("the removed-source log has 66 entries (13 before Phase 32, plus the 51 cut and 2 swapped out) and the gap list 22 (19 before Phase 32, plus its two accepted CVE gaps and Shadowserver), with ids unique across both and SOURCES", () => {
+test("the removed-source log has 66 entries (13 before Phase 32, plus the 51 cut, Citizen Lab and VulnCheck) and the gap list 22 (19 before Phase 32, plus its two accepted CVE gaps and Shadowserver), with ids unique across both and SOURCES", () => {
   assert.equal(REMOVED_SOURCES.length, 66);
   assert.equal(COVERAGE_GAPS.length, 22);
   const ids = [...SOURCES.map((s) => s.id), ...REMOVED_SOURCES.map((r) => r.id), ...COVERAGE_GAPS.map((g) => g.id)];
@@ -808,16 +837,17 @@ test("the demoted sources are exactly the probe-measured ones, each at its expec
   }
 });
 
-// Phase 32 SRC-22, D-21: the swap decided by probes. VulnCheck and GreyNoise passed and replaced risky-business and
-// citizen-lab; Shadowserver has no feed, so its partner dfir-report stays. Counts: 9 news, 4 CERT, 16 vendor plus research.
-test("the D-21 swap: two passing candidates in, their partners logged as replaced, Shadowserver a no-feed gap, 9 + 4 + 16 = 29", () => {
+test("29 feeds after terms review: Risky Business replaces VulnCheck and keeps the sponsored filter", () => {
   const count = (types: SourceType[]) => SOURCES.filter((s) => types.includes(s.sourceType)).length;
-  assert.deepEqual([count(["news"]), count(["cert"]), count(["vendor", "research"])], [9, 4, 16]);
-  for (const [added, name, partner] of [["vulncheck", "VulnCheck", "risky-business"], ["greynoise", "GreyNoise", "citizen-lab"]] as const) {
-    assert.ok(SOURCES.some((s) => s.id === added), `${added} must be enabled`);
-    assert.equal(REMOVED_SOURCES.find((r) => r.id === partner)?.reason, `Replaced by ${name} in the Phase 32 source swap.`);
-  }
-  assert.equal(SOURCES.find((s) => s.id === "vulncheck")?.url, "https://www.vulncheck.com/feed/blog/atom.xml", "the final www host, since the fetcher rejects a cross-host redirect");
+  assert.deepEqual([count(["news"]), count(["cert"]), count(["vendor", "research"])], [10, 4, 15]);
+  assert.ok(!SOURCES.some((s) => s.id === "vulncheck" || /(^|\.)vulncheck\.com$/.test(new URL(s.url).hostname)));
+  assert.match(REMOVED_SOURCES.find((r) => r.id === "vulncheck")!.reason, /terms/);
+  const risky = SOURCES.find((s) => s.id === "risky-business")!;
+  assert.equal(risky.url, "https://risky.biz/feeds/risky-business-news/");
+  assert.equal(risky.licencePolicy, "title-and-link");
+  assert.ok(risky.titleExclude?.test("Sponsored: Example"));
+  assert.ok(SOURCES.some((s) => s.id === "greynoise"));
+  assert.match(REMOVED_SOURCES.find((r) => r.id === "citizen-lab")!.reason, /GreyNoise/);
   assert.equal(COVERAGE_GAPS.find((g) => g.id === "shadowserver")?.reason, "no-feed");
   assert.ok(SOURCES.some((s) => s.id === "dfir-report"), "dfir-report stays: no third candidate passed");
 });

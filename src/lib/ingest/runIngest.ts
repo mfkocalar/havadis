@@ -206,7 +206,8 @@ export async function runIngest(
 }
 
 export function sourceWindows(input: Article[], source: SourceConfig, now: number) {
-  const articles = applySourceWindow(input, source, now);
+  const currentItems = applySourceWindow(input, source, now);
+  const articles = source.licencePolicy === "title-and-link" ? currentItems.map(a => ({ ...a, summary: "" })) : currentItems;
   const current = new Set(articles.map(a => a.url));
   const archiveCurrent = new Set([...current, ...applySourceWindow(input, { ...source, maxItems: undefined }, now).map(a => a.url)]);
   const archive = applySourceWindow(input.filter(a => !archiveCurrent.has(a.url)), source, now, 168)
