@@ -460,6 +460,8 @@ export type CveStatus = {
   missingDays: string[];
   days: { day: string; n: number }[];
   counts24h: [string, number][];
+  /** One key list per multi-vendor CVE. Absent on older cursors. */
+  joint24h?: string[][];
   /** Every mapped vendor key with a row in the window and its count, so the selector renders on the server. */
   vendors: [string, number][];
   vendorCount: number;

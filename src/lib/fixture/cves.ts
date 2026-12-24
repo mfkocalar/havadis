@@ -162,7 +162,7 @@ export function fixtureCveDay(day: string, now: number, variant: FixtureVariant 
 export function fixtureCveStatus(now: number, variant: FixtureVariant = fixtureVariant()): CveStatus {
   const window = windowDays(now);
   const all = window.flatMap((day) => fixtureCveDay(day, now, variant)!.rows);
-  const { counts24h, vendors } = tally(all, now - DAY_MS);
+  const { counts24h, joint24h, vendors } = tally(all, now - DAY_MS);
   const outage = variant === "outage";
   const iso = (ms: number) => new Date(ms).toISOString();
   const hour = (ms: number) => ms - (ms % HOUR_MS);
@@ -176,6 +176,7 @@ export function fixtureCveStatus(now: number, variant: FixtureVariant = fixtureV
     missingDays: outage ? [window[5], window[2]] : [],
     days: window.map((day) => ({ day, n: fixtureCveDay(day, now, variant)!.rows.length })),
     counts24h,
+    joint24h,
     vendors,
     vendorCount: vendors.length,
   };

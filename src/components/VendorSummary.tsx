@@ -3,9 +3,9 @@
 import { useReaderState } from "@/components/useReaderState";
 import { homeSummary, type VendorCount } from "@/lib/cve/homeSummary";
 
-export function VendorSummary({ counts, vendorCount, available }: { counts: VendorCount[]; vendorCount: number; available: boolean }) {
+export function VendorSummary({ counts, vendorCount, available, incomplete, joint24h }: { counts: VendorCount[]; vendorCount: number; available: boolean; incomplete: boolean; joint24h?: string[][] }) {
   const { vendors } = useReaderState();
-  const summary = homeSummary({ counts, followed: vendors, vendorCount, available });
+  const summary = homeSummary({ counts, followed: vendors, vendorCount, available, incomplete, joint24h });
   const followed = vendors.length > 0;
 
   return (

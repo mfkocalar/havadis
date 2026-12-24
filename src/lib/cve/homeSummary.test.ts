@@ -55,3 +55,18 @@ test("unavailable CVE data is never a count: not '0 CVEs', whether or not vendor
   }
   assert.equal(homeSummary({ counts, followed: ["cisco"], vendorCount: 140, available: false }).headline, "CVE data is unavailable in this edition.");
 });
+
+test("joint CVEs count once across any subset of followed vendors", () => {
+  const input = { counts, vendorCount: 140, available: true, joint24h: [["microsoft", "cisco", "fortinet"], ["microsoft", "cisco"]] };
+  for (const [followed, total] of [[["microsoft", "cisco", "fortinet"], 6], [["microsoft", "cisco"], 6], [["cisco"], 3]] as const) {
+    assert.equal(homeSummary({ ...input, followed }).headline, `${total} CVEs in the last 24 hours`);
+  }
+});
+
+test("incomplete data hides both stale and zero totals", () => {
+  for (const followed of [["cisco"], ["oracle"]]) {
+    const summary = homeSummary({ counts, followed, vendorCount: 140, available: true, incomplete: true });
+    assert.equal(summary.headline, "CVE data may be incomplete.");
+    assert.equal(summary.detail, null);
+  }
+});

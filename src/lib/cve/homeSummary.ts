@@ -9,7 +9,7 @@ export type HomeSummary = { headline: string; detail: string | null; followed: b
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-export function homeSummary(input: { counts: VendorCount[]; followed: readonly string[]; vendorCount: number; available: boolean }): HomeSummary {
+export function homeSummary(input: { counts: VendorCount[]; followed: readonly string[]; vendorCount: number; available: boolean; incomplete?: boolean; joint24h?: string[][] }): HomeSummary {
   const followed = input.followed.length > 0;
   // Unavailable data is never a count: "0 CVEs" would say the day was quiet.
   if (!input.available) return { headline: "CVE data is unavailable in this edition.", detail: null, followed };
@@ -21,8 +21,13 @@ export function homeSummary(input: { counts: VendorCount[]; followed: readonly s
       followed: false,
     };
   }
+  if (input.incomplete) return { headline: "CVE data may be incomplete.", detail: null, followed };
   const mine = input.counts.filter((c) => input.followed.includes(c.id) && c.count > 0);
-  const total = mine.reduce((sum, c) => sum + c.count, 0);
+  let total = mine.reduce((sum, c) => sum + c.count, 0);
+  for (const keys of input.joint24h ?? []) {
+    const matches = keys.filter((key) => input.followed.includes(key)).length;
+    if (matches > 1) total -= matches - 1;
+  }
   return {
     headline: `${plural(total, "CVE", "CVEs")} in the last 24 hours`,
     detail: mine.length > 0 ? mine.map((c) => `${c.name} (${c.count})`).join(" · ") : null,

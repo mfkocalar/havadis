@@ -621,6 +621,8 @@ test("status: a CVE naming two vendors counts once for each, in counts24h and in
     [tagOf(15)]: zipRecords([two("CVE-2026-1001", at(14), "Microsoft", "Oracle"), two("CVE-2026-1002", at(14), "Oracle", "Microsoft", "Oracle Corporation"), record("CVE-2026-1003", at(14))]),
   });
   assert.deepEqual(r.status.counts24h, [["microsoft", 3], ["oracle", 2]]);
+  assert.deepEqual(cursorOf(w)?.joint24h, r.status.joint24h);
+  assert.deepEqual(r.status.joint24h?.map((keys) => [...keys].sort()), [["microsoft", "oracle"], ["microsoft", "oracle"]]);
   assert.deepEqual(r.status.vendors, [["microsoft", 3], ["oracle", 2]]);
   assert.equal(r.status.days[0].n, 3, "the day counts rows, not vendor matches");
   assert.equal(rowsOf(w).length, 3);

@@ -61,6 +61,8 @@ export type Cursor = {
   skipped: number[];
   days: Record<string, number>;
   counts24h: [string, number][];
+  /** One key list per multi-vendor CVE. Absent on older cursors. */
+  joint24h?: string[][];
   vendors: [string, number][];
   vendorCount: number;
 };
@@ -110,10 +112,14 @@ export function parseCursor(raw: string | null): Cursor | null {
     if (!DAY.test(d) || typeof n !== "number" || !Number.isSafeInteger(n) || n < 0) return null;
     dayCounts[d] = n;
   }
+  const joint24h = o.joint24h;
+  if (joint24h !== undefined && (!Array.isArray(joint24h) || joint24h.some((keys) =>
+    !Array.isArray(keys) || keys.length < 2 || keys.some((key) => typeof key !== "string" || key.length > 64)
+  ))) return null;
   const counts24h = countList(o.counts24h);
   const vendors = countList(o.vendors);
   if (counts24h === null || vendors === null || o.vendorCount !== vendors.length) return null;
-  return { v: 1, hour, eod: [...eod], lastReadAt, okAt, failAt, skipped: cuts, days: dayCounts, counts24h, vendors, vendorCount: vendors.length };
+  return { v: 1, hour, eod: [...eod], lastReadAt, okAt, failAt, skipped: cuts, days: dayCounts, counts24h, joint24h, vendors, vendorCount: vendors.length };
 }
 
 export function serializeCursor(c: Cursor): string {
@@ -127,6 +133,7 @@ export function serializeCursor(c: Cursor): string {
     skipped: c.skipped,
     days: c.days,
     counts24h: c.counts24h,
+    joint24h: c.joint24h,
     vendors: c.vendors,
     vendorCount: c.vendorCount,
   });
@@ -148,6 +155,7 @@ export function statusFromCursor(c: Cursor | null, now: number, state: CveStatus
     missingDays: window.slice(1).filter((d) => !eod.has(d)).reverse(),
     days: window.map((day) => ({ day, n: c?.days[day] ?? 0 })),
     counts24h: c?.counts24h ?? [],
+    joint24h: c?.joint24h,
     vendors: c?.vendors ?? [],
     vendorCount: c?.vendorCount ?? 0,
   };
@@ -199,17 +207,20 @@ const BLOB_TTL_SECONDS = (CVE_WINDOW_DAYS + 2) * 86_400;
 
 const byCountThenKey = (a: [string, number], b: [string, number]) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
 
-export function tally(rows: Iterable<Pick<CveRow, "k" | "ks" | "ob">>, since: number): { counts24h: [string, number][]; vendors: [string, number][] } {
+export function tally(rows: Iterable<Pick<CveRow, "k" | "ks" | "ob">>, since: number): { joint24h: string[][]; counts24h: [string, number][]; vendors: [string, number][] } {
+  const joint24h: string[][] = [];
   const recent = new Map<string, number>();
   const all = new Map<string, number>();
   for (const r of rows) {
     // A CVE naming A and B counts once for each (criterion 6); unmapped rows have no key.
-    for (const k of rowKeys(r)) {
+    const keys = rowKeys(r);
+    if (r.ob >= since && keys.length > 1) joint24h.push(keys);
+    for (const k of keys) {
       all.set(k, (all.get(k) ?? 0) + 1);
       if (r.ob >= since) recent.set(k, (recent.get(k) ?? 0) + 1);
     }
   }
-  return { counts24h: [...recent].sort(byCountThenKey), vendors: [...all].sort(byCountThenKey) };
+  return { joint24h, counts24h: [...recent].sort(byCountThenKey), vendors: [...all].sort(byCountThenKey) };
 }
 
 function setDiag(diag: CollectorDiag, read: ReleaseRead): void {
@@ -353,7 +364,7 @@ async function runWritable(store: Store, now: number, deps: CollectDeps, diag: C
     for (let h = cursor.hour + HOUR_MS; h < used.cut; h += HOUR_MS) skipped.push(h);
   }
   const hourly = used.kind === "hour";
-  const { counts24h, vendors } = tally(rows.values(), now - DAY_MS);
+  const { counts24h, joint24h, vendors } = tally(rows.values(), now - DAY_MS);
   const next: Cursor = {
     v: 1,
     hour: hourly ? used.cut : (cursor?.hour ?? null),
@@ -365,6 +376,7 @@ async function runWritable(store: Store, now: number, deps: CollectDeps, diag: C
     skipped,
     days: Object.fromEntries(window.map((day) => [day, byDay.get(day)?.length ?? 0])),
     counts24h,
+    joint24h,
     vendors,
     vendorCount: vendors.length,
   };

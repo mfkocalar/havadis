@@ -5,6 +5,7 @@ import { getFrontPageData } from "@/lib/snapshot";
 import { EmptyState } from "@/components/EmptyState";
 import { VendorSummary } from "@/components/VendorSummary";
 import { Briefing } from "@/components/Briefing";
+import { cveIncomplete } from "@/lib/cve/notice";
 import { vendorName } from "@/lib/cve/vendors";
 import { whyText } from "@/lib/importance/why";
 import { historyLine } from "@/lib/history/marks";
@@ -93,6 +94,8 @@ export default async function Home() {
               counts={result.cves.counts24h.map(([id, count]) => ({ id, name: vendorName(id), count }))}
               vendorCount={result.cves.vendorCount}
               available={result.cves.state === "ok"}
+              joint24h={result.cves.joint24h}
+              incomplete={!result.cves.joint24h || !result.cves.lastReadAt || cveIncomplete(result.cves, result.generatedAt)}
             />
           </div>
         </div>
