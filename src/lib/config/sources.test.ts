@@ -133,7 +133,7 @@ test("new and re-reviewed feeds match a dated, documented publication decision",
   const reviews = JSON.parse(readFileSync(new URL("../../../docs/source-reviews.json", import.meta.url), "utf8"));
   for (const source of SOURCES) {
     const review = reviews[source.id];
-    if (!review && source.addedAt < "2026-12-24" && (source.termsCheckedAt ?? "") < "2026-12-24") continue;
+    if (!review && source.addedAt < "2026-12-23" && (source.termsCheckedAt ?? "") < "2026-12-23") continue;
     assert.ok(review, `${source.id}: record the feed review in docs/source-reviews.json`);
     assert.equal(review.feed, source.url, source.id);
     assert.equal(review.checkedAt, source.termsCheckedAt, source.id);
