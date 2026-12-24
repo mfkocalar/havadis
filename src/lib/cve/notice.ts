@@ -30,7 +30,7 @@ export function cveNoticeLines(status: CveStatus, generatedAt: string, health: E
     );
   }
   if (status.state === "unavailable") {
-    lines.push("CVE collector state is unavailable, so lag and skipped hours cannot be checked.");
+    lines.push("CVE collector state is unavailable. This list shows only the records in this edition.");
   } else {
     if (status.lastReadAt !== null && Date.parse(generatedAt) - Date.parse(status.lastReadAt) > CVE_LAG_THRESHOLD_MS) {
       lines.push(`CVE records were last read ${formatUtcDateTime(status.lastReadAt)}. Newer records may be missing.`);
@@ -39,7 +39,7 @@ export function cveNoticeLines(status: CveStatus, generatedAt: string, health: E
     if (k > 0) {
       lines.push(
         `${k} hourly ${k === 1 ? "release was" : "releases were"} skipped (${listUpTo3(status.skipped.map(hourLabel))}). ` +
-          "Each release holds the whole day so far, so those records came with the next read and show its observed time.",
+          "Records from those hours may be missing.",
       );
     }
     const days = status.missingDays;

@@ -1589,6 +1589,12 @@ async function runShellPage(browser, cfg, shell) {
   }
   if (shell.path === "/advisories") {
     if (VARIANT === "" && width === 360) await check(label, "cve-wrap", () => cveWrap(page, width));
+    if (VARIANT === "" && width === 360) await check(label, "failed-cve-day", async () => {
+      await page.route("**/advisories/cves/*", (route) => route.fulfill({ status: 503 }), { times: 1 });
+      await page.reload({ waitUntil: "networkidle" });
+      const notice = page.locator('section[aria-label="Data status"] li').filter({ hasText: "could not be loaded" });
+      return (await notice.count()) === 1 ? null : "a failed CVE day must appear once in Data status";
+    });
     if (VARIANT === "patch-tuesday" && (width === 360 || width === 1280)) await check(label, "pt-groups", () => ptGroups(page, width));
   }
   if (shell.path === "/sources") {

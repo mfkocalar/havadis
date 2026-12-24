@@ -50,7 +50,7 @@ test("lag is strictly over the threshold: 2 h 59 m is quiet, 3 h and a milliseco
 
 test("skipped hourly releases: singular, three listed, and more than three counted", () => {
   const cut = (h: number) => `2026-12-23T${String(h).padStart(2, "0")}:00:00.000Z`;
-  const tail = "Each release holds the whole day so far, so those records came with the next read and show its observed time.";
+  const tail = "Records from those hours may be missing.";
   assert.deepEqual(lines({ skipped: [cut(13)] }), [`1 hourly release was skipped (13:00 UTC). ${tail}`]);
   assert.deepEqual(lines({ skipped: [cut(9), cut(10)] }), [`2 hourly releases were skipped (09:00 UTC and 10:00 UTC). ${tail}`]);
   assert.deepEqual(lines({ skipped: [9, 10, 11, 12, 13].map(cut) }), [`5 hourly releases were skipped (09:00 UTC, 10:00 UTC, 11:00 UTC and 2 more). ${tail}`]);
@@ -86,7 +86,7 @@ test("an unavailable collector state says so and nothing that depends on it: no 
       skipped: ["2026-12-23T08:00:00.000Z"],
       missingDays: ["20261221"],
     }),
-    ["CVE collector state is unavailable, so lag and skipped hours cannot be checked."],
+    ["CVE collector state is unavailable. This list shows only the records in this edition."],
   );
 });
 

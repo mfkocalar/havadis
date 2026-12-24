@@ -49,7 +49,7 @@ function DayList({ days, ctx, selected }: { days: ReturnType<typeof layoutDays>;
   );
 }
 
-export function VendorList({ generatedAt, cves, health, incomplete }: { generatedAt: string; cves: CveStatus; health: EnrichmentHealth; incomplete: boolean }) {
+export function VendorList({ generatedAt, cves, health, incomplete, noticeLines }: { noticeLines: string[]; generatedAt: string; cves: CveStatus; health: EnrichmentHealth; incomplete: boolean }) {
   const { vendors: saved, advisoryFilters } = useReaderState();
   const [mode, setMine] = useState<boolean | null>(null);
   const [query, setQuery] = useState("");
@@ -126,7 +126,7 @@ export function VendorList({ generatedAt, cves, health, incomplete }: { generate
     );
   };
 
-  return (
+  const grid = (
     <div className="grid items-start gap-5 md:grid-cols-[17rem_minmax(0,1fr)] md:gap-8">
       <section id="vendor-selection" aria-label="Vendor selection" className="hidden rounded-2xl border border-rule bg-surface p-4 target:block md:sticky md:top-4 md:col-start-1 md:row-start-1 md:block">
         <div className="flex items-center justify-between">
@@ -206,5 +206,28 @@ export function VendorList({ generatedAt, cves, health, incomplete }: { generate
         )}
       </section>
     </div>
+  );
+
+  const lines = [...noticeLines];
+  if (failedDays.length > 0) lines.push(`CVE records could not be loaded for ${failedDays.map(dayLabel).join(", ")}.`);
+  const notices = (
+    <ul className="space-y-1">
+      {lines.map((line) => <li key={line}>{line}</li>)}
+    </ul>
+  );
+  return (
+    <>
+      {lines.length > 0 && (
+        <section aria-label="Data status" className="mb-5 rounded-control bg-surface px-3 py-2 text-meta text-ink-muted">
+          {lines.length === 1 ? notices : (
+            <details>
+              <summary className="min-h-6 cursor-pointer font-semibold leading-6 text-ink">Some CVE data is missing or stale</summary>
+              {notices}
+            </details>
+          )}
+        </section>
+      )}
+      {grid}
+    </>
   );
 }
