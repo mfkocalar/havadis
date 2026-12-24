@@ -106,6 +106,7 @@ export function BriefResults({ brief, titles, loading, retry }: {
       <h3 ref={heading} tabIndex={-1} className="text-body font-semibold text-ink">
         Daily Brief{active && ` · ${matches.length} pending · ${brief.critical} critical`}
       </h3>
+      {!!missingSources.length && <p>Incomplete sources · {missingSources.join(", ")}</p>}
       {loading ? <p role="status">Loading changes…</p>
         : status === "setup" ? <p>Follow a vendor, select a section or flag a story to see matching changes.</p>
         : status === "unavailable" ? <p>Change history is unavailable. You can still read the news below.</p>
@@ -130,7 +131,6 @@ export function BriefResults({ brief, titles, loading, retry }: {
               {matches.length ? "Mark all displayed changes reviewed" : "Complete review"}
             </button>)}
         </>}
-      {!!missingSources.length && <p>Incomplete sources · {missingSources.join(", ")}</p>}
       {saveFailed && <p role="alert">Browser storage unavailable. Changes may be lost when you leave.</p>}
       <div className="flex flex-wrap items-center justify-between gap-x-3 border-t border-rule pt-2">
         <p>{counts.total} labelled · {counts.relevant} relevant · {counts.irrelevant} irrelevant · {counts.uncertain} uncertain

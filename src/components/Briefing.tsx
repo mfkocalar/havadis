@@ -44,6 +44,7 @@ export function Briefing({ at, items, links, historyLine, coverage, missingSourc
     return () => { active = false; document.removeEventListener("visibilitychange", remember); };
   }, [at, items]);
 
+  const showCount = enabled && !loading && ["ready", "partial", "empty"].includes(daily.status);
   const previous = history?.previous;
   const updates = previous ? changes(items, previous) : [];
   const brief = open === panels[0];
@@ -62,12 +63,19 @@ export function Briefing({ at, items, links, historyLine, coverage, missingSourc
           <button key={name} type="button" aria-expanded={open === name} aria-controls="briefing-content"
             onClick={() => setOpen(open === name ? null : name)}
             className="flex min-h-11 flex-1 items-center justify-center gap-1 rounded-lg px-1 font-semibold text-ink hover:underline aria-expanded:text-identity sm:flex-none sm:gap-2 sm:px-3">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <svg className={showCount ? "hidden sm:block" : undefined} width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d={i ? "M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l4 2" : "M2 17h20M5 21h14M6 17a6 6 0 0 1 12 0M12 2v3M3 7l2 2M21 7l-2 2"} />
             </svg>
-            {name}
-            {i === 0 && enabled && !loading && ["ready", "partial", "empty"].includes(daily.status) &&
-              <span className="text-identity tabular-nums">{daily.matches.length} pending · {daily.critical} critical{daily.status === "partial" && " · partial"}</span>}
+            <span className="sm:contents">
+              {name}
+              {i === 0 && showCount && (
+                <span className="block text-identity tabular-nums sm:inline">
+                  {daily.matches.length} pending
+                  <span className={daily.critical ? undefined : "hidden sm:inline"}> · {daily.critical} critical</span>
+                  {daily.status === "partial" && <span className={daily.critical ? "hidden sm:inline" : undefined}> · partial</span>}
+                </span>
+              )}
+            </span>
             {i === 1 && updates.length > 0 && <span className="text-identity tabular-nums">{updates.length}</span>}
             <span aria-hidden="true" className="hidden sm:inline">{open === name ? "−" : "+"}</span>
           </button>
