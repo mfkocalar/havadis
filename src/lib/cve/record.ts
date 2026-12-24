@@ -13,9 +13,9 @@ import { UNMAPPED } from "./vendors.ts";
  * format characters (bidi overrides, zero width) and are capped by code points before they are kept.
  */
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const own = (o: Record<string, unknown>, key: string): unknown => (Object.hasOwn(o, key) ? o[key] : undefined);
-const clean = (s: unknown): string => (typeof s === "string" ? s.replace(/\s+/g, " ").replace(/[\p{Cc}\p{Cf}]/gu, "").trim() : "");
+export const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+export const own = (o: Record<string, unknown>, key: string): unknown => (Object.hasOwn(o, key) ? o[key] : undefined);
+export const clean = (s: unknown): string => (typeof s === "string" ? s.replace(/\s+/g, " ").replace(/[\p{Cc}\p{Cf}]/gu, "").trim() : "");
 
 export type ParsedRecord = {
   id: string;
@@ -65,7 +65,7 @@ export function parseRecord(json: unknown): ParsedRecord | null {
   };
 }
 
-const cnaOf = (json: Record<string, unknown>): Record<string, unknown> | null => {
+export const cnaOf = (json: Record<string, unknown>): Record<string, unknown> | null => {
   const containers = own(json, "containers");
   const cna = isObj(containers) ? own(containers, "cna") : undefined;
   return isObj(cna) ? cna : null;
