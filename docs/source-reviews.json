@@ -1,4 +1,12 @@
 {
+  "greynoise": {
+    "feed": "https://www.greynoise.io/blog/rss.xml",
+    "checkedAt": "2026-12-23",
+    "evidence": "https://www.greynoise.io/terms",
+    "robots": "https://www.greynoise.io/robots.txt returned a sitemap and no disallow rule.",
+    "terms": "The blog links the RSS feed. The platform customer EULA reviewed on this date contained no feed-specific prohibition.",
+    "policy": "snippet-and-link"
+  },
   "risky-business": {
     "feed": "https://risky.biz/feeds/risky-business-news/",
     "checkedAt": "2026-12-24",

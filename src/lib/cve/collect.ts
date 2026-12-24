@@ -70,6 +70,8 @@ export type Cursor = {
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const timeOrNull = (v: unknown): number | null | undefined =>
   v === null ? null : typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : undefined;
+// Leave room for vendor totals in the two-unit edition status budget.
+const OVERLAP_BYTES = 4096;
 const DAY = /^\d{8}$/;
 const countList = (v: unknown): [string, number][] | null => {
   if (!Array.isArray(v) || v.length > 1000) return null;
@@ -116,10 +118,11 @@ export function parseCursor(raw: string | null): Cursor | null {
   if (joint24h !== undefined && (!Array.isArray(joint24h) || joint24h.some((keys) =>
     !Array.isArray(keys) || keys.length < 2 || keys.some((key) => typeof key !== "string" || key.length > 64)
   ))) return null;
+  const overlaps = joint24h && Buffer.byteLength(JSON.stringify(joint24h)) > OVERLAP_BYTES ? undefined : joint24h;
   const counts24h = countList(o.counts24h);
   const vendors = countList(o.vendors);
   if (counts24h === null || vendors === null || o.vendorCount !== vendors.length) return null;
-  return { v: 1, hour, eod: [...eod], lastReadAt, okAt, failAt, skipped: cuts, days: dayCounts, counts24h, joint24h, vendors, vendorCount: vendors.length };
+  return { v: 1, hour, eod: [...eod], lastReadAt, okAt, failAt, skipped: cuts, days: dayCounts, counts24h, joint24h: overlaps, vendors, vendorCount: vendors.length };
 }
 
 export function serializeCursor(c: Cursor): string {
@@ -207,14 +210,19 @@ const BLOB_TTL_SECONDS = (CVE_WINDOW_DAYS + 2) * 86_400;
 
 const byCountThenKey = (a: [string, number], b: [string, number]) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
 
-export function tally(rows: Iterable<Pick<CveRow, "k" | "ks" | "ob">>, since: number): { joint24h: string[][]; counts24h: [string, number][]; vendors: [string, number][] } {
-  const joint24h: string[][] = [];
+export function tally(rows: Iterable<Pick<CveRow, "k" | "ks" | "ob">>, since: number): { joint24h: string[][] | null; counts24h: [string, number][]; vendors: [string, number][] } {
+  let joint24h: string[][] | null = [];
+  let bytes = 2;
   const recent = new Map<string, number>();
   const all = new Map<string, number>();
   for (const r of rows) {
     // A CVE naming A and B counts once for each (criterion 6); unmapped rows have no key.
     const keys = rowKeys(r);
-    if (r.ob >= since && keys.length > 1) joint24h.push(keys);
+    if (joint24h && r.ob >= since && keys.length > 1) {
+      bytes += Buffer.byteLength(JSON.stringify(keys)) + (joint24h.length ? 1 : 0);
+      if (bytes > OVERLAP_BYTES) joint24h = null;
+      else joint24h.push(keys);
+    }
     for (const k of keys) {
       all.set(k, (all.get(k) ?? 0) + 1);
       if (r.ob >= since) recent.set(k, (recent.get(k) ?? 0) + 1);
@@ -376,7 +384,7 @@ async function runWritable(store: Store, now: number, deps: CollectDeps, diag: C
     skipped,
     days: Object.fromEntries(window.map((day) => [day, byDay.get(day)?.length ?? 0])),
     counts24h,
-    joint24h,
+    joint24h: joint24h ?? undefined,
     vendors,
     vendorCount: vendors.length,
   };

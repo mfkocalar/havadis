@@ -6,7 +6,7 @@ import { memoryStore } from "../../../test/fixtures/memoryStore.ts";
 import { KV_CVE_CURSOR_KEY, KV_CVE_EPSS_CHECK_KEY, KV_CVE_EPSS_KEY, KV_EPSS_KEY, KV_KEV_CHECK_KEY, KV_KEV_KEY, kvCveDayKey } from "../state/kv.ts";
 import { serializeCheckRecord, type CollectorWrite } from "../state/store.ts";
 import { epssBulkFile } from "../../../test/fixtures/enrichmentServer.ts";
-import { collectCves, parseCursor, serializeCursor, type CollectDeps, type Cursor } from "./collect.ts";
+import { collectCves, parseCursor, serializeCursor, tally, type CollectDeps, type Cursor } from "./collect.ts";
 import { DAY_BLOB_MAX_BYTES, parseDayBlob, parseRecord, rowFromRecord, serializeDayBlob } from "./record.ts";
 import { VENDOR_ORGS } from "./vendorOrgs.data.ts";
 import type { fetchWithValidatedRedirect } from "../pipeline/fetchWithValidatedRedirect.ts";
@@ -695,4 +695,12 @@ test("a stored row is never duplicated by a second read of the same record", asy
   await go(w, at(15, 25), { [tagOf(15)]: zip });
   await go(w, at(16, 25), { [tagOf(16)]: zip });
   assert.equal(rowsOf(w).length, 1);
+});
+
+test("oversized vendor overlaps disable unique totals without losing per-vendor counts", () => {
+  const row = { k: "microsoft", ks: ["microsoft", "oracle"], ob: NOW };
+  const result = tally(Array(2755).fill(row), NOW);
+  assert.equal(result.joint24h, null);
+  assert.deepEqual(result.counts24h, [["microsoft", 2755], ["oracle", 2755]]);
+  assert.deepEqual(tally([row], NOW).joint24h, [row.ks]);
 });
