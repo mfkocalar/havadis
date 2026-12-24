@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { hash as digest } from "node:crypto";
 import { clean, cnaOf, isObj, own, type ParsedRecord } from "./record.ts";
 import { isSafeUrl } from "./row.ts";
 import { cveOrgUrl } from "./view.ts";
@@ -21,7 +21,7 @@ export type RevisionChange = {
 type ConfirmedWithdrawal = { state: "WITHDRAWN"; id: string; dateUpdated: number; source: string };
 type Result = { state: Revision | null; change: RevisionChange | null };
 type Obj = Record<string, unknown>;
-const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 24);
+const hash = (value: unknown) => digest("sha256", JSON.stringify(value)).slice(0, 24);
 const unique = (items: string[]) => [...new Set(items)].sort();
 const objects = (v: unknown): Obj[] | null =>
   v === undefined ? [] : Array.isArray(v) && v.every(isObj) ? v : null;
@@ -45,11 +45,13 @@ function ranges(items: Obj[]): string[] | null {
     const entries: string[] = [];
     for (const v of versions) {
       const changes = objects(own(v, "changes"));
-      if (!changes || !clean(own(v, "version")) || !validStatus(own(v, "status"))) return null;
+      const version = clean(own(v, "version"));
+      const status = own(v, "status");
+      if (!changes || !version || !validStatus(status)) return null;
       if (changes.some(c => !clean(own(c, "at")) || !validStatus(own(c, "status")))) return null;
       if (["lessThan", "lessThanOrEqual", "versionType"].some(k => Object.hasOwn(v, k) && !clean(own(v, k)))) return null;
       entries.push(JSON.stringify([
-        ...["version", "versionType", "status", "lessThan", "lessThanOrEqual"].map(k => clean(own(v, k))),
+        version, clean(own(v, "versionType")), status, clean(own(v, "lessThan")), clean(own(v, "lessThanOrEqual")),
         unique(changes.map(c => JSON.stringify([clean(own(c, "at")), clean(own(c, "status"))]))),
       ]));
     }

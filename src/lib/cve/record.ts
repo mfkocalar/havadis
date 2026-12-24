@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { CVE_ID_SHAPE } from "../cveChips.ts";
 import { parseCvss } from "../enrichment/cveRecord.ts";
@@ -15,7 +15,12 @@ import { UNMAPPED } from "./vendors.ts";
 
 export const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 export const own = (o: Record<string, unknown>, key: string): unknown => (Object.hasOwn(o, key) ? o[key] : undefined);
-export const clean = (s: unknown): string => (typeof s === "string" ? s.replace(/\s+/g, " ").replace(/[\p{Cc}\p{Cf}]/gu, "").trim() : "");
+export function clean(s: unknown): string {
+  if (typeof s !== "string") return "";
+  // Most publisher strings already contain only single ASCII spaces.
+  if (!/[^\S ]|  |[\p{Cc}\p{Cf}]/u.test(s)) return s.trim();
+  return s.replace(/\s+/g, " ").replace(/[\p{Cc}\p{Cf}]/gu, "").trim();
+}
 
 export type ParsedRecord = {
   id: string;
@@ -82,7 +87,7 @@ const canon = (v: unknown): string =>
  * 12 hex characters over the CNA container without its two churning timestamps, plus the derived
  * CVSS, so a later CISA-ADP score changes the hash (D-04, RESEARCH Pitfall 7).
  */
-export function canonicalHash(json: unknown): string {
+export function canonicalHash(json: unknown, cvss = parseCvss(json)): string {
   const cna = isObj(json) ? cnaOf(json) : null;
   const copy: Record<string, unknown> = cna === null ? {} : { ...cna };
   delete copy.x_cpeGeneratedAt;
@@ -90,7 +95,7 @@ export function canonicalHash(json: unknown): string {
   if (isObj(pm)) {
     copy.providerMetadata = Object.fromEntries(Object.entries(pm).filter(([k]) => k !== "dateUpdated"));
   }
-  return createHash("sha256").update(canon(copy) + "|" + canon(parseCvss(json))).digest("hex").slice(0, 12);
+  return hash("sha256", canon(copy) + "|" + canon(cvss)).slice(0, 12);
 }
 
 /** h: canonical hash; u: cveMetadata.dateUpdated of the record that produced the row (0 when it had none). */
@@ -176,6 +181,8 @@ export function rowFromRecord(rec: ParsedRecord, observedAt: number): StoredRow 
   for (const x of Array.isArray(references) ? references : []) {
     if (!isObj(x)) continue;
     const tags = own(x, "tags");
+    const tagged = Array.isArray(tags) && tags.some((t) => t === "vendor-advisory" || t === "patch");
+    if (!tagged && !ownedKeys.length) continue;
     let href: string;
     try {
       href = new URL(String(own(x, "url"))).href;
@@ -183,7 +190,6 @@ export function rowFromRecord(rec: ParsedRecord, observedAt: number): StoredRow 
       continue;
     }
     // Cisco, Fortinet and Siemens link their own bulletin without a tag: kept only on the owner's own host.
-    const tagged = Array.isArray(tags) && tags.some((t) => t === "vendor-advisory" || t === "patch");
     if (!tagged && !isOwnBulletinUrl(href, ownedKeys)) continue;
     if (!isSafeUrl(href)) continue;
     rn++;
@@ -195,7 +201,7 @@ export function rowFromRecord(rec: ParsedRecord, observedAt: number): StoredRow 
     ...base,
     t: capText(title, CVE_ROW_CAPS.title),
     d: capText(description, CVE_ROW_CAPS.description),
-    ...(Array.from(description).length > CVE_ROW_CAPS.description ? { dc: 1 as const } : {}),
+    ...(description.length > CVE_ROW_CAPS.description && Array.from(description).length > CVE_ROW_CAPS.description ? { dc: 1 as const } : {}),
     a: affected.slice(0, CVE_ROW_CAPS.affected).map((x) => [
       capText(clean(own(x, "vendor")), CVE_ROW_CAPS.vendor),
       capText(clean(own(x, "product")), CVE_ROW_CAPS.product),
@@ -206,7 +212,7 @@ export function rowFromRecord(rec: ParsedRecord, observedAt: number): StoredRow 
     rn,
     s: cvss.state === "scored" ? [cvss.score, cvss.version, cvss.source] : 0,
   });
-  return { ...row, h: canonicalHash(rec.json), u: rec.dateUpdated ?? 0 };
+  return { ...row, h: canonicalHash(rec.json, cvss), u: rec.dateUpdated ?? 0 };
 }
 
 // --- day blobs ---------------------------------------------------------------------------

@@ -66,6 +66,7 @@ const length = (s: string): number => Array.from(s).length;
 
 /** Caps by code points, never splitting a surrogate pair; a cut ends in "…" within the limit. */
 export function capText(s: string, max: number): string {
+  if (s.length <= max) return s;
   const points = Array.from(s);
   return points.length <= max ? s : points.slice(0, max - 1).join("") + "…";
 }

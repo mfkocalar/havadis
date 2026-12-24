@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 import { CVE_ID_SHAPE } from "../cveChips.ts";
 import { STORY_ID_SHAPE, isObject, isTime, tryParse } from "../state/store.ts";
 import { cveOrgUrl } from "../cve/view.ts";
@@ -23,7 +23,7 @@ export function serializeMeta(baselineAt: number): string {
 
 /** The event id: 16 hex characters of sha256 over the type, subject and upstream fact, never the time (D-15). */
 export function eventId(t: ChangeType, s: string, f: string): string {
-  return createHash("sha256").update(`${t}|${s}|${f}`).digest("hex").slice(0, 16);
+  return hash("sha256", `${t}|${s}|${f}`).slice(0, 16);
 }
 
 const DAY_MS = 86_400_000;

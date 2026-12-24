@@ -1891,7 +1891,7 @@ async function runBriefReview(browser, width, colorScheme) {
       await page.goto(BASE_URL, { waitUntil: "networkidle" });
       if (width === 360) {
         const first = await page.locator(HEADLINE_SEL).first().boundingBox();
-        if (!first || first.y + first.height > 800) throw new Error("first headline clipped with followed vendors");
+        if (!first || first.y + first.height > 800) throw new Error(`first headline with followed vendors ends at ${first ? first.y + first.height : "unknown"}px`);
       }
       await button(/Morning Briefing/).press("Enter");
       await panel.waitFor();
