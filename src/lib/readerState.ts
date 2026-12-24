@@ -284,3 +284,30 @@ export function parseReview(raw: string | null): BriefReview {
     return empty;
   }
 }
+
+export const LABELS = ["relevant", "irrelevant", "uncertain"] as const;
+export type Label = typeof LABELS[number];
+export type Labels = Readonly<Record<string, { label: Label; at: number }>>;
+
+export function parseLabels(raw: string | null): Labels {
+  try {
+    const saved = JSON.parse(raw ?? "{}");
+    const result: Record<string, Labels[string]> = {};
+    for (const id of Object.keys(saved)) {
+      const row = saved[id];
+      if (/^[a-f0-9]{16}$/.test(id) && LABELS.includes(row?.label) && Number.isSafeInteger(row.at) && row.at >= 0) {
+        result[id] = { label: row.label, at: row.at };
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+export function labelExport(labels: Labels) {
+  const decisions = Object.keys(labels).sort().map(id => ({ id, label: labels[id].label, at: labels[id].at }));
+  const counts = { relevant: 0, irrelevant: 0, uncertain: 0, total: decisions.length };
+  for (const decision of decisions) counts[decision.label]++;
+  return { version: 1, decisions, counts };
+}

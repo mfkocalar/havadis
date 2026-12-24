@@ -1,9 +1,11 @@
 import { isMarked, type ArticleMeta, type Marks, type BriefReview, type Follows } from "./readerState.ts";
+import { vendorName } from "./cve/vendors.ts";
+import { formatUtcDateTime } from "./formatUtcTime.ts";
 import { isSafeUrl } from "./cve/row.ts";
 import { CVE_ID_SHAPE } from "./cveChips.ts";
 import type { ChangeEvent, EditionHistory, Importance, Section } from "./types.ts";
 
-export type BriefItem = ArticleMeta & { section: Section; published: number; vendors: string[]; cves?: readonly string[]; url?: string };
+export type BriefItem = ArticleMeta & { section: Section; published: number; vendors: string[]; cves?: readonly string[]; url?: string; title?: string };
 const rank = { critical: 0, high: 1, normal: 2 };
 
 export function morning(items: BriefItem[], read: Marks, sections: readonly Section[], vendors: string[]) {
@@ -128,4 +130,50 @@ export function reviewBrief(previous: BriefReview, brief: ReturnType<typeof dail
   const seen = Object.fromEntries(Object.entries(previous.seen).filter(([, at]) => at >= brief.since));
   for (const { event } of reviewed) seen[event.id] = event.at;
   return { since: brief.since, completed: advance ? brief.end : previous.completed, seen };
+}
+
+const changeNames = {
+  first: "First observed", correction: "Correction", mitigation: "Mitigation or affected versions changed",
+  withdrawn: "Record withdrawn", kev: "Added to CISA KEV", "ssvc-active": "Active exploitation reported",
+  "ssvc-poc": "Proof of concept reported", claim: "New exploitation claim",
+};
+
+export type DailyBrief = ReturnType<typeof dailyBrief>;
+export type Match = DailyBrief["matches"][number];
+
+export function finding({ event, source, reasons }: Match, title?: string) {
+  const evidence = event.evidence;
+  const detail = event.t === "claim" ? event.f : evidence?.fields.join(", ");
+  const fact = changeNames[event.t] + (detail ? " · " + detail : "");
+  const subject = title || event.s;
+  const reason = [
+    ...reasons.vendors.map(key => "Followed vendor " + vendorName(key)),
+    ...reasons.sections.map(section => "Followed section " + section),
+    ...(reasons.flags.length ? ["Flagged story"] : []),
+  ].join(" · ");
+  const observed = formatUtcDateTime(new Date(event.at).toISOString());
+  const step = event.t === "withdrawn" ? "Check the withdrawal and any replacement ID in the source."
+    : evidence?.action ? "CISA KEV — " + evidence.action + (evidence.due ? " Due " + evidence.due + "." : "")
+    : evidence?.guidance ? "CNA guidance — " + evidence.guidance
+    : CVE_ID_SHAPE.test(event.s) ? "Check affected versions and remediation in the source. Guidance is unverified."
+    : "Check the original report for details.";
+  const note = [subject, fact, "Observed " + observed, reason, step, source].join("\n");
+  return { subject, fact, reason, observed, step, note };
+}
+
+/** A broken day must surface through the manifest count, never as an empty successful review. */
+export function parseBriefDay(day: string, payload: unknown): ChangeEvent[] {
+  if (!payload || typeof payload !== "object" || !("day" in payload) || payload.day !== day ||
+      !("events" in payload) || !Array.isArray(payload.events)) return [];
+  for (const e of payload.events) {
+    if (!e || typeof e.id !== "string" || !/^[a-f0-9]{16}$/.test(e.id) || typeof e.s !== "string" ||
+        typeof e.t !== "string" || !Object.hasOwn(changeNames, e.t) || typeof e.f !== "string" ||
+        !Number.isSafeInteger(e.at) || Math.abs(e.at) > 8.64e15 ||
+        new Date(e.at).toISOString().slice(0, 10).replaceAll("-", "") !== day) return [];
+    const v = e.evidence;
+    const strings = (list: unknown) => Array.isArray(list) && list.every(x => typeof x === "string");
+    if (v !== undefined && (!v || v.version !== 1 || !isSafeUrl(v.source) || !strings(v.vendors) || !strings(v.fields) ||
+        [v.action, v.guidance, v.due].some(x => x !== undefined && typeof x !== "string"))) return [];
+  }
+  return payload.events;
 }

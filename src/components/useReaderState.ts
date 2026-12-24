@@ -12,6 +12,9 @@ import {
   followStories,
   parseFollows,
   parseReview,
+  parseLabels,
+  type Label,
+  type Labels,
   parseMarks,
   parsePrefs,
   parseSavedSearches,
@@ -40,7 +43,7 @@ import {
  * Other tabs stay in sync through the `storage` event.
  */
 
-export type ReaderState = { sort: SortKey; prefs: ReaderPrefs; read: Marks; flags: Marks; follows: Follows; review: BriefReview; tableView: boolean; vendors: string[]; savedSearches: readonly string[]; advisoryFilters: AdvisoryFilters };
+export type ReaderState = { sort: SortKey; prefs: ReaderPrefs; read: Marks; flags: Marks; follows: Follows; review: BriefReview; labels: Labels; saveFailed: boolean; tableView: boolean; vendors: string[]; savedSearches: readonly string[]; advisoryFilters: AdvisoryFilters };
 
 const KEYS = {
   sort: "havadis:sort:v1",
@@ -51,11 +54,12 @@ const KEYS = {
   flags: "havadis:flags:v1",
   follows: "havadis:followed-cves:v1",
   review: "havadis:brief-review:v1",
+  labels: "havadis:brief-labels:v1",
   savedSearches: "havadis:saved-searches:v1",
   advisoryFilters: "havadis:advisory-filters:v1",
 } as const;
 
-const SERVER_STATE: ReaderState = { sort: "latest", prefs: DEFAULT_PREFS, read: {}, flags: {}, follows: {}, review: parseReview(null), tableView: false, vendors: [], savedSearches: [], advisoryFilters: DEFAULT_ADVISORY_FILTERS };
+const SERVER_STATE: ReaderState = { sort: "latest", prefs: DEFAULT_PREFS, read: {}, flags: {}, follows: {}, review: parseReview(null), labels: {}, saveFailed: false, tableView: false, vendors: [], savedSearches: [], advisoryFilters: DEFAULT_ADVISORY_FILTERS };
 
 let state: ReaderState | null = null;
 const listeners = new Set<() => void>();
@@ -72,7 +76,7 @@ function writeItem(key: string, value: unknown) {
   try {
     window.localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    // Storage unavailable or full: keep the in-memory state for this visit.
+    if (state) state = { ...state, saveFailed: true };
   }
 }
 
@@ -100,6 +104,8 @@ function load(): ReaderState {
     flags,
     follows: parseFollows(readItem(KEYS.follows), flags),
     review: parseReview(readItem(KEYS.review)),
+    labels: parseLabels(readItem(KEYS.labels)),
+    saveFailed: false,
     savedSearches: parseSavedSearches(readItem(KEYS.savedSearches)),
     advisoryFilters: parseAdvisoryFilters(readItem(KEYS.advisoryFilters)),
   };
@@ -143,6 +149,7 @@ function update(next: Partial<ReaderState>) {
   if (next.prefs) writeItem(KEYS.prefs, next.prefs);
   if (next.read) writeItem(KEYS.read, next.read);
   if (next.follows) writeItem(KEYS.follows, next.follows);
+  if (next.labels) writeItem(KEYS.labels, next.labels);
   if (next.review) writeItem(KEYS.review, next.review);
   if (next.flags) writeItem(KEYS.flags, next.flags);
   if (next.savedSearches) writeItem(KEYS.savedSearches, next.savedSearches);
@@ -180,6 +187,9 @@ export const readerActions = {
     const current = getSnapshot();
     const follows = followStories(current.flags, current.follows, items);
     if (JSON.stringify(follows) !== JSON.stringify(current.follows)) update({ follows });
+  },
+  labelFinding(id: string, label: Label) {
+    update({ labels: { ...getSnapshot().labels, [id]: { label, at: Date.now() } } });
   },
   reviewBrief(brief: ReturnType<typeof dailyBrief>, displayed: readonly string[], complete: boolean) {
     const current = getSnapshot().review;

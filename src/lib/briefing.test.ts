@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { followStories, parseFollows, parseReview } from "./readerState.ts";
 import type { ChangeEvent } from "./types.ts";
-import { changes, dailyBrief, morning, reviewBrief, visit, type BriefInput, type BriefItem } from "./briefing.ts";
+import { changes, dailyBrief, finding, morning, parseBriefDay, reviewBrief, visit, type BriefInput, type BriefItem } from "./briefing.ts";
 
 function story(id: string, patch: Partial<BriefItem> = {}): BriefItem {
   return { id, published: 0, ids: [id], importance: "normal", section: "Breaches", vendors: [], ...patch };
@@ -148,4 +148,31 @@ test("reading a followed item, changing sections and visiting do not review a ne
   assert.equal(dailyBrief({ ...next, sections: ["Breaches"] }).matches.length, 1);
   assert.equal(dailyBrief(next).matches[0].event.id, change(2).id);
   assert.equal(dailyBrief({ ...next, flags: {}, vendors: ["unrelated"] }).status, "empty");
+});
+
+test("a review note cites the fact, time, all matches and only supported guidance", () => {
+  const event = change(1);
+  const get = () => finding(dailyBrief({ ...input, vendors: ["microsoft", "oracle"], events: [event] }).matches[0]);
+  for (const text of [cve, "Correction", "title", "2026-12-24 12:00 UTC", "Microsoft", "Oracle", source, "unverified"]) {
+    assert.ok(get().note.includes(text), text);
+  }
+  event.evidence!.guidance = "Use version B.";
+  assert.match(get().step, /Use version B/);
+  event.evidence!.action = "Apply the update.";
+  event.evidence!.due = "2026-12-31";
+  assert.match(get().step, /Apply the update.*2026-12-31/);
+  assert.doesNotMatch(get().step, /version B/);
+  event.t = "withdrawn";
+  assert.match(get().step, /withdrawal/);
+  assert.doesNotMatch(get().note, /Apply the update/);
+});
+
+test("day payload validation rejects wrong dates and unsafe evidence as missing coverage", () => {
+  const day = "20261224";
+  const event = change(1);
+  assert.deepEqual(parseBriefDay(day, { day, events: [event] }), [event]);
+  for (const bad of [null, {}, { day, events: [null] }, { day: "20261223", events: [event] },
+    { day, events: [change(2, end - 24*h)] }, { day, events: [{ ...event, evidence: { ...event.evidence, source: "javascript:alert(1)" } }] }]) {
+    assert.deepEqual(parseBriefDay(day, bad), []);
+  }
 });
