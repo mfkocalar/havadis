@@ -28,7 +28,8 @@ const DAY = "20261208";
 const REGEN = 3_795; // 126.5 regenerations a day x 30, platform-budget.md
 const READ_RUNS = 25 * 30; // one release read per hour plus the end-of-day catch-up, every day of the month
 const PHASE31_COMMANDS = 16 * REGEN; // (6 existing + 10 history) x regenerations, Phase 31 re-run
-const PHASE31_BANDWIDTH = 680_000_000;
+// News and story history with evidence, from the budget-rerun fixture in state/kv.test.ts.
+const PHASE31_BANDWIDTH = (162_000 + 29_725) * REGEN;
 const COMMAND_TRIPWIRE = 300_000;
 const BANDWIDTH_TRIPWIRE = 6_000_000_000;
 const RESPONSE_LIMIT = 4_500_000; // Vercel non-streaming function response
@@ -198,7 +199,10 @@ test("the recorded Patch Tuesday stays inside every tripwire and fixes the windo
   const avgDay = eventBytes / historyMem.events.get(DAY)!.size * monthlyEvents / 30;
   const commands = kvMonth + dayReads * 2;
   const bandwidth = Math.ceil(bandwidthMonth + 2 * touches * stateBytes / records.length + avgDay * (30 + 3.5 * REGEN + dayReads));
-  t.diagnostic("history-budget " + JSON.stringify({ stateBytes, eventBytes, editionBytes, dayBytes, historyCpu, commands, bandwidth }));
+  const twoRegionBandwidth = Math.ceil(bandwidth + avgDay * dayReads);
+  t.diagnostic("history-budget " + JSON.stringify({
+    stateBytes, eventBytes, editionBytes, dayBytes, historyCpu, commands, bandwidth, twoRegionBandwidth,
+  }));
   assert.ok(commands <= COMMAND_TRIPWIRE && bandwidth <= BANDWIDTH_TRIPWIRE);
   assert.ok(cpuMs + historyCpu <= CPU_LIMIT_MS && dayBytes <= RESPONSE_LIMIT);
 });

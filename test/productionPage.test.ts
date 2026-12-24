@@ -29,8 +29,8 @@ import { buildCsp, securityHeaders } from "../src/lib/config/securityHeaders.ts"
  * the actual production build's start script instead.
  */
 
-const PORT = 3100;
-const BASE_URL = `http://127.0.0.1:${PORT}`;
+// Only probe the loopback address announced by our own Next process.
+let BASE_URL: string;
 const READY_TIMEOUT_MS = 30_000;
 const READY_POLL_INTERVAL_MS = 500;
 
@@ -126,6 +126,11 @@ function sectionsInDisplayOrder(rows: StoryRow[]): string[] {
 async function pollUntilReady(): Promise<void> {
   const deadline = Date.now() + READY_TIMEOUT_MS;
   while (Date.now() < deadline) {
+    if (server?.exitCode !== null) throw new Error("Next exited before readiness. " + stderrLog);
+    if (!BASE_URL) {
+      await new Promise((resolve) => setTimeout(resolve, READY_POLL_INTERVAL_MS));
+      continue;
+    }
     try {
       const res = await fetch(BASE_URL, { signal: AbortSignal.timeout(2_000) });
       await res.body?.cancel();
@@ -142,9 +147,16 @@ async function pollUntilReady(): Promise<void> {
 
 before(async () => {
   const nextBin = path.join(process.cwd(), "node_modules", ".bin", "next");
-  server = spawn(nextBin, ["start", "-p", String(PORT)], {
-    stdio: ["ignore", "ignore", "pipe"],
+  server = spawn(nextBin, ["start", "-H", "127.0.0.1", "-p", "0"], {
+    stdio: ["ignore", "pipe", "pipe"],
     env: { ...process.env },
+  });
+  let output = "";
+  server.stdout?.on("data", (chunk: Buffer) => {
+    if (BASE_URL) return;
+    output += chunk.toString();
+    const local = output.match(/http:\/\/127\.0\.0\.1:\d+(?=\D)/);
+    if (local) BASE_URL = local[0];
   });
   server.stderr?.on("data", (chunk: Buffer) => {
     stderrLog += chunk.toString();
