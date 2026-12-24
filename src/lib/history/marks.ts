@@ -49,7 +49,7 @@ export function changeMarks(
   // One group per kind, or per cleaned speaker for claims; keep each group's earliest event.
   const groups = new Map<string, { kind: ChangeMarkView["kind"]; speaker: string; e: ChangeEvent }>();
   for (const e of changes) {
-    if (e.t === "first" || e.at < gen - WINDOW_MS || e.at > gen || !subjects.has(e.s)) continue;
+    if ((e.t !== "kev" && e.t !== "ssvc-active" && e.t !== "ssvc-poc" && e.t !== "claim") || e.at < gen - WINDOW_MS || e.at > gen || !subjects.has(e.s)) continue;
     const speaker = e.t === "claim" ? e.f.replace(/\s+/g, " ").trim() : "";
     const key = e.t === "claim" ? `claim:${speaker}` : e.t;
     const cur = groups.get(key);

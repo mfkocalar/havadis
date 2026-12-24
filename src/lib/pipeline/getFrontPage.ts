@@ -10,7 +10,7 @@ import { fixtureHistory } from "../fixture/history.ts";
 import { assessStory } from "../importance/assess.ts";
 import { type Detected, bestClaim, bestIncident, detectClaim, detectIncident } from "../importance/claims.ts";
 import { whyText } from "../importance/why.ts";
-import { collectCves } from "../cve/collect.ts";
+import { collectCves, type RevisionBatch } from "../cve/collect.ts";
 import { collectorEnabled, readCollector } from "../ingest/collectorReader.ts";
 import { runIngest } from "../ingest/runIngest.ts";
 import { recordHistory } from "../history/record-history.ts";
@@ -145,7 +145,8 @@ export async function buildEdition(
   articles: Article[],
   now: number,
   store: Store,
-  deps: SignalDeps = {}
+  deps: SignalDeps = {},
+  batch?: RevisionBatch
 ): Promise<ComposedFrontPage> {
   const prepared = clusterArticles(articles, now);
   const ids = orderCvesForLookup(
@@ -164,6 +165,7 @@ export async function buildEdition(
     stories: composed.articles,
     detected: prepared.detected,
     byCve: enrichment.byCve,
+    batch,
   });
   return { ...composed, changes, history };
 }
@@ -201,8 +203,16 @@ export async function getFrontPage(
       ? readCollector(enabled, now)
       : runIngest(enabled, now, { store });
     // The CVE read runs beside the ingest and never throws, so it cannot fail the edition.
-    const [ingest, cves] = await Promise.all([ingestRun, collectCves(store, now)]);
-    return { ...(await buildEdition(ingest.articles, now, store)), archive: ingest.archive, sources: ingest.views, cves };
+    let edition: Promise<ComposedFrontPage> | undefined;
+    const beforeCommit = async (batch: RevisionBatch) => {
+      const ingest = await ingestRun;
+      edition = buildEdition(ingest.articles, now, store, {}, batch);
+      return (await edition).history.status === "ok";
+    };
+    const [ingest, cves] = await Promise.all([ingestRun, collectCves(store, now, { beforeCommit })]);
+    // Idle, preview and failed reads still compose news and its history.
+    const built = await (edition ?? buildEdition(ingest.articles, now, store));
+    return { ...built, archive: ingest.archive, sources: ingest.views, cves };
   } catch (err) {
     // WR-03: page.tsx discards `reason` and renders the same quiet empty
     // state as a genuinely empty lookback window (D-03), so this log line is the

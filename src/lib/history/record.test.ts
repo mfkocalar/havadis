@@ -103,3 +103,10 @@ test("parseChangeEvent rejects a wrong id, type, subject, fact or time", () => {
   bad({ ...good, at: "1" });
   bad({ ...good, at: 9e15 });
 });
+
+test("the compact CVE source round trips to the full record URL", () => {
+  const event: ChangeEvent = { ...ev("first", CVE, ""), evidence: {
+    version: 1, vendors: [], fields: [], source: "https://www.cve.org/CVERecord?id=" + CVE,
+  } };
+  assert.deepEqual(parseChangeEvent(serializeChangeEvent(event)), event);
+});

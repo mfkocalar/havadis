@@ -1,3 +1,5 @@
+import { recordHistory } from "../history/record-history.ts";
+import { parseChangeEvent } from "../history/record.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { strToU8, zipSync } from "fflate";
@@ -695,4 +697,75 @@ test("a stored row is never duplicated by a second read of the same record", asy
   await go(w, at(15, 25), { [tagOf(15)]: zip });
   await go(w, at(16, 25), { [tagOf(16)]: zip });
   assert.equal(rowsOf(w).length, 1);
+});
+
+test("revision history precedes the cursor, retries without duplicates and tracks old CVEs outside news", async () => {
+  const w = world();
+  const id = "CVE-2026-1200";
+  const old = at(12, 0, 3);
+  const rec = (hour: number, title: string) => record(id, old, {
+    meta: { dateUpdated: iso(at(hour)) },
+    cna: { title, affected: ["Microsoft", "Oracle"].map(vendor => ({ vendor, product: "Server", defaultStatus: "affected" })) },
+  });
+  const read = (hour: number, item: ReturnType<typeof record> | ReturnType<typeof rejected>) =>
+    go(w, at(hour, 25), { [tagOf(hour)]: zipRecords([item]) }, {
+      beforeCommit: async batch => (await recordHistory(w.mem.store, at(hour, 25), {
+        stories: [], byCve: {}, detected: new Map(), batch,
+      })).history.status === "ok",
+    });
+  await read(11, rec(11, "Original"));
+  assert.equal(w.mem.events.size, 0);
+  assert.ok(w.mem.cves.has(id));
+  assert.equal(rowsOf(w).length, 0);
+  const events = () => [...w.mem.events.values()].flatMap(bucket => [...bucket.values()].map(raw => parseChangeEvent(raw)!));
+  w.mem.fail.commitEvents = true;
+  await read(12, rec(12, "Corrected"));
+  assert.equal(cursorOf(w)?.hour, at(11));
+  assert.equal(events().length, 0);
+  w.mem.fail.commitEvents = false;
+  w.mem.fail.commitState = true;
+  await read(12, rec(12, "Corrected"));
+  assert.equal(cursorOf(w)?.hour, at(11));
+  assert.equal(events().length, 1);
+  w.mem.fail.commitState = false;
+  await Promise.all([read(12, rec(12, "Corrected")), read(12, rec(12, "Corrected"))]);
+  assert.equal(cursorOf(w)?.hour, at(12));
+  assert.deepEqual(events().map(e => e.t), ["correction"]);
+  assert.deepEqual(events()[0].evidence?.vendors.slice().sort(), ["microsoft", "oracle"]);
+  assert.deepEqual(events()[0].evidence?.fields, ["title"]);
+  await read(13, rec(11, "Old catch-up"));
+  await read(14, rec(14, "Corrected"));
+  assert.equal(events().length, 1);
+  await read(15, rejected(id, old));
+  assert.deepEqual(events().map(e => e.t), ["correction", "withdrawn"]);
+  assert.deepEqual(events()[1].evidence?.vendors, events()[0].evidence?.vendors);
+  w.mem.wipe();
+  await read(16, rec(16, "Reset"));
+  assert.equal(events().length, 0);
+});
+
+test("the 72-hour brief keeps CNA guidance, prefers a new KEV instruction and never repeats first", async () => {
+  const mem = memoryStore();
+  const id = "CVE-2026-1201";
+  const input = { stories: [], byCve: {}, detected: new Map() };
+  await recordHistory(mem.store, at(11), input);
+  const rec = parseRecord(record(id, at(12), {
+    meta: { dateUpdated: iso(at(12)) },
+    cna: { title: "Server update", solutions: [{ lang: "en", value: "Use the vendor update." }] },
+  }))!;
+  const records = new Map([[id, rec]]);
+  const first = await recordHistory(mem.store, at(13), { ...input, batch: { records, kev: {} } });
+  assert.equal(first.history.briefDays?.[0].n, 1);
+  const entry = { added: iso(at(14)).slice(0, 10), due: "2027-01-10", ransomware: false, action: "Apply the update today." };
+  const batch = { records, kev: { [id]: entry } };
+  await recordHistory(mem.store, at(14), { ...input, batch });
+  const result = await recordHistory(mem.store, at(15), { ...input, batch });
+  const events = [...mem.events.values()].flatMap(bucket => [...bucket.values()].map(raw => parseChangeEvent(raw)!));
+  assert.deepEqual(events.map(e => e.t), ["first", "kev"]);
+  assert.equal(events[0].evidence?.guidance, "Use the vendor update.");
+  assert.equal(events[1].evidence?.action, entry.action);
+  assert.equal(events[1].evidence?.due, entry.due);
+  assert.equal(events[1].evidence?.guidance, undefined);
+  assert.equal(result.history.briefDays?.[0].n, 2);
+  assert.equal((await recordHistory(mem.store, at(15) + 72 * 3_600_000, input)).history.briefDays, undefined);
 });

@@ -1,5 +1,5 @@
 import { type FixtureVariant, fixtureVariant } from "../config/fixtureMode.ts";
-import { eventId } from "../history/record.ts";
+import { briefDays, eventId } from "../history/record.ts";
 import type { ChangeEvent, EditionHistory } from "../types.ts";
 
 const HOUR_MS = 3_600_000;
@@ -33,5 +33,18 @@ export function fixtureHistory(
     // Longer than the 40-character mark cap on purpose.
     event("claim", "CVE-2099-10202", "Fixture Ministry of Digital Affairs Security Directorate", 2),
   ].sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
-  return { changes, history: { status: "ok", baselineAt: new Date(now - 4 * DAY_MS).toISOString() } };
+  return { changes, history: { status: "ok", baselineAt: new Date(now - 4 * DAY_MS).toISOString(),
+    briefDays: briefDays(fixtureBrief(now, changes), now) } };
+}
+
+export function fixtureBrief(now: number, changes: ChangeEvent[]): ChangeEvent[] {
+  if (!changes.length) return [];
+  const extra = (["first", "correction", "withdrawn"] as const).map((t, i): ChangeEvent => {
+    const s = "CVE-2099-1900" + i;
+    const f = i ? String(i).repeat(24) : "";
+    return { id: eventId(t, s, f), t, s, f, at: now - (i + 1) * HOUR_MS,
+      evidence: { version: 1, vendors: ["microsoft", "oracle"], source: "https://www.cve.org/CVERecord?id=" + s,
+        fields: i === 0 ? [] : [i === 1 ? "title" : "state"] } };
+  });
+  return [...changes, ...extra];
 }

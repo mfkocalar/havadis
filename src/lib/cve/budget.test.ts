@@ -164,4 +164,41 @@ test("the recorded Patch Tuesday stays inside every tripwire and fixes the windo
   assert.ok(kvMonth <= COMMAND_TRIPWIRE, `${kvMonth} commands a month is over ${COMMAND_TRIPWIRE}`);
   assert.ok(bandwidthMonth <= BANDWIDTH_TRIPWIRE, `${bandwidthMonth} B a month is over ${BANDWIDTH_TRIPWIRE}`);
   assert.ok(CVE_WINDOW_DAYS <= maxWindowDays, `CVE_WINDOW_DAYS ${CVE_WINDOW_DAYS} is above the measured limit ${maxWindowDays}`);
+
+  // Cost of the same release through the shared history writer.
+  const { recordHistory } = await import("../history/record-history.ts");
+  const historyMem = memoryStore();
+  const base = { stories: [], byCve: {}, detected: new Map() };
+  await recordHistory(historyMem.store, NOW - 86_400_000, base);
+  const batch = { records: new Map(parsed.map(rec => [rec.id, rec])), kev: {} };
+  const start = process.cpuUsage();
+  const result = await recordHistory(historyMem.store, NOW, { ...base, batch });
+  const elapsed = process.cpuUsage(start);
+  const historyCpu = (elapsed.user + elapsed.system) / 1000;
+  const eventBytes = bytes(JSON.stringify(Object.fromEntries(historyMem.events.get(DAY)!)));
+  const stateBytes = bytes(JSON.stringify(Object.fromEntries(historyMem.cves)));
+  const editionBytes = bytes(JSON.stringify(result));
+  assert.equal(historyMem.cves.size, 3056);
+  assert.ok(historyMem.events.get(DAY)!.size >= 2752);
+  assert.ok(eventBytes < RESPONSE_LIMIT && stateBytes < WRITE_LIMIT && editionBytes <= STATUS_LIMIT);
+  assert.equal(result.changes.length, 0);
+  assert.equal(result.history.briefDays?.[0].n, historyMem.events.get(DAY)!.size);
+  historyMem.calls.length = 0;
+  await recordHistory(historyMem.store, NOW + 60_000, { ...base, batch });
+  assert.deepEqual(historyMem.calls, ["read"]);
+  const { briefResponse } = await import("../history/brief.ts");
+  const response = await briefResponse(DAY, "", NOW, { store: historyMem.store, env: {} });
+  assert.equal(response.status, 200);
+  const dayBytes = bytes(await response.text());
+  // 30-day delta log sample. Model 1% of updates as material, three full buckets plus half of today
+  // per regeneration, one CDN region (48 current + 3 x 4 closed day reads daily), and both state directions.
+  const dayReads = 30 * (48 + 3 * 4);
+  const touches = 20_887 + 65_096;
+  const monthlyEvents = 20_887 + Math.ceil(65_096 * 0.01);
+  const avgDay = eventBytes / historyMem.events.get(DAY)!.size * monthlyEvents / 30;
+  const commands = kvMonth + dayReads * 2;
+  const bandwidth = Math.ceil(bandwidthMonth + 2 * touches * stateBytes / records.length + avgDay * (30 + 3.5 * REGEN + dayReads));
+  t.diagnostic("history-budget " + JSON.stringify({ stateBytes, eventBytes, editionBytes, dayBytes, historyCpu, commands, bandwidth }));
+  assert.ok(commands <= COMMAND_TRIPWIRE && bandwidth <= BANDWIDTH_TRIPWIRE);
+  assert.ok(cpuMs + historyCpu <= CPU_LIMIT_MS && dayBytes <= RESPONSE_LIMIT);
 });

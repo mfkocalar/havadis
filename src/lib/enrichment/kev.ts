@@ -94,7 +94,11 @@ export function parseKev(
       continue;
     }
     if (Object.hasOwn(entries, id)) continue; // a later duplicate counts as neither valid nor skipped
-    entries[id] = { added, due, ransomware: e.knownRansomwareCampaignUse === "Known" };
+    // Keep complete instructions for recent listings only. Never truncate an action mid-sentence.
+    const action = typeof e.requiredAction === "string" ? e.requiredAction.trim().replace(/\s+/g, " ") : "";
+    const recent = now - Date.parse(added) <= 7 * 86_400_000;
+    entries[id] = { added, due, ransomware: e.knownRansomwareCampaignUse === "Known",
+      ...(recent && action && action.length <= 400 && !/[\p{Cc}\p{Cf}]/u.test(action) ? { action } : {}) };
     valid++;
   }
 
@@ -118,6 +122,9 @@ export function parseKev(
   };
 
   const maxSlimBytes = limits.maxSlimBytes ?? KEV_MAX_SLIM_BYTES;
+  if (Buffer.byteLength(JSON.stringify(map), "utf-8") > maxSlimBytes) {
+    for (const entry of Object.values(entries)) delete entry.action;
+  }
   const slimBytes = Buffer.byteLength(JSON.stringify(map), "utf-8");
   if (slimBytes > maxSlimBytes) {
     return reject(`slim map is ${slimBytes} bytes (cap ${maxSlimBytes})`);
@@ -155,7 +162,8 @@ export function parseStoredKev(raw: string | null): StoredKev | null {
     const e = m.entries[id];
     if (!CVE_ID_SHAPE.test(id) || !isObj(e)) return null;
     if (!isRealDate(e.added) || !(e.due === "" || isRealDate(e.due)) || typeof e.ransomware !== "boolean") return null;
-    entries[id] = { added: e.added, due: e.due, ransomware: e.ransomware };
+    if (e.action !== undefined && (typeof e.action !== "string" || e.action.length > 400 || /[\p{Cc}\p{Cf}]/u.test(e.action))) return null;
+    entries[id] = { added: e.added, due: e.due, ransomware: e.ransomware, ...(e.action ? { action: e.action } : {}) };
   }
   return { v: 1, lastModified, map: { version: 1, fetchedAt: m.fetchedAt, catalogVersion: m.catalogVersion, entries } };
 }

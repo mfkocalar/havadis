@@ -75,7 +75,7 @@ export async function loadSignals(
       let kev: KevState = { state: "unavailable" };
       if (Object.hasOwn(entries, id)) {
         const e = entries[id];
-        kev = { state: "listed", added: e.added, due: e.due, ransomware: e.ransomware };
+        kev = { state: "listed", ...e };
       } else if (health.status === "ok") {
         kev = { state: "not-listed" };
       }

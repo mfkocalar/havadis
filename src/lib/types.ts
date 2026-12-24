@@ -251,18 +251,29 @@ export type Story = ClassifiedArticle & {
 /** One non-empty section's ranked stories, in `SECTION_DISPLAY_ORDER` position. */
 export type SectionGroup = { section: Section; articles: Story[] };
 
-/** What changed about a subject (Phase 31): first seen, KEV listing, SSVC exploitation state, or a new claim. */
-export type ChangeType = "first" | "kev" | "ssvc-poc" | "ssvc-active" | "claim";
+/** First observation, exploitation signals and material changes to the published record. */
+export type ChangeType = "first" | "kev" | "ssvc-poc" | "ssvc-active" | "claim" | "correction" | "mitigation" | "withdrawn";
+
+export type ChangeEvidence = {
+  version: 1;
+  vendors: string[];
+  source: string;
+  fields: string[];
+  action?: string;
+  guidance?: string;
+  due?: string;
+  critical?: boolean;
+};
 
 /**
  * One recorded change. `s` is a CVE id or a story id. `f` is the upstream fact that makes the
- * event unique: "" (first), the KEV dateAdded, "poc", "active", or the claim speaker. `at` is
+ * event unique: "" (first), the KEV dateAdded, "poc", "active", the claim speaker, or a revision digest. `at` is
  * the epoch ms the event was first recorded; it is not part of `id` (D-15).
  */
-export type ChangeEvent = { id: string; t: ChangeType; s: string; f: string; at: number };
+export type ChangeEvent = { id: string; t: ChangeType; s: string; f: string; at: number; evidence?: ChangeEvidence };
 
 /** Whether change history could be read for this edition; `baselineAt` is the ISO time history began, null when unavailable (D-16, D-17). */
-export type EditionHistory = { status: "ok" | "unavailable"; baselineAt: string | null };
+export type EditionHistory = { status: "ok" | "unavailable"; baselineAt: string | null; briefDays?: { day: string; n: number }[] };
 
 /**
  * The discriminated result `getFrontPage` returns (Phase 3, 03-01). Must
@@ -333,7 +344,7 @@ export type SourceView = {
  * (Phase 7). Both dates are `YYYY-MM-DD`; `due` is the empty string when the
  * catalog lists no due date. JSON-safe by contract (D-17): no Map, Set or Date.
  */
-export type KevEntry = { added: string; due: string; ransomware: boolean };
+export type KevEntry = { added: string; due: string; ransomware: boolean; action?: string };
 
 /**
  * The validated, slimmed KEV catalog the shared cache holds under
@@ -357,7 +368,7 @@ export type KevRead = { status: "ok"; map: KevMap } | { status: "unavailable" };
  * as `unavailable`, not as "not exploited" (ENR-03, D-09).
  */
 export type KevState =
-  | { state: "listed"; added: string; due: string; ransomware: boolean }
+  | { state: "listed"; added: string; due: string; ransomware: boolean; action?: string }
   | { state: "not-listed" }
   | { state: "unavailable" };
 

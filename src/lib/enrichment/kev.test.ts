@@ -351,3 +351,13 @@ test("stored KEV records that are corrupt parse as absent (T-26-04)", () => {
   assert.equal(({} as { v?: unknown }).v, undefined);
   assert.equal(parseStoredKev("x".repeat(300 * 1024)), null, "over the byte cap");
 });
+
+test("recent KEV actions survive storage only as bounded complete instructions", () => {
+  const id = "CVE-2026-1001";
+  for (const requiredAction of ["Apply the update.", "a".repeat(401), "bad\u202eaction"]) {
+    const map = parseKev(feedOf([raw(id, { dateAdded: "2026-10-09", requiredAction })]), NOW, { minEntries: 1 });
+    const parsed = parseStoredKev(JSON.stringify({ v: 1, map, lastModified: null }));
+    assert.ok(parsed);
+    assert.equal(parsed.map.entries[id].action, requiredAction.startsWith("Apply") ? requiredAction : undefined);
+  }
+});

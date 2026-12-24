@@ -91,6 +91,14 @@ The first production regeneration is the first time HSETEX runs against the real
 
 The first run, and the first run after the history keys are wiped, records state only: no change events are written and the Briefing says "History since <date>", the day the baseline was recorded. Marks appear for changes observed after that day, never for the stories that were already there.
 
+### CVE record changes and daily brief
+
+The collector compares published and rejected records before the seven-day advisory filter. A first comparison of an older record establishes its baseline. The history writer combines news and collector evidence, writes events before state and only then allows the release cursor to advance. On failure check history availability and retry the release. The same event ID survives retries. The raw history export includes revision state and evidence.
+
+The edition lists nonempty UTC days and counts for the last 72 hours. Fetch each listed day at `/brief/YYYYMMDD`. The CDN caches today for 30 minutes and earlier days for six hours. Treat a failed read or incomplete coverage as unavailable. Filter to the edition time and deduplicate by event ID before comparing counts. A missing action means guidance is unverified. Recent KEV instructions take priority over English CNA guidance. The source link falls back to the CVE record.
+
+The recorded Patch Tuesday test in `src/lib/cve/budget.test.ts` measured 1,594,658 bytes of state, 743,384 bytes of stored events, a 633,371-byte day response and 122 bytes of edition history without news. The monthly model projects 72,615 commands and 5.84 GB against the 6 GB warning threshold. It assumes one CDN region, 20,887 new entries and 1% of 65,096 updates producing events. Check actual bandwidth, cache misses and history timeouts after rollout. More regions or more material edits could exceed the threshold.
+
 ### Measured cost
 
 The re-run on the recorded real day of 2026-12-05, a stand-in for the Phase 32 Patch Tuesday fixture, is the `budget re-run` test in `src/lib/state/kv.test.ts`. A regeneration that records changes costs 10 history commands (7 reads and 3 writes), a replay 7, so with the existing 6 worst-case commands the month is 60,720 commands (12.1% of 500,000, 20.2% of the 300,000 tripwire). Plan on the higher estimate of 49,000 to 70,000 history commands a month. The edition stays 18 Runtime Cache write units (68,310 a month, 34.2% of 200,000) and the history reads add about 680 MB a month of Upstash bandwidth (6.8% of 10 GB). `.planning/docs/platform-budget.md` holds the full "Phase 31 re-check" and its tripwires.
