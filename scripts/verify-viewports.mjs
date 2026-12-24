@@ -1551,7 +1551,7 @@ async function runShellPage(browser, cfg, shell) {
       if (width < 768) await page.getByText("Choose vendors", { exact: true }).click();
       for (const [, name] of legacy) {
         // The label's name is the vendor name followed by its count.
-        const labelRe = new RegExp(`^${name.replace(/\./g, "\\.")}\\s*(\\d+)?$`);
+        const labelRe = new RegExp(`^${RegExp.escape(name)}\\s*(\\d+)?$`);
         if (!(await page.getByLabel(labelRe).isChecked())) return `legacy vendor ${name} is not ticked`;
       }
       await page.evaluate(() => window.localStorage.removeItem("havadis:vendors:v1"));

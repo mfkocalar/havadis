@@ -111,21 +111,25 @@ It costs about one command per stored day plus the state listing, never overwrit
 
 The collector (`src/lib/cve/collect.ts`) reads one cvelistV5 delta release zip per regeneration (`src/lib/cve/release.ts`) through the SSRF-safe redirect fetch (github.com to `release-assets.githubusercontent.com`, exact host match). It logs one `vcve` line and one `budget {"p":"vcve"...}` line. Neither holds a URL.
 
-### Preview measurements: not taken
+### Preview measurements on 2026-12-24
 
-The D-06 check from a Vercel preview was skipped by the maintainer on 2026-12-23. There are no measured bytes, entries, ms, cpuMs, ageMin or http values for a Vercel read, and none are recorded here. Not verified: the github.com redirect from Vercel egress, the newest hourly zip, the peak end-of-day zip under the cap and budget, and the release age at read time. The collector fails closed, so an unverified path shows up on the first production run as a `vcve` line with a `fail` kind other than `none`: `redirect` (asset host changed), `cap` or `timeout` (peak over the caps), `http` or `network` (egress). Revisit the caps only from such a line or a later preview run.
+Vercel preview `32c31ab` read the 08:00 UTC hourly release at 08:30 UTC. The collector reported `http=ok`, `fail=none`, 120 entries, 213,130 bytes, no bad records and `ageMin=30`.
+
+The first requests at 08:31 UTC returned HTTP 200 with `PRERENDER` and Age 0 for `/`, `/advisories` and `/sources`. A repeat at 08:32 UTC returned `HIT` and Age 61 for all three. The first two pages retained their 08:30:32 UTC edition timestamps. Another read occurred one second after the initial requests. Repeat this check on production after an idle period.
+
+Preview uses no persistent store. All source statuses were Unknown, so `/sources` omitted its timestamp. Both reads of `/advisories/cves/20261224` returned HTTP 503 with `MISS` and Age 0. Verify source health and a recent day response in production.
 
 ### Caps
 
 | Cap | Value | Headroom |
 |-----|-------|----------|
-| `ZIP_MAX_BYTES` | 24 MiB (25,165,824) | 1.7x the research estimate of the peak (about 14.8 MB) |
-| `ZIP_BUDGET_MS` | 20 s | not measured |
-| `ZIP_MAX_ENTRIES` | 20,000 | 2.4x the research estimate of the peak (8,235 entries) |
+| `ZIP_MAX_BYTES` | 24 MiB (25,165,824) | 1.7x the measured 14,801,686 bytes |
+| `ZIP_BUDGET_MS` | 20 s | 7.126 s observed on the peak read |
+| `ZIP_MAX_ENTRIES` | 20,000 | 2.4x the measured 8,235 entries |
 | `ZIP_MAX_TOTAL_BYTES` | 256 MiB | not measured |
 | `ZIP_MAX_FILE_BYTES` | 1 MiB | not measured |
 
-The peak is the end-of-day release `cve_2026-12-15_at_end_of_day`. The headroom is stated against the RESEARCH estimate and the local tests, not a Vercel run.
+The peak is the end-of-day release `cve_2026-12-15_at_end_of_day`. A separate Vercel preview on 2026-12-24 read this release with `http=ok`, `fail=none` and zero bad records. One build log reported 7,126 ms elapsed and 9,237 ms CPU. The preview does not exercise production storage.
 
 ### Preview probe
 
@@ -142,7 +146,7 @@ The flags apply to the one deployment only. Both `vcve` lines should show `fail 
 
 ### Lag threshold
 
-`CVE_LAG_THRESHOLD_MS` (`src/lib/cve/release.ts`) is 10,800,000 ms (3 hours), the plan default. Basis: no preview `ageMin` was measured (D-06 skipped), so it is not derived from a measurement. The floor is 9,000,000 ms (2.5 hours, from the RESEARCH publish-lag data: an hourly release appears 18 to 53 minutes after its hour). Re-derive it from a measured hourly `ageMin` plus 90 minutes if a preview run is done later.
+`CVE_LAG_THRESHOLD_MS` (`src/lib/cve/release.ts`) remains 10,800,000 ms (3 hours). The measured hourly release age of 30 minutes plus 90 minutes fits within the default. If that sum exceeds 3 hours, round it up to the next 30 minutes. The floor is 2.5 hours.
 
 ### Coverage comparison before the vendor feeds were retired
 
