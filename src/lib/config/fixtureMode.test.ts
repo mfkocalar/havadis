@@ -123,11 +123,19 @@ test("fixtureVariant is default when the variable is unset or empty, with the fi
   }
 });
 
-test("fixtureVariant returns empty and outage in an allowed fixture environment", () => {
-  for (const value of ["empty", "outage"]) {
+test("fixtureVariant returns empty, outage and patch-tuesday in an allowed fixture environment", () => {
+  for (const value of ["empty", "outage", "patch-tuesday"]) {
     assert.equal(fixtureVariant({ ...FIXTURE_ON, [VARIANT]: value }), value);
     assert.equal(fixtureVariant({ [SWITCH]: "1", GITHUB_ACTIONS: "true", [VARIANT]: value }), value);
   }
+});
+
+test("the variant message names every accepted value, patch-tuesday included, and the guard still covers it", () => {
+  assert.match(FIXTURE_VARIANT_MESSAGE, /empty, outage or patch-tuesday/);
+  assert.throws(() => fixtureVariant({ [VARIANT]: "patch-tuesday" }), { message: FIXTURE_VARIANT_MESSAGE });
+  assert.throws(() => fixtureVariant({ [SWITCH]: "1", CI: "1", [VARIANT]: "patch-tuesday" }), { message: FIXTURE_GUARD_MESSAGE });
+  assert.throws(() => fixtureVariant({ [SWITCH]: "1", VERCEL_ENV: "production", GITHUB_ACTIONS: "true", [VARIANT]: "patch-tuesday" }), { message: FIXTURE_GUARD_MESSAGE });
+  assert.equal(fixtureCacheKey("k", { ...FIXTURE_ON, [VARIANT]: "patch-tuesday" }), "k-fixture-patch-tuesday");
 });
 
 test("a variant without the fixture switch throws the variant message", () => {
@@ -144,7 +152,7 @@ test("a variant with the switch in a disallowed environment throws the guard mes
 });
 
 test("any other variant value throws the one fixed variant message (never the value)", () => {
-  for (const value of ["Empty", "1", "outage ", "default"]) {
+  for (const value of ["Empty", "1", "outage ", "default", "patch_tuesday", "Patch-Tuesday"]) {
     assert.throws(() => fixtureVariant({ ...FIXTURE_ON, [VARIANT]: value }), { message: FIXTURE_VARIANT_MESSAGE });
   }
 });

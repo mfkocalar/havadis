@@ -20,7 +20,7 @@ export type PrerenderManifest = {
 
 export type RouteInventoryInput = {
   /** The hand-written expectation table (test/fixtures/routeTable.ts). */
-  table: Readonly<Record<string, number | false>>;
+  table: Readonly<Record<string, number | false | "dynamic">>;
   prerender: PrerenderManifest;
   /** .next/app-path-routes-manifest.json: internal app path to route pattern. */
   appPathRoutes: Record<string, string>;
@@ -63,6 +63,9 @@ export function assertStaticRoute(
  * list means the inventory passes. Empty inputs never pass, so a missing or
  * truncated build cannot certify nothing. Table keys match srcRoute values by
  * exact string equality, so "/feed/[slug]" never satisfies "/feed/[name]".
+ * A row marked "dynamic" is the explicit exception (D-23): it must be an app
+ * route with a page or route file and must NOT be prerendered; it skips only
+ * the "not prerendered" problems, for that route alone.
  */
 export function routeInventoryProblems(input: RouteInventoryInput): string[] {
   const { table, prerender, appPathRoutes, fileRoutes } = input;
@@ -84,7 +87,10 @@ export function routeInventoryProblems(input: RouteInventoryInput): string[] {
     }
   }
   for (const route of Object.keys(table)) {
-    if (!builtRoutes.has(route)) {
+    if (table[route] === "dynamic") {
+      if (builtRoutes.has(route)) problems.push(`table row "${route}" is expected dynamic but was prerendered`);
+      if (!fileRoutes.includes(route)) problems.push(`table row "${route}" has no page or route file under src/app`);
+    } else if (!builtRoutes.has(route)) {
       problems.push(`table row "${route}" has no prerendered route`);
     }
     if (!appRoutes.has(route)) {
@@ -92,7 +98,7 @@ export function routeInventoryProblems(input: RouteInventoryInput): string[] {
     }
   }
   for (const route of appRoutes) {
-    if (!builtRoutes.has(route)) {
+    if (!builtRoutes.has(route) && table[route] !== "dynamic") {
       problems.push(
         `route "${route}" is in app-path-routes-manifest.json but not prerendered (dynamic)`
       );
@@ -106,9 +112,10 @@ export function routeInventoryProblems(input: RouteInventoryInput): string[] {
 
   for (const [route, entry] of Object.entries(prerender.routes)) {
     const key = entry.srcRoute ?? route;
-    if (!Object.hasOwn(table, key)) continue;
+    if (!Object.hasOwn(table, key) || table[key] === "dynamic") continue;
+    const expected = table[key] as number | false;
     try {
-      assertStaticRoute(prerender, route, table[key]);
+      assertStaticRoute(prerender, route, expected);
     } catch (error) {
       problems.push(error instanceof Error ? error.message : String(error));
     }

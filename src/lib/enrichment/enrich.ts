@@ -89,6 +89,21 @@ export function cvssUnavailableCount(
 }
 
 /**
+ * The KEV part of the Data status lines: one line when KEV is stale or unavailable, none otherwise.
+ * Shared by the front page's `enrichmentNoticeLines` and /advisories' `cveNoticeLines`, so both pages word it alike.
+ */
+export function kevNoticeLines(health: EnrichmentHealth): string[] {
+  const kevUnavailable = "KEV data unavailable. Exploitation status may be missing.";
+  if (health.kev.status === "unavailable") return [kevUnavailable];
+  if (health.kev.status !== "stale") return [];
+  const fetchedMs = typeof health.kev.fetchedAt === "string" ? Date.parse(health.kev.fetchedAt) : NaN;
+  if (!Number.isFinite(fetchedMs)) return [kevUnavailable];
+  const iso = new Date(fetchedMs).toISOString();
+  const [d, mon] = kevRecentDate(iso.slice(0, 10)).split(" ");
+  return [`KEV data last refreshed ${mon} ${d}, ${iso.slice(11, 16)} UTC. Newer exploitation listings may be missing.`];
+}
+
+/**
  * The Data status lines for degraded enrichment (D-20, D-21), one string per
  * affected source in the order KEV, EPSS, SSVC, CVSS; empty when every source
  * is healthy and every subject CVE's CVSS was read. Built from a fixed
@@ -109,25 +124,8 @@ export function enrichmentNoticeLines(
   cvssUnavailable: number,
   cveTotal = 0
 ): string[] {
-  const lines: string[] = [];
+  const lines: string[] = kevNoticeLines(health);
   const notLookedUp = Math.max(0, cveTotal - SSVC_MAX_LOOKUPS);
-  const kevUnavailable = "KEV data unavailable. Exploitation status may be missing.";
-
-  if (health.kev.status === "unavailable") {
-    lines.push(kevUnavailable);
-  } else if (health.kev.status === "stale") {
-    const fetchedMs =
-      typeof health.kev.fetchedAt === "string" ? Date.parse(health.kev.fetchedAt) : NaN;
-    if (Number.isFinite(fetchedMs)) {
-      const iso = new Date(fetchedMs).toISOString();
-      const [d, mon] = kevRecentDate(iso.slice(0, 10)).split(" ");
-      lines.push(
-        `KEV data last refreshed ${mon} ${d}, ${iso.slice(11, 16)} UTC. Newer exploitation listings may be missing.`
-      );
-    } else {
-      lines.push(kevUnavailable);
-    }
-  }
 
   if (health.epss.status === "unavailable") {
     lines.push("EPSS data unavailable. Exploitation probability may be missing.");

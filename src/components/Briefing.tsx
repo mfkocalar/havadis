@@ -64,7 +64,7 @@ export function Briefing({ at, items, links, historyLine }: { at: string; items:
         {open && <>
           {historyLine.available && historyP("mb-2 sm:hidden")}
           <p role="status">{brief
-            ? rows.length ? "Up to five unread stories. Critical stories come first, followed by your selected topics and vendors." : "You’ve read every story in this edition."
+            ? rows.length ? "Up to five unread stories. Critical stories come first, followed by your selected topics." : "You’ve read every story in this edition."
             : previous ? `${updates.length ? "New stories and priority changes" : "No new stories or priority changes"} in this edition since ${new Date(previous.at).toUTCString()}.`
             : history ? "First visit saved. The next edition will show new stories and priority changes here." : "Comparison unavailable. This feature needs browser storage and a current edition."}</p>
           <ol className="divide-y divide-rule">

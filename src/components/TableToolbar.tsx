@@ -17,7 +17,7 @@ import {
   type ImportanceFilter,
 } from "@/lib/readerState";
 import { isSectionVisible } from "@/lib/sectionFilter";
-import { CONTROL_FOCUS_CLASSES } from "@/lib/filterControlStyles";
+import { CONTROL_FOCUS_CLASSES, SEGMENT_GROUP_CLASSES, segmentClasses, TEXT_BUTTON_CLASSES } from "@/lib/filterControlStyles";
 import type { SortKey } from "@/lib/storyTable";
 import { TRIAGE_KEYS } from "@/lib/triageKeys";
 import type { Section } from "@/lib/types";
@@ -49,9 +49,6 @@ const LEVELS: { value: ImportanceFilter; label: string; marker?: "critical" | "h
   { value: "critical", label: "Critical", marker: "critical" },
 ];
 
-const TEXT_BUTTON_CLASSES =
-  "inline-flex min-h-6 items-center rounded-control font-semibold text-ink underline decoration-identity underline-offset-4 hover:decoration-ink disabled:cursor-default disabled:text-ink-subtle disabled:no-underline";
-
 const ROW_CLASSES = "flex flex-wrap items-center gap-x-4 gap-y-2";
 
 function useShown(articles: readonly TriageArticle[]) {
@@ -74,18 +71,6 @@ const SORT_KEYS: { value: SortKey; label: string }[] = [
   { value: "epss", label: "EPSS" },
   { value: "cvss", label: "CVSS" },
 ];
-
-const SEGMENT_GROUP_CLASSES = "inline-flex shrink-0 self-start rounded-control bg-surface p-1";
-
-/** The segmented-button classes shared by the importance selector and the Sort by group. */
-function segmentClasses(pressed: boolean) {
-  return clsx(
-    "inline-flex h-8 items-center gap-2 px-3 text-meta font-semibold whitespace-nowrap",
-    CONTROL_FOCUS_CLASSES,
-    "rounded-md",
-    pressed ? "bg-raised font-semibold text-ink outline outline-1 -outline-offset-1 outline-edge" : "text-ink-muted hover:text-ink",
-  );
-}
 
 function ImportanceGroup() {
   const { prefs } = useReaderState();

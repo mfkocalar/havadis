@@ -5,7 +5,8 @@ import { getFrontPageData } from "@/lib/snapshot";
 import { EmptyState } from "@/components/EmptyState";
 import { VendorSummary } from "@/components/VendorSummary";
 import { Briefing } from "@/components/Briefing";
-import { vendors, vendorOverview } from "@/lib/vendors";
+import { cveIncomplete } from "@/lib/cve/notice";
+import { vendorName } from "@/lib/cve/vendors";
 import { whyText } from "@/lib/importance/why";
 import { historyLine } from "@/lib/history/marks";
 import { Channels } from "@/components/Channels";
@@ -55,9 +56,6 @@ export default async function Home() {
   const rows = tableRows(result.articles, enrichment.byCve);
   const lead = result.articles.find((story) => story.id === rows[0]?.id)!;
   const leadReason = lead.why && whyText(lead.why.slice(0, 2));
-  const latest = result.bulletins.filter((item, index, list) =>
-    list.findIndex((other) => other.vendorId === item.vendorId) === index,
-  );
   const editionDate = new Date(result.generatedAt).toLocaleDateString("en-GB", {
     weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC",
   });
@@ -74,7 +72,7 @@ export default async function Home() {
             historyLine={historyLine(result.history)}
             items={result.articles.map(a => ({
               id: a.id, ids: a.memberIds, published: Date.parse(a.publishedAt), section: a.section, importance: a.importance,
-              vendors: vendors.filter(v => v.source === a.source || a.members.some(m => m.source === v.source)).map(v => v.id),
+              vendors: [],
             }))}
             links={Object.fromEntries(result.articles.map(a => [
               a.id,
@@ -93,11 +91,11 @@ export default async function Home() {
               {leadReason && <p className="relative mt-4 text-meta text-ink-muted xl:max-w-[76%]">{leadReason}</p>}
             </article>
             <VendorSummary
-              publishers={vendorOverview(result.sources, result.bulletins)}
-              latest={latest.map(({ vendorId, title, url }) => ({
-                vendorId,
-                link: <a href={url} rel="noreferrer" target="_blank" className="text-body font-semibold text-ink hover:underline">{title}</a>,
-              }))}
+              counts={result.cves.counts24h.map(([id, count]) => ({ id, name: vendorName(id), count }))}
+              vendorCount={result.cves.vendorCount}
+              available={result.cves.state === "ok"}
+              joint24h={result.cves.joint24h ?? undefined}
+              incomplete={!result.cves.joint24h || !result.cves.lastReadAt || cveIncomplete(result.cves, result.generatedAt)}
             />
           </div>
         </div>

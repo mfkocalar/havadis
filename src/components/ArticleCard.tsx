@@ -5,13 +5,14 @@ import { ArticleTime } from "@/components/ArticleTime";
 import { CardShell, DetailRow, RowToggle } from "@/components/CardShell";
 import { SourceTierBadge } from "@/components/SourceTierBadge";
 import { SourceTypeLabel } from "@/components/SourceTypeLabel";
+import { EDGE_CLASSES, OUTLET_LINK, WhyRunView } from "@/components/WhyRunView";
 import { CveSignalRun, SignalTagView } from "@/components/CveChips";
 import { planAlsoReported } from "@/lib/alsoReported";
 import { CVE_LINK_CLASSES, IMPORTANCE_TAG_CLASSES, SEVERITY_TAG_CLASSES } from "@/lib/cveChipStyles";
 import { NO_MARKS, type RowMarks } from "@/lib/history/marks";
 import { epssPercent, planSignalTags, signalCell, type SignalContext, type SignalTag } from "@/lib/signalTags";
-import { nvdUrl, planMentionedCves } from "@/lib/cveChips";
-import type { CveEnrichment, Story, StoryMember, WhyRun } from "@/lib/types";
+import { planMentionedCves } from "@/lib/cveChips";
+import type { CveEnrichment, Story, StoryMember } from "@/lib/types";
 
 /**
  * One story as a table body (UX-08, R3-6): a main row with eight cells (importance,
@@ -37,9 +38,6 @@ import type { CveEnrichment, Story, StoryMember, WhyRun } from "@/lib/types";
  */
 
 /** A member outlet's name as a link to that outlet's own article (D-15, 22-UI-SPEC links). */
-const OUTLET_LINK =
-  "inline-flex min-h-6 items-center text-ink-muted underline decoration-identity underline-offset-4 transition-colors duration-150 hover:decoration-ink motion-reduce:transition-none rounded-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink";
-
 function OutletLink({ member }: { member: StoryMember }) {
   return (
     <a href={member.url} target="_blank" rel="noopener noreferrer" className={OUTLET_LINK}>
@@ -47,30 +45,6 @@ function OutletLink({ member }: { member: StoryMember }) {
     </a>
   );
 }
-
-/**
- * One run of the "why it matters" sentence as plain JSX text (D-22, D-23). A
- * `cve` run is a link only when `nvdUrl` re-validates the id; otherwise, like
- * any other value token, it is mono text. The href never comes from a string
- * built here.
- */
-function WhyRunView({ run }: { run: WhyRun }) {
-  const href = run.cve === undefined ? null : nvdUrl(run.cve);
-  if (href !== null) {
-    return (
-      <a href={href} target="_blank" rel="noopener noreferrer" className={clsx(OUTLET_LINK, "font-mono")}>
-        {run.text}
-      </a>
-    );
-  }
-  return run.mono === true || run.cve !== undefined ? <span className="font-mono">{run.text}</span> : <>{run.text}</>;
-}
-
-const EDGE_CLASSES = {
-  critical: "border-l-crit",
-  high: "border-l-high",
-  normal: "border-l-transparent",
-} as const;
 
 const dash = (
   <span aria-hidden="true" className="text-ink-subtle">

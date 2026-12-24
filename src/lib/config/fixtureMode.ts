@@ -21,9 +21,10 @@
  * for the whole `npm test` process: the unit tests rely on the guard staying
  * off.
  *
- * `HAVADIS_FIXTURE_VARIANT` (Phase 27, D-37) picks one of two extra fixture
- * cases, `empty` (an edition with no articles) or `outage` (stale and partial
- * enrichment). It rides the same allow-list through `fixtureEditionEnabled`, and
+ * `HAVADIS_FIXTURE_VARIANT` (Phase 27, D-37) picks one of three extra fixture
+ * cases, `empty` (an edition with no articles), `outage` (stale and partial
+ * enrichment) or `patch-tuesday` (Phase 32, the recorded 2026-12-08 CVE day as
+ * today's rows). It rides the same allow-list through `fixtureEditionEnabled`, and
  * like the switch it is set only on a variant build step and its viewport step,
  * never for `npm test`.
  *
@@ -70,15 +71,15 @@ export function fixtureCacheKey(key: string, env: Record<string, string | undefi
 /** The environment variable that picks a fixture variant. */
 export const FIXTURE_VARIANT = "HAVADIS_FIXTURE_VARIANT";
 
-export type FixtureVariant = "default" | "empty" | "outage";
+export type FixtureVariant = "default" | "empty" | "outage" | "patch-tuesday";
 
 /** Fixed text of the variant error; never an environment value. */
 export const FIXTURE_VARIANT_MESSAGE =
-  "HAVADIS_FIXTURE_VARIANT must be empty or outage, and is honoured only with the fixture edition";
+  "HAVADIS_FIXTURE_VARIANT must be empty, outage or patch-tuesday, and is honoured only with the fixture edition";
 
 /**
  * "default" when the variable is unset or empty. Otherwise the value must be
- * exactly "empty" or "outage" and the fixture edition must be allowed:
+ * exactly "empty", "outage" or "patch-tuesday" and the fixture edition must be allowed:
  * `fixtureEditionEnabled` throws the guard message in a disallowed environment,
  * and every other miss throws `FIXTURE_VARIANT_MESSAGE`.
  */
@@ -86,6 +87,6 @@ export function fixtureVariant(env: Record<string, string | undefined> = process
   const value = env[FIXTURE_VARIANT];
   if (value === undefined || value === "") return "default";
   if (!fixtureEditionEnabled(env)) throw new Error(FIXTURE_VARIANT_MESSAGE);
-  if (value !== "empty" && value !== "outage") throw new Error(FIXTURE_VARIANT_MESSAGE);
+  if (value !== "empty" && value !== "outage" && value !== "patch-tuesday") throw new Error(FIXTURE_VARIANT_MESSAGE);
   return value;
 }

@@ -35,12 +35,8 @@ export type PollTier = "P0" | "P1" | "P2" | "P3";
 /** The root element of a feed: RSS 2.0, Atom or RSS 1.0 (RDF). */
 export type FeedProtocol = "rss" | "atom" | "rdf";
 
-/**
- * What the pipeline may do with a source's items. "snippet-and-link" is the
- * only policy implemented: title, a summary capped at 400 code points, and a
- * link back to the publisher.
- */
-export type LicencePolicy = "snippet-and-link";
+/** Both policies link to the publisher. Only snippet-and-link includes a summary. */
+export type LicencePolicy = "snippet-and-link" | "title-and-link";
 
 /**
  * Static configuration for one RSS/Atom source.
@@ -289,8 +285,6 @@ export type SectionedFrontPageResult =
        * `summary` is "" and `mentionedCves` is [], so CVEs found only in a summary are not recovered.
        */
       archive?: Article[];
-      /** Original vendor notices before news clustering. */
-      bulletins: (Pick<Article, "title" | "url" | "publishedAt"> & { vendorId: string })[];
       sections: SectionGroup[];
       generatedAt: string;
       /** The exploitation signals the bands were assessed from, for every subject CVE of the edition (D-03). */
@@ -299,6 +293,8 @@ export type SectionedFrontPageResult =
       changes: ChangeEvent[];
       /** The change-history state of this edition (D-16, D-17). */
       history: EditionHistory;
+      /** The CVE collector's own report: lag, skipped hours, window day counts and vendor counts (CVE-07, D-23). */
+      cves: CveStatus;
       /**
        * One entry per enabled registry source: derived health only (never raw
        * upstream text), all `unknown` when no health store answered (SRC-14).
@@ -308,7 +304,7 @@ export type SectionedFrontPageResult =
   | { status: "error"; reason: string };
 
 /** What `composeFrontPage` returns: the ok edition before the sources view is attached. */
-export type ComposedFrontPage = Omit<Extract<SectionedFrontPageResult, { status: "ok" }>, "sources">;
+export type ComposedFrontPage = Omit<Extract<SectionedFrontPageResult, { status: "ok" }>, "sources" | "cves">;
 
 /** A source's derived health status (SRC-14). */
 export type SourceStatus = "healthy" | "quiet" | "backing-off" | "degraded" | "unknown";
@@ -441,4 +437,28 @@ export type EnrichmentHealth = {
 export type EnrichmentSnapshot = {
   byCve: Record<string, CveEnrichment>;
   health: EnrichmentHealth;
+};
+
+/**
+ * What the CVE collector reports about itself (CVE-07, D-23). Carried by the edition; the rows
+ * live in Upstash and reach the browser through the day routes. `skipped` holds ISO cuts of hourly
+ * releases that were never read (a delay, not a loss); `missingDays` are window days before today
+ * whose end-of-day release has not been read yet.
+ */
+export type CveStatus = {
+  state: "ok" | "unavailable";
+  windowDays: number;
+  lastReadAt: string | null;
+  okAt: string | null;
+  /** Set only when the last run failed after a successful read. */
+  failAt: string | null;
+  skipped: string[];
+  missingDays: string[];
+  days: { day: string; n: number }[];
+  counts24h: [string, number][];
+  /** One key list per multi-vendor CVE. Null when overlap data is unavailable. */
+  joint24h: string[][] | null;
+  /** Every mapped vendor key with a row in the window and its count, so the selector renders on the server. */
+  vendors: [string, number][];
+  vendorCount: number;
 };

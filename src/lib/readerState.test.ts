@@ -4,6 +4,7 @@ import {
   addMarks,
   addSavedSearch,
   countVisible,
+  DEFAULT_ADVISORY_FILTERS,
   DEFAULT_PREFS,
   hasArticleFilters,
   isArticleVisible,
@@ -13,6 +14,7 @@ import {
   MAX_SAVED_SEARCHES,
   MAX_SAVED_SEARCH_LENGTH,
   meetsImportance,
+  parseAdvisoryFilters,
   parseMarks,
   parsePrefs,
   parseSavedSearches,
@@ -160,4 +162,17 @@ test("countVisible and hasArticleFilters", () => {
   assert.equal(hasArticleFilters(DEFAULT_PREFS), false);
   assert.equal(hasArticleFilters({ ...DEFAULT_PREFS, sections: ["Breaches"] }), false, "sections alone are not article filters");
   assert.equal(hasArticleFilters({ ...DEFAULT_PREFS, unreadOnly: true }), true);
+});
+
+test("parseAdvisoryFilters: strict record, anything else is the defaults (T-32-21)", () => {
+  const on = { window: "24h", cvss: "9", kev: true, epss: "10", own: true };
+  assert.deepEqual(DEFAULT_ADVISORY_FILTERS, { window: 7, cvss: "any", kev: false, epss: "any", own: false });
+  assert.deepEqual(parseAdvisoryFilters(JSON.stringify(on)), on);
+  assert.deepEqual(parseAdvisoryFilters(JSON.stringify({ ...on, window: 31 })), { ...on, window: 31 });
+  for (const raw of [null, "x", "42", "null", "[]", '{"window":7}', JSON.stringify({ ...on, extra: 1 })]) {
+    assert.deepEqual(parseAdvisoryFilters(raw), DEFAULT_ADVISORY_FILTERS, String(raw));
+  }
+  for (const bad of [{ window: 0 }, { window: 32 }, { window: 2.5 }, { window: "7d" }, { cvss: "8" }, { kev: "yes" }, { epss: 10 }, { own: 1 }]) {
+    assert.deepEqual(parseAdvisoryFilters(JSON.stringify({ ...DEFAULT_ADVISORY_FILTERS, ...bad })), DEFAULT_ADVISORY_FILTERS, JSON.stringify(bad));
+  }
 });

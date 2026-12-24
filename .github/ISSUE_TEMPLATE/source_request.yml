@@ -28,3 +28,8 @@ body:
       description: For an addition, what does it cover that current sources miss, and roughly how often does it publish? For a removal, what is wrong with it?
     validations:
       required: true
+  - type: textarea
+    id: terms
+    attributes:
+      label: Publisher terms or feed policy
+      description: For additions, link the official feed page or terms and note any limits on automated access, headlines, excerpts or redistribution.

@@ -5,7 +5,7 @@ How the edition is built, configured, tested and deployed. The [README](../READM
 ## How it works
 
 ```
-80 RSS/Atom feeds
+29 RSS/Atom feeds
    → fetchSource (validated redirects, size cap, per-source timeout)
    → normalize → per-source lookback (72h cert/government/vendor/advisory, 24h news/research) → subject CVEs
    → classify → cluster
@@ -28,7 +28,7 @@ Failure policy, one sentence each. Edition: the last good edition is kept, and a
 | Route | Data and checks |
 | --- | --- |
 | `/` | Latest sorts by publication time. Check that the lead still follows priority. Morning Briefing and What Changed use browser state. |
-| `/advisories` | First-party bulletins use the [vendor registry](../src/lib/vendors.ts) before clustering. Check vendor selection across reloads. |
+| `/advisories` | CVE rows load from `/advisories/cves/[day]` (CDN-cached); the vendor table is `src/lib/cve/vendors.ts`. Check vendor selection and filters across reloads. |
 | `/archive/3d`, `/archive/7d` | Statically generated ranges combine current stories with older items from the same snapshot. Check that no known cluster member appears twice. |
 | `/sources` | Feed health reflects the available source records. Unknown is expected on ordinary previews. |
 | `/feeds`, `/about` | Feed directory and reader documentation. The XML and JSON endpoints serve the current edition. |
@@ -106,6 +106,115 @@ HAVADIS_KV_READ=1 KV_REST_API_URL=... KV_REST_API_READ_ONLY_TOKEN=... node --exp
 ```
 
 It costs about one command per stored day plus the state listing, never overwrites an existing file, writes the file with mode 0600, and prints counts only. Keep the file out of the repository. The read-only token's permission to list hashes (HSCAN) and read event buckets (HGETALL) has not been verified against production: run the export once after the first production HSETEX has written state. If the token refuses, the script exits 1 without a file; do not fall back to the read-write token without a decision.
+
+## CVE collector (Phase 32)
+
+The collector (`src/lib/cve/collect.ts`) reads one cvelistV5 delta release zip per regeneration (`src/lib/cve/release.ts`) through the SSRF-safe redirect fetch (github.com to `release-assets.githubusercontent.com`, exact host match). It logs one `vcve` line and one `budget {"p":"vcve"...}` line. Neither holds a URL.
+
+### Preview measurements on 2026-12-24
+
+Vercel preview `32c31ab` read the 08:00 UTC hourly release at 08:30 UTC. The collector reported `http=ok`, `fail=none`, 120 entries, 213,130 bytes, no bad records and `ageMin=30`.
+
+The first requests at 08:31 UTC returned HTTP 200 with `PRERENDER` and Age 0 for `/`, `/advisories` and `/sources`. A repeat at 08:32 UTC returned `HIT` and Age 61 for all three. The first two pages retained their 08:30:32 UTC edition timestamps. Another read occurred one second after the initial requests. Repeat this check on production after an idle period.
+
+Preview uses no persistent store. All source statuses were Unknown, so `/sources` omitted its timestamp. Both reads of `/advisories/cves/20261224` returned HTTP 503 with `MISS` and Age 0. Verify source health and a recent day response in production.
+
+### Caps
+
+| Cap | Value | Headroom |
+|-----|-------|----------|
+| `ZIP_MAX_BYTES` | 24 MiB (25,165,824) | 1.7x the measured 14,801,686 bytes |
+| `ZIP_BUDGET_MS` | 20 s | 7.126 s observed on the peak read |
+| `ZIP_MAX_ENTRIES` | 20,000 | 2.4x the measured 8,235 entries |
+| `ZIP_MAX_TOTAL_BYTES` | 256 MiB | not measured |
+| `ZIP_MAX_FILE_BYTES` | 1 MiB | not measured |
+
+The peak is the end-of-day release `cve_2026-12-15_at_end_of_day`. A separate Vercel preview on 2026-12-24 read this release with `http=ok`, `fail=none` and zero bad records. One build log reported 7,126 ms elapsed and 9,237 ms CPU. The preview does not exercise production storage.
+
+### Preview probe
+
+`HAVADIS_CVE_PROBE_TAG` is preview-only. It is read only when `VERCEL_ENV` is exactly `preview` and the value is a release tag the parser accepts. Production, local and CI ignore it. A preview runs on the null store, so no Upstash command is sent. To run the D-06 check later, from the repo root:
+
+```bash
+vercel deploy
+vercel inspect <deployment-url> --logs 2>&1 | grep -E '^(budget \{"p":"vcve"|vcve )'
+vercel deploy --build-env HAVADIS_CVE_PROBE_TAG=cve_2026-12-15_at_end_of_day --env HAVADIS_CVE_PROBE_TAG=cve_2026-12-15_at_end_of_day
+vercel inspect <deployment-url> --logs 2>&1 | grep -E '^(budget \{"p":"vcve"|vcve )'
+```
+
+The flags apply to the one deployment only. Both `vcve` lines should show `fail "none"` and `http "ok"`, and the second `kind "eod"`.
+
+### Lag threshold
+
+`CVE_LAG_THRESHOLD_MS` (`src/lib/cve/release.ts`) remains 10,800,000 ms (3 hours). The measured hourly release age of 30 minutes plus 90 minutes fits within the default. If that sum exceeds 3 hours, round it up to the next 30 minutes. The floor is 2.5 hours.
+
+### Coverage comparison before the vendor feeds were retired
+
+On 2026-12-23 the 12 vendor advisory feeds (the ones the CVE rows replace) were compared with the CVE List for the items dated 2026-12-09 to 2026-12-23: 151 items. Each CVE id in an item was looked up in the public cvelistV5 `main` branch and run through the production record parser and vendor mapping. This was a 14-day comparison against cvelistV5 as it stood that day. It is not a production measurement and not a record of what the collector stored or showed.
+
+- **Items:** 88 first-party items with CVE ids from 9 feeds (85 distinct advisories; Siemens revises the same advisory several times). Ivanti and Splunk had no item in the window, so they show nothing either way. The ZDI feed (third party) had 63 items: 2 had no CVE id yet, and 18 named CVEs the CVE List had not published.
+- **No CVE-free notice** appeared among the first-party items.
+- **Multi-CVE advisories** were fully covered where the CVEs are the publisher's own (Chrome 236 CVEs, Node.js 25, Jenkins 18, GitLab 30, most of AWS).
+- **Timing:** the largest delay from the publisher's item to the CVE's publication was 22 hours (GitLab); none exceeded 24 hours.
+- **Fixed in this phase:** Cisco, Fortinet and Siemens records link their own advisory page without a tag, so rows lost that link (0 of 28 such items had one); a link on the publisher's own advisory host is now kept when the assigning CNA owns the vendor (28 of 28 on a re-run). AWS records that name FreeRTOS now map to aws, which moved one AWS advisory out of the gaps below.
+
+#### Accepted coverage gaps
+
+15 of the 85 distinct advisories had no CVE under their publisher's own vendor key (16 before the FreeRTOS alias above). They fall into two gaps, accepted by the maintainer on 2026-12-23:
+
+1. **A critical patch whose only CVE sits in a third-party component that never names the vendor.** GitLab's critical patch release of 2026-12-15 fixes only CVE-2026-151084 (ExifTool, assigned by CPANSec); that record names no vendor, so the row is under Unmapped and a reader following GitLab does not see it.
+2. **Vendor impact notices for third-party CVEs.** Palo Alto, Cisco, AWS and Siemens publish notices saying their products are affected by nginx, PHP, Java, IIS and similar CVEs (the other 14: Palo Alto 4, Cisco 3, AWS 2, Siemens 4, and one Fortinet notice about an OpenSSH CVE assigned by mitre). The CVEs appear under the owning vendors, but the statement that the publisher is affected is not in any CVE record and is lost.
+
+Neither is fixable from CVE records alone. Rows carry no fix or workaround text, only the reference links.
+
+### Stored rows and the cursor
+
+Production regenerations store what the collector reads in Upstash, on its own client with a 5 s timeout (the history client keeps 1.5 s). Previews, CI, fixture and local builds never write: only a writable (production) store receives collector writes.
+
+| Key | Holds | TTL |
+|-----|-------|-----|
+| `prod:v1:v:cur` | the cursor: newest hourly cut read, end-of-day days read, `lastReadAt`, `okAt`, skipped hours, per-day counts, vendor counts | none |
+| `prod:v1:v:j:<YYYYMMDD>` | one base64 gzip blob of the compact rows observed on that UTC day | window + 2 days (9 days) |
+| `prod:v1:v:epss`, `prod:v1:v:epss:chk` | the collector's own EPSS watch set and its check record, separate from the story keys `prod:v1:epss` | none |
+
+A regeneration reads the cursor with one command. When a newer hourly release is due, or a window day before today has no end-of-day release read yet (one per regeneration, newest day first), it reads one zip, then one MGET for the window blobs, the stored KEV record and the EPSS keys, then one SET per changed blob, per EPSS key and the cursor last. A blob is written only when its bytes changed, so a replay of the same release writes the cursor only. If any write fails, the cursor is not written and the next run reads the same release again. KEV is read from the stored record and never downloaded here. EPSS is refreshed only when its record is missing or older than 26 hours, never because new ids appeared. Collector ids never enter the SSVC lookup queue.
+
+`lastReadAt` moves only on an hourly read, so an end-of-day catch-up cannot hide a stalled hourly stream. A skipped hour is a delay, not a loss: every hourly zip is cumulative. A cut on a new UTC day records no skipped hour; the previous day stays in `missingDays` until its end-of-day release is read.
+
+Two concurrent regenerations that read different releases both end with the newest release's rows on the following read. A row's `observedAt` may then differ by one release cut between the two orders. That is accepted.
+
+### Budget re-run on the Patch Tuesday fixture
+
+`src/lib/cve/budget.test.ts` runs the real collector on the recorded 2026-12-08 records (`test/fixtures/cve/`, attribution in its README) and prints one `cve-budget` line. This fixture replaces the 2026-12-05 stand-in for the CVE side of the D-19 re-run. Locally (Node 26.3.1, Apple silicon), 2026-12-23:
+
+    cve-budget {"rows":2755,"blobBytes":356784,"responseBytes":2173771,"allRowsKeys":{"response2":2251313,"response3":2276108,"response64":3802378,"blob2":358544,"blob3":359136,"blob64":397868},"largestWrite":356784,"cmdFirst":6,"cmdReplay":3,"cpuMs":369,"statusBytes":1782,"statusBytesMax":10794,"kvMonth":69015,"bandwidthMonth":2820704000,"windowDays":7,"maxWindowDays":18}
+
+| Meter | Figure | Limit |
+|-------|--------|-------|
+| Rows for the day | 2,755 (2,752 new, 3 re-touches inside the window; 297 older re-touches are not rows) | none |
+| Day blob in Upstash | 356,784 bytes | 10,000,000 per request |
+| Day response to the browser | 2,173,771 bytes (3.80 MB if every row had 64 vendor keys) | 4,500,000 (function response) |
+| Commands, first run | 6 (2 reads, blob, EPSS record, EPSS check, cursor) | |
+| Commands, replay | 3 (2 reads, cursor) | |
+| Collector CPU, one run | 369 ms | 1,500 ms |
+| ISR writes | 0 | the edition grows only by the status object |
+| Status object | 1,782 bytes on this day, 10,794 bytes if every one of the 505 vendors had rows | 8,192 (one write unit) |
+| Commands a month | 69,015 (Phase 31's 16 per regeneration, a cursor read on each, and 750 release reads at 6) | 300,000 tripwire |
+| Bandwidth a month | 2.82 GB (Phase 31's 680 MB, then 750 reads of the 7 window blobs at the Patch Tuesday size, and 750 blob writes) | 6 GB tripwire |
+
+The CPU figure leaves out the real EPSS file scan (about 130 ms, once a day), which the test replaces with a five-row file. The status object is the one place the figure is a fixture day: a week in which most of the 505 vendors have rows passes one write unit and stays under two, which the test also asserts. The edition entry has 108 KB of headroom.
+
+### Fail-closed behaviour
+
+The collector and the day route refuse to guess. These are expected stops, not bugs:
+
+- **A stored day blob that does not parse** fails every run until the blob's 9-day TTL ends or someone deletes the key `prod:v1:v:j:<YYYYMMDD>`. Rebuilding it would drop its rows and their observed times.
+- **A day over the 8 MiB blob cap** fails (`fail "cap"`) until that day leaves the 7-day window.
+- **A day response over 4.5 MB** is answered by the day route with a 500 and `too-large`.
+
+### Window length
+
+`CVE_WINDOW_DAYS` is 7 (D-12). The bandwidth tripwire allows at most 18 days with every read at the Patch Tuesday size, so 7 is confirmed and a change needs only the constant. The commands and the response size do not depend on it: a response is one day.
 
 ## Development
 

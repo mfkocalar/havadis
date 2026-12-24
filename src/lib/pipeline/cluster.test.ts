@@ -299,10 +299,10 @@ test("D-04: the story carries the lead's placeholder importance, a null why, and
   assert.deepEqual(stories[0].cves, ["CVE-2026-20001", "CVE-2026-20002"]);
 });
 
-test("SRC-17: The Record plus Recorded Future plus an unknown outlet is 2; two rewriters is 0 and the earlier leads", () => {
+test("SRC-17: Google Project Zero plus Google Threat Intelligence plus an unknown outlet is 2; two rewriters is 0 and the earlier leads", () => {
   const mk = (source: string, h: number, sourceType: ClassifiedArticle["sourceType"] = "news") =>
     article({ title: "Quillon Verge router takeover", url: `https://${source.replace(/\W/g, "")}.test/q`, source, sourceType, publishedAt: at(h) });
-  const three = clusterStories([mk("The Record", 4), mk("Recorded Future", 3, "vendor"), mk("Totally Unknown Outlet", 2)], NOW).stories;
+  const three = clusterStories([mk("Google Project Zero", 4, "research"), mk("Google Threat Intelligence", 3, "vendor"), mk("Totally Unknown Outlet", 2)], NOW).stories;
   assert.equal(three.length, 1);
   assert.equal(three[0].independentPublishers, 2);
   const two = clusterStories([mk("Help Net Security", 2), mk("The Hacker News", 3)], NOW).stories;

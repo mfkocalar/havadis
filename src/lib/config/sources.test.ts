@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_POLL_TIER, SOURCES } from "./sources.ts";
@@ -31,8 +32,8 @@ const ALL_TIERS: SourceTier[] = [
   "Executive News",
 ];
 
-test("SOURCES has exactly 80 entries (51 - 5 D-15 removals + 22 wave A + 13 wave B - 1 D-11 removal)", () => {
-  assert.equal(SOURCES.length, 80);
+test("SOURCES has exactly 29 entries (80 before Phase 32; the 12 advisory feeds and 39 more cut by D-09)", () => {
+  assert.equal(SOURCES.length, 29);
 });
 
 test("every id is unique and matches /^[a-z0-9-]+$/", () => {
@@ -60,14 +61,22 @@ test("every name is a non-empty trimmed string", () => {
   }
 });
 
-test("every tier is a valid SourceTier, and all six tiers are represented", () => {
+// Phase 32 D-09 left no source in these two tiers (the cut news and vendor feeds carried them).
+// The tiers stay in the SourceTier union. Delete an entry here when a source carries it again.
+const EMPTY_TIERS: readonly SourceTier[] = ["Tech & General", "Executive News"];
+
+test("every tier is a valid SourceTier, and all six tiers are represented except Tech & General and Executive News (Phase 32 D-09)", () => {
   for (const source of SOURCES) {
     assert.ok(
       (ALL_TIERS as string[]).includes(source.tier),
       `${source.id}: tier "${source.tier}" is not one of the six SourceTier literals`
     );
   }
+  for (const tier of EMPTY_TIERS) {
+    assert.ok(!SOURCES.some((s) => s.tier === tier), `a source now carries tier "${tier}": delete it from EMPTY_TIERS`);
+  }
   for (const tier of ALL_TIERS) {
+    if (EMPTY_TIERS.includes(tier)) continue;
     assert.ok(
       SOURCES.some((s) => s.tier === tier),
       `no configured source carries tier "${tier}" — its badge hue would be unreachable`
@@ -78,7 +87,9 @@ test("every tier is a valid SourceTier, and all six tiers are represented", () =
 // Phase 7.1 D-23 removed nist-cybersecurity, the only government-type source;
 // the type stays because Phase 5 D-01 defines it and Phase 8's primary-source
 // rule names it. Delete the entry when a government-type source is configured again.
-const UNUSED_SOURCE_TYPES: readonly SourceType[] = ["government"];
+// Phase 32 D-09 cut the 12 advisory feeds, since CVE records replace them; the type stays
+// because the data model still names it. Delete "advisory" when an advisory-type source is configured again.
+const UNUSED_SOURCE_TYPES: readonly SourceType[] = ["government", "advisory"];
 
 test("every sourceType is a SOURCE_TYPES member, and every SOURCE_TYPES value outside UNUSED_SOURCE_TYPES is used", () => {
   for (const source of SOURCES) {
@@ -118,6 +129,21 @@ const D23_FORBIDDEN_URLS: readonly string[] = [
   "https://arstechnica.com/security/feed/",
 ];
 
+test("new and re-reviewed feeds match a dated, documented publication decision", () => {
+  const reviews = JSON.parse(readFileSync(new URL("../../../docs/source-reviews.json", import.meta.url), "utf8"));
+  for (const source of SOURCES) {
+    const review = reviews[source.id];
+    if (!review && source.addedAt < "2026-12-23" && (source.termsCheckedAt ?? "") < "2026-12-23") continue;
+    assert.ok(review, `${source.id}: record the feed review in docs/source-reviews.json`);
+    assert.equal(review.feed, source.url, source.id);
+    assert.equal(review.checkedAt, source.termsCheckedAt, source.id);
+    assert.ok(review.checkedAt >= source.addedAt, source.id);
+    assert.equal(new URL(review.evidence).protocol, "https:", source.id);
+    assert.ok(review.robots.trim() && review.terms.trim(), source.id);
+    assert.equal(review.policy, source.licencePolicy, `${source.id}: held feeds must stay inactive and publication scope must match`);
+  }
+});
+
 test("the removed-source log still lists the seven D-23 ids", () => {
   assert.deepEqual(
     [...D23_REMOVED_IDS].sort(),
@@ -136,99 +162,43 @@ test("D-23 removals stay removed and the Ars security feed is not added (Phase 7
 const EXPECTED_SOURCE_TYPE: Record<string, SourceType> = {
   krebs: "news",
   cisa: "cert",
-  "recorded-future": "vendor",
   "microsoft-security": "vendor",
   "sans-isc": "research",
   "dark-reading": "news",
-  crowdstrike: "vendor",
   "bleeping-computer": "news",
   "hacker-news": "news",
   "help-net-security": "news",
-  "techcrunch-security": "news",
-  databreaches: "news",
-  "cis-advisories": "cert",
-  "cert-cc": "cert",
-  schneier: "research",
-  reversinglabs: "vendor",
-  "computer-weekly": "news",
   "cert-eu": "cert",
   "ncsc-uk": "cert",
   // Phase 7.1 additions (SRC-06, SRC-07)
-  "paloalto-psirt": "advisory",
-  "cisco-psirt": "advisory",
-  "fortinet-psirt": "advisory",
-  "ivanti-security": "advisory",
-  "chrome-releases": "advisory",
   cccs: "cert",
-  "jpcert-en": "cert",
   unit42: "vendor",
   talos: "vendor",
   "google-threat-intel": "vendor",
   "eset-research": "vendor",
   sentinellabs: "vendor",
   "check-point-research": "vendor",
-  "proofpoint-threat-insight": "vendor",
   "dfir-report": "research",
-  "citizen-lab": "research",
   huntress: "vendor",
-  sekoia: "vendor",
-  "nviso-labs": "vendor",
   // Phase 7.1 D-22 trusted additions (SRC-08)
   "the-record": "news",
   securityweek: "news",
   "project-zero": "research",
-  "sophos-xops": "vendor",
-  "zscaler-threatlabz": "vendor",
   volexity: "vendor",
   "watchtowr-labs": "vendor",
-  "portswigger-research": "vendor",
   // Phase 24 wave A (SRC-16)
-  "aws-security-bulletins": "advisory",
-  "hkcert": "cert",
-  "zdi-advisories": "advisory",
-  "nodejs-security": "advisory",
-  "splunk-security": "advisory",
-  "jenkins-advisories": "advisory",
-  "mozilla-security-blog": "vendor",
-  "datadog-security-labs": "vendor",
-  "trail-of-bits": "research",
-  "socket": "vendor",
-  "troy-hunt": "research",
-  "risky-business": "news",
   "cyberscoop": "news",
-  "cybersecurity-dive": "news",
-  "industrial-cyber": "news",
-  "decipher": "news",
-  "bitdefender-labs": "vendor",
-  "hudson-rock": "vendor",
-  "binarly": "vendor",
   "rapid7-emergent-threats": "vendor",
-  "trustedsec": "vendor",
-  "quarkslab": "vendor",
   // Phase 24 wave B (SRC-16)
-  "cloudflare-security": "vendor",
-  "tenable-blog": "vendor",
-  "qualys": "vendor",
-  "wiz": "vendor",
-  "malwarebytes": "vendor",
-  "jfrog": "vendor",
-  "push-security": "vendor",
-  "censys": "vendor",
-  "intel-471": "vendor",
   "security-affairs": "news",
-  "gitlab-patch-releases": "advisory",
-  "siemens-productcert": "advisory",
+  // Phase 32 D-21 swap
+  "risky-business": "news",
+  greynoise: "vendor",
 };
 
 // Feeds whose live probe showed a batch-day flood and so carry maxItems (D-13).
 // Plans 07.1-03 and 07.1-06 extend this list as flood feeds are configured.
-const FLOOD_FEEDS: string[] = [
-  "paloalto-psirt", "cisco-psirt", "fortinet-psirt", "cccs", "sekoia",
-  // Phase 24 wave A (SRC-16)
-  "aws-security-bulletins", "hkcert", "zdi-advisories", "splunk-security", "cyberscoop", "industrial-cyber",
-  // Phase 24 wave B (SRC-16)
-  "tenable-blog", "wiz", "malwarebytes", "push-security", "security-affairs", "siemens-productcert",
-];
+const FLOOD_FEEDS: string[] = ["cccs", "cyberscoop", "security-affairs"];
 
 test("D-03 mapping: every source carries exactly the type the table assigns it", () => {
   assert.deepEqual(
@@ -249,10 +219,6 @@ test("D-03 mapping: every source carries exactly the type the table assigns it",
 // organisation, so they share a family (Phase 7.1 D-04, D-06; roadmap SC2).
 // Tuples are [first id, second id, family slug]; later plans append tuples.
 const FAMILY_PAIRS: readonly (readonly [string, string, string])[] = [
-  ["unit42", "paloalto-psirt", "palo-alto"],
-  ["talos", "cisco-psirt", "cisco"],
-  ["google-threat-intel", "chrome-releases", "google"],
-  ["recorded-future", "the-record", "recorded-future"],
   ["google-threat-intel", "project-zero", "google"],
 ];
 
@@ -391,7 +357,6 @@ test("a Phase 24 source sets maxBodyBytes up to exactly 4 MiB and polls at P2 or
 // Phase 24 D-06: the content-type opt-ins, pinned to exactly their users.
 const EXPECTED_CONTENT_TYPES: Record<string, "html" | "octet-stream"> = {
   krebs: "html",
-  "siemens-productcert": "octet-stream",
 };
 
 test("exactly the pinned sources set allowContentType, each to its pinned value (D-06)", () => {
@@ -430,18 +395,6 @@ const TITLE_INCLUDE_CASES: Record<string, { keep: string[]; drop: string[] }> = 
       "Introducing ITDR Lookback: Find Out Who Was in Your Microsoft 365 Tenant Before You Were",
     ],
   },
-  sekoia: {
-    keep: [
-      "PHP2Shell Was Exploited Before the Patch",
-      "Sekoia Honeypot Captures an Attack on GenAI Infrastructure",
-      "Gotta Breach 'Em All! The Journey Of ShinyHunters",
-    ],
-    drop: [
-      "The Future Of The SOC Is Deployment Freedom",
-      "Self-Hosted SOC Platforms Can Keep Pace With Modern Threats",
-      "ISOC, AI Agents, And The New Shape Of Security Operations",
-    ],
-  },
   "eset-research": {
     keep: [
       "Amatera: How the prolific infostealer works and spreads",
@@ -452,151 +405,6 @@ const TITLE_INCLUDE_CASES: Record<string, { keep: string[]; drop: string[] }> = 
       "This month in security with Tony Anscombe – October 2026 edition",
       "Lessons from Cybersecurity Black Week",
       "Is the ad a scam? How to tell before you click",
-    ],
-  },
-  // Phase 24 wave A (SRC-16), probe sample of 2026-12-01
-  socket: {
-    keep: [
-      "Risky Biz Podcast: Eliminating Vulnerabilities Without Upgrading Dependencies",
-      "13 Malicious NuGet Packages Target .NET Developers With Fake Job Assessments",
-      "Optimizely Supply Chain Attack Distributes Malware Across Global Brands",
-    ],
-    drop: [
-      "Introducing Function-Level Reachability for Rust",
-      "Introducing Socket Calm: A Syntax Highlighting Theme for VS Code, Vim, and Neovim",
-      "Socket Firewall Protection for VS Code and Open VSX Extensions Is Now Generally Available",
-    ],
-  },
-  "troy-hunt": {
-    keep: [
-      "Weekly Update 532: The HIBP CLI, MZK9-GH0, AI Breach Disclosure Analysis",
-      "Here's Why Data Breach Disclosure is so Hard: Lessons from Hundreds of Emails with Hacked Companies",
-      "Weekly Update 525: AI Data Breach Hyperbole",
-    ],
-    drop: [
-      "Weekly Update 524: Live From Copenhagen",
-      "Weekly Update 523: Live From a Norwegian Fjord",
-      "Finally, Payment by Bank Transfer Comes to Have I Been Pwned",
-    ],
-  },
-  "industrial-cyber": {
-    keep: [
-      "Peninsula Energy cyber incident disrupts Wyoming uranium operations as Osaki Electric prepares staged production restart",
-      "ARTEX AI framework automates cyberattacks from reconnaissance to privileged access, Microsoft warns",
-      "Booba ransomware spreads from US water treatment plant to local government network, exposing IT/OT network security gap",
-    ],
-    drop: [
-      "ThreatLocker secures FedRAMP Moderate certification for zero trust platform targeting federal agencies",
-      "Waterfall, Cloudcomputing and MSF join forces to protect European industrial and critical infrastructure",
-      "Marlink names Greg Hyttenrauch CEO, with Erik Ceuppens becoming Chairman of the Board",
-    ],
-  },
-  binarly: {
-    keep: [
-      "Pre-Auth RCE in Zyxel GS1900 Exploited in the Wild as a Zero-Day",
-      "Hidden beneFITs: Bypassing Signature Verification in U-Boot SPL",
-      "Binarly Risk Score: A New Approach to Vulnerability Prioritization",
-    ],
-    drop: [
-      "Binarly Transparency Platform v2.8 Features Advanced Image Diffing",
-      "Binarly Transparency Platform: A Next-Generation Approach to Reachability Analysis",
-      "Cryptographic Algorithms Identification in Java Bytecode",
-    ],
-  },
-  trustedsec: {
-    keep: [
-      "FastX in a Box: Using Docker to Find Where a Pre-Auth RCE Lived (and How It Died)",
-      "Hacking the My Arcade Contra Pocket Player - Part II",
-    ],
-    drop: [
-      "CUI and Export Controls",
-      "Trimarc, 18 Months Later at TrustedSec",
-      "Accuracy Through Volume of Fire",
-    ],
-  },
-  // Phase 24 wave B (SRC-16), titles copied verbatim from the Vercel sample of 2026-12-01
-  "cloudflare-security": {
-    keep: [
-      "How Cloudflare WAF protects against ruby2shell (CVE-2026-132825)",
-      "nginx2root: Five new nginx vulnerabilities, and how Cloudflare protects origins from the worst of them",
-      "8 eMudhra certificates are compromised. Here's what you need to know",
-    ],
-    drop: [
-      "The post-quantum future of web privacy",
-      "Quad9’s withdrawal from France: A canary in the coal mine",
-      "Localizing compliance at scale: Achieving South Korea’s ISMS certification",
-    ],
-  },
-  "tenable-blog": {
-    keep: [
-      "NGINX2Root (CVE-2026-123007): Frequently asked questions about five critical NGINX vulnerabilities",
-      "Java4Shell (CVE-2026-114938): Frequently asked questions about OpenJDK remote code execution vulnerability",
-      "Microsoft’s November 2026 Patch Tuesday addresses 1093 CVEs (CVE-2026-124194)",
-    ],
-    drop: [
-      "How to turn legacy remediation playbooks into AI agents and share them with everyone",
-      "Identity context is essential for exposure management: Tenable One adds ways to bring in identity security data",
-      "Fix Tenable One findings where developers work: Tenable and OpenAI Daybreak Defense Factory",
-    ],
-  },
-  wiz: {
-    keep: [
-      "phpAfterShell and Critical PHP RCE Vulnerabilities: Everything You Need To Know",
-      "LiteLLM Compromised, Steals Credentials",
-      "Critical RCE Vulnerability in Apache HTTP Server: Everything You Need To Know",
-    ],
-    drop: [
-      "Wiz Green Agent is now generally available: Remediate risks at AI speed",
-      "Introducing the Wiz AI Security Agent",
-      "Wiz and ISMAP: Building the Foundation for Japan's Public Sector",
-    ],
-  },
-  malwarebytes: {
-    keep: [
-      "Drupal sites are being hijacked, and a follow-up flaw is already under attack",
-      "Malware steals Gmail messages using a fake Google Sheets extension",
-      "FBI crime database reportedly hacked",
-    ],
-    drop: [
-      "Meta says its glasses hide faces. Privacy groups say otherwise",
-      "Why New York is banning AI chatbot toys",
-      "Missing teen rescued after finding help through Among Us chat",
-    ],
-  },
-  "push-security": {
-    keep: [
-      "Meet the GoodGuys: Fake expert interview and webinar invitations that phish Google and Okta accounts",
-      "Analyzing the latest AI-themed malware delivery attacks",
-      "LLMShare: how attackers are turning AI chatbot pages into malware delivery platforms",
-    ],
-    drop: [
-      "Product release: September 2026",
-      "What is shadow IT? Definition, examples, risks, and how to manage it",
-      "Why you can't control AI without being in the browser",
-    ],
-  },
-  censys: {
-    keep: [
-      "nginx2root: A simple test for the HTTP/2 flaw and three use-after-free reproductions",
-      "MCH and Caishen: supply chain poisoning pushes iOS exploits",
-      "What Refrigerator Hacks Reveal About ICS Exposure",
-    ],
-    drop: [
-      "An AI SOC Is Only as Good as Its Context Layer",
-      "ARTEX: Agentic Asbestos",
-      "Introducing Censys Starter Subscriptions",
-    ],
-  },
-  "intel-471": {
-    keep: [
-      "Gentlemen Ransomware",
-      "Scattered Spider duo sentenced to prison over TfL hack",
-      "CVE-2026-20127: Critical Cisco SD-WAN vulnerability exploited in wild",
-    ],
-    drop: [
-      "Meet Agent471: AI That Gives Your Security Team Time Back",
-      "What to ask before you buy an AI agent for threat intelligence",
-      "Making the Business Case for Your CTI Budget",
     ],
   },
 };
@@ -683,7 +491,7 @@ test("every titleExclude drops its sample titles and keeps its other sample titl
 
 const POLL_TIERS: readonly PollTier[] = ["P0", "P1", "P2", "P3"];
 const PROTOCOLS: readonly FeedProtocol[] = ["rss", "atom", "rdf"];
-const LICENCE_POLICIES: readonly LicencePolicy[] = ["snippet-and-link"];
+const LICENCE_POLICIES: readonly LicencePolicy[] = ["snippet-and-link", "title-and-link"];
 const PRIORITY_RULE: Record<SourceType, number> = {
   advisory: 1,
   cert: 1,
@@ -814,9 +622,9 @@ test("every source added from 2026-12-01 carries a real termsCheckedAt on or aft
   }
 });
 
-test("the removed-source log has 13 entries and the gap list 19, with ids unique across both and SOURCES", () => {
-  assert.equal(REMOVED_SOURCES.length, 13);
-  assert.equal(COVERAGE_GAPS.length, 19);
+test("the removed-source log has 66 entries (13 before Phase 32, plus the 51 cut, Citizen Lab and VulnCheck) and the gap list 22 (19 before Phase 32, plus its two accepted CVE gaps and Shadowserver), with ids unique across both and SOURCES", () => {
+  assert.equal(REMOVED_SOURCES.length, 66);
+  assert.equal(COVERAGE_GAPS.length, 22);
   const ids = [...SOURCES.map((s) => s.id), ...REMOVED_SOURCES.map((r) => r.id), ...COVERAGE_GAPS.map((g) => g.id)];
   assert.equal(new Set(ids).size, ids.length, "a log id equals a live source id or another log id");
   for (const removed of REMOVED_SOURCES) {
@@ -837,10 +645,10 @@ test("every removed reason and gap label is non-empty and at most 110 code point
   for (const removed of REMOVED_SOURCES) assert.ok(removed.name.trim().length > 0, `${removed.id}: name`);
 });
 
-test("GAP_REASON_LABEL has exactly the seven reason codes, and every gap uses one", () => {
+test("GAP_REASON_LABEL has exactly the eight reason codes, and every gap uses one", () => {
   assert.deepEqual(
     Object.keys(GAP_REASON_LABEL).sort(),
-    ["format-only", "mixed-feed", "no-feed", "non-english", "not-permitted", "unreachable", "volume"]
+    ["format-only", "mixed-feed", "no-feed", "non-english", "not-in-cve", "not-permitted", "unreachable", "volume"]
   );
   for (const gap of COVERAGE_GAPS) {
     assert.ok(gap.reason in GAP_REASON_LABEL, `${gap.id}: reason "${gap.reason}" has no label`);
@@ -928,7 +736,7 @@ test("the D-05 cuts are gaps: elastic-security-labs volume, wired-security and r
 
 test("every wave B addition carries Phase 24 metadata (D-02, D-04, D-08)", () => {
   const added = SOURCES.filter((s) => WAVE_B_IDS.includes(s.id));
-  assert.equal(added.length, 12, "13 wave B candidates were added, 1 removed at the closing look (D-11)");
+  assert.equal(added.length, 1, "13 wave B candidates were added, 1 removed at the closing look (D-11), and Phase 32 D-09 cut all but security-affairs");
   for (const source of added) {
     assert.ok(needsTerms(source), `${source.id}: addedAt ${source.addedAt} must be on or after ${TERMS_FROM}`);
     assert.equal(typeof source.termsCheckedAt, "string", `${source.id}: termsCheckedAt`);
@@ -954,28 +762,11 @@ const tierRank = (tier: PollTier): number => POLL_TIERS.indexOf(tier);
 // one tier at a gap of 7 days or more and two at 28 or more, never below P3.
 // Probe evidence is gitignored; this table pins the outcome against silent drift.
 const EXPECTED_DEMOTIONS: Record<string, { to: PollTier; gapDays: number } | { to: PollTier; bodyMB: number }> = {
-  "fortinet-psirt": { to: "P1", gapDays: 7.5 },
-  "ivanti-security": { to: "P2", gapDays: 28 },
-  "jpcert-en": { to: "P2", gapDays: 28 },
   sentinellabs: { to: "P3", gapDays: 8 },
-  "proofpoint-threat-insight": { to: "P3", gapDays: 13 },
   "dfir-report": { to: "P3", gapDays: 49 },
-  "nviso-labs": { to: "P3", gapDays: 43.5 },
   "project-zero": { to: "P3", gapDays: 17 },
   volexity: { to: "P3", gapDays: 22 },
   "watchtowr-labs": { to: "P3", gapDays: 7 },
-  "portswigger-research": { to: "P3", gapDays: 13 },
-  // Phase 24 wave A (SRC-16), probe 2026-12-01
-  "nodejs-security": { to: "P2", gapDays: 47 },
-  "splunk-security": { to: "P1", gapDays: 7 },
-  "jenkins-advisories": { to: "P2", gapDays: 28 },
-  "mozilla-security-blog": { to: "P3", gapDays: 61.5 },
-  "bitdefender-labs": { to: "P3", gapDays: 7.5 },
-  "binarly": { to: "P3", gapDays: 16.5 },
-  // Phase 24 wave B (SRC-16), probe 2026-12-01
-  "intel-471": { to: "P3", gapDays: 7 },
-  "gitlab-patch-releases": { to: "P2", bodyMB: 1.8 },
-  "siemens-productcert": { to: "P2", bodyMB: 2.1 },
 };
 const DEMOTED_REASON = /^Demoted from (P[0-3]): median gap about (\d+(?:\.\d+)?) days \(probe (\d{4}-\d{2}-\d{2})\)$/;
 // Phase 24 D-06: a big body demotes a source to P2 whatever its gap.
@@ -1044,4 +835,19 @@ test("the demoted sources are exactly the probe-measured ones, each at its expec
       assert.equal(Number(DEMOTED_REASON.exec(source.pollTierReason)?.[2]), expected.gapDays, `${source.id}: gap in reason`);
     }
   }
+});
+
+test("29 feeds after terms review: Risky Business replaces VulnCheck and keeps the sponsored filter", () => {
+  const count = (types: SourceType[]) => SOURCES.filter((s) => types.includes(s.sourceType)).length;
+  assert.deepEqual([count(["news"]), count(["cert"]), count(["vendor", "research"])], [10, 4, 15]);
+  assert.ok(!SOURCES.some((s) => s.id === "vulncheck" || /(^|\.)vulncheck\.com$/.test(new URL(s.url).hostname)));
+  assert.match(REMOVED_SOURCES.find((r) => r.id === "vulncheck")!.reason, /terms/);
+  const risky = SOURCES.find((s) => s.id === "risky-business")!;
+  assert.equal(risky.url, "https://risky.biz/feeds/risky-business-news/");
+  assert.equal(risky.licencePolicy, "title-and-link");
+  assert.ok(risky.titleExclude?.test("Sponsored: Example"));
+  assert.ok(SOURCES.some((s) => s.id === "greynoise"));
+  assert.match(REMOVED_SOURCES.find((r) => r.id === "citizen-lab")!.reason, /GreyNoise/);
+  assert.equal(COVERAGE_GAPS.find((g) => g.id === "shadowserver")?.reason, "no-feed");
+  assert.ok(SOURCES.some((s) => s.id === "dfir-report"), "dfir-report stays: no third candidate passed");
 });

@@ -12,7 +12,7 @@ Security analysts, vulnerability managers, CERT and SOC staff, and security lead
 
 ## Product Purpose
 
-Havadis groups reports from 80 curated cybersecurity feeds into a daily security newspaper. The news list answers “What just happened?” The lead story and briefing answer “What should I investigate first?” A reader should be able to identify a critical story, see why it matters and find the publisher without creating an account.
+Havadis groups reports from 29 curated cybersecurity feeds into a daily security newspaper. The news list answers “What just happened?” The lead story and briefing answer “What should I investigate first?” A reader should be able to identify a critical story, see why it matters and find the publisher without creating an account.
 
 ## Positioning
 
@@ -31,7 +31,7 @@ Source health states on the sources page: Healthy, Quiet (nothing new for longer
 - **First visit.** Security News opens in News view, newest first. The desktop lead follows the highest priority story. What Changed saves a baseline when the page is visible.
 - **Morning triage.** Morning Briefing selects up to five unread stories. Critical takes precedence, then selected topics or matching vendor sources, then priority. Marking any member read affects the cluster.
 - **Returning during the day.** What Changed compares the current edition with the last distinct edition seen in this browser. A familiar cluster member identifies a continuing story. The panel shows new stories and changes in either direction, sorted by publication time. It does not report removed stories or text-only edits.
-- **Vendor monitoring.** Vendor Advisories lists first-party bulletins before news clustering, newest first. A reader can search vendors, follow them and review their bulletins. The Advisories topic in Security News remains a separate classification.
+- **Vendor monitoring.** Vendor Advisories lists CVE records read hourly from the public CVE List, mapped to vendor keys (the table is in `src/lib/cve/vendors.ts`), newest first, with same-day bulk groups. A reader can search vendors, follow them, filter the list and review each record. The Advisories topic in Security News remains a separate classification.
 - **Research.** Search across headlines, sources and CVEs, save up to five queries, or open a three-day or seven-day archive. Outbound RSS and JSON feeds cover the current edition, individual topics and priority bands.
 
 ## Capabilities and Constraints
@@ -53,7 +53,7 @@ Havadis counts page views with Vercel Web Analytics, which uses no third-party c
 
 ## Evidence on Hand
 
-Live feed data from the 80 sources, CISA KEV catalogue and FIRST EPSS. No testimonials, user counts or press; do not invent them.
+Live feed data from the 29 sources, CISA KEV catalogue and FIRST EPSS. No testimonials, user counts or press; do not invent them.
 
 ## Product Principles
 

@@ -34,7 +34,8 @@ const MAX_REDIRECTS = 5;
 
 export async function fetchWithValidatedRedirect(
   startUrl: string,
-  init: RequestInit & { next?: { revalidate?: number } } = {}
+  init: RequestInit & { next?: { revalidate?: number } } = {},
+  opts: { allowedRedirectHosts?: readonly string[] } = {}
 ): Promise<Response> {
   let currentUrl = new URL(startUrl);
   const originalHost = currentUrl.host;
@@ -89,8 +90,9 @@ export async function fetchWithValidatedRedirect(
         // Exact string equality on `host` (carries the port too) is
         // deliberate: a suffix, substring, or pattern-based comparison
         // would wrongly accept sub.krebsonsecurity.com or
-        // krebsonsecurity.com.example.net as "matching".
-        if (target.host !== originalHost) {
+        // krebsonsecurity.com.example.net as "matching". The opt-in
+        // allowlist is compared the same way: exact host strings only.
+        if (target.host !== originalHost && !opts.allowedRedirectHosts?.includes(target.host)) {
           throw new Error(
             `Rejected redirect: host mismatch (${target.host} !== ${originalHost})`
           );

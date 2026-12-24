@@ -1289,6 +1289,76 @@ async function runConfig(browser, cfg, ctxExtra = {}) {
 }
 
 /**
+ * cve-wrap (UI-SPEC backstop): with every group opened, no row, group or group header on /advisories is wider than its box,
+ * so a long vendor, version summary or signal tag wraps instead of scrolling or clipping. Run at 360 px and at 320 px with 200 % zoom.
+ */
+async function cveWrap(page, width) {
+  await page.goto(new URL("/advisories", BASE_URL).href, { waitUntil: "networkidle" });
+  await page.getByText("Loading CVEs…").waitFor({ state: "detached", timeout: 15000 });
+  for (const button of await page.locator("#vendor-results button[aria-controls]").all()) {
+    if (/^Show \d+ more/.test((await button.textContent()) ?? "")) await button.click();
+  }
+  const r = await page.evaluate(() => {
+    // Rows below the fold skip layout (content-visibility), so make them measurable first.
+    for (const el of document.querySelectorAll("[data-cve-row]")) el.style.contentVisibility = "visible";
+    const clipped = (el) => el.scrollWidth > el.clientWidth + 1;
+    const lis = [...document.querySelectorAll("#vendor-results li")].filter(clipped);
+    const heads = [...document.querySelectorAll("#vendor-results [data-bulk-group] > h3")].filter((h) => clipped(h) || [...h.children].some(clipped));
+    return { rows: document.querySelectorAll("[data-cve-row]").length, lis: lis.length, heads: heads.length, sw: document.documentElement.scrollWidth };
+  });
+  if (r.rows < 10) return `only ${r.rows} rows rendered`;
+  if (r.lis > 0 || r.heads > 0) return `${r.lis} row(s) and ${r.heads} group header(s) are wider than their box`;
+  return r.sw <= width ? null : `scrollWidth ${r.sw} > ${width}`;
+}
+
+/**
+ * pt-groups (CVE-08, ADV-05, T-32-30) on the patch-tuesday build: the Microsoft group has a header, the DOM holds far fewer
+ * rows than the day, "Show N more" adds exactly N rows (none of them KEV listed) and "Show fewer" removes them, and below
+ * 768 px the selection and results anchors still work.
+ */
+async function ptGroups(page, width) {
+  await page.goto(new URL("/advisories", BASE_URL).href, { waitUntil: "networkidle" });
+  await page.getByText("Loading CVEs…").waitFor({ state: "detached", timeout: 15000 });
+  const rowCount = () => page.locator("[data-cve-row]").count();
+  const dayTotal = await page.locator("#vendor-results h2").first().evaluate((h) => Number((h.lastElementChild.textContent.match(/^(\d+) CVEs?$/) ?? [])[1]));
+  const group = page.locator('[data-bulk-group="microsoft"]');
+  if (!(await group.locator("h3").isVisible())) return "the Microsoft group header is not visible";
+  const before = await rowCount();
+  if (!(Number.isFinite(dayTotal) && before < dayTotal / 2)) return `${before} rows in the DOM for a day of ${dayTotal}`;
+  const restLists = await page.locator("[data-bulk-group] > ul[id]").evaluateAll((uls) => uls.map((ul) => ul.children.length));
+  if (restLists.length === 0 || restLists.some((n) => n !== 0)) return "a group's rest list holds rows before it is opened";
+  const kevShown = await page.locator("[data-cve-row]", { hasText: "Exploited" }).count();
+  if (kevShown < 3) return `${kevShown} KEV-listed rows shown, expected the three Microsoft ones`;
+  const more = group.getByRole("button", { name: /^Show \d+ more Microsoft CVEs$/ });
+  const n = Number(((await more.getAttribute("aria-label")) ?? "").match(/\d+/)?.[0]);
+  await more.click();
+  const after = await rowCount();
+  if (after - before !== n) return `Show ${n} more added ${after - before} rows`;
+  const rest = await group.locator(":scope > ul[id]").evaluate((ul) => [...ul.children].filter((li) => li.textContent.includes("Exploited")).length);
+  if (rest !== 0) return `${rest} KEV-listed row(s) in the rest list`;
+  await group.getByRole("button", { name: "Show fewer", exact: true }).click();
+  if ((await rowCount()) !== before) return "Show fewer did not remove the rest rows";
+  if (width < 768) {
+    await page.getByText("Choose vendors", { exact: true }).click();
+    if (!(await page.locator("#vendor-selection").isVisible())) return "Choose vendors did not reach the selection";
+    await page.getByText("View results", { exact: true }).click();
+    if (!(await page.locator("#vendor-results").isVisible())) return "View results did not reach the results";
+  }
+  return null;
+}
+
+/** UI-SPEC backstop at 200 % zoom: /advisories at 320 x 640 CSS px, device scale 2. */
+async function runAdvisoryReflowPass(browser) {
+  const context = await newPassContext(browser, { viewport: { width: 320, height: 640 }, deviceScaleFactor: 2 });
+  try {
+    const page = await context.newPage();
+    await check("reflow-320", "cve-wrap", () => cveWrap(page, 320));
+  } finally {
+    await context.close();
+  }
+}
+
+/**
  * Shell-page pass (D-07, UI-SPEC "Tap targets"): /about, /feeds and one
  * unknown URL at every width. The unknown URL must answer 404; only its own
  * document-404 console line is tolerated, never any other console error.
@@ -1356,10 +1426,115 @@ async function runShellPage(browser, cfg, shell) {
     return r.spread <= 4 ? null : `wordmark and nav links are not on one row (centres differ by ${r.spread}px)`;
   });
   if (shell.path === "/advisories") {
+    // Rows load in the browser from /advisories/cves/<day> (D-23), so wait for the loading line to go before counting them.
+    // Runs before vendor-selection, which leaves "My vendors" empty. The empty variant has no records: no row is the pass.
+    await check(label, "cve-rows", async () => {
+      await page.getByText("Loading CVEs…").waitFor({ state: "detached", timeout: 15000 });
+      const r = await page.evaluate(() => ({
+        sw: document.documentElement.scrollWidth,
+        rows: [...document.querySelectorAll("main li")].filter((li) =>
+          [...li.querySelectorAll("a")].some(
+            (a) => a.href.startsWith("https://www.cve.org/CVERecord?id=") && /^CVE-\d{4}-\d{4,}$/.test(a.textContent.trim()),
+          ),
+        ).length,
+      }));
+      if (VARIANT === "empty") return r.rows === 0 ? null : `${r.rows} rows rendered in the empty variant`;
+      if (r.rows === 0) return "no row with a cve.org link rendered";
+      return r.sw <= width ? null : `scrollWidth ${r.sw} > device width ${width}`;
+    });
+    // ADV-02: a filter changes, survives a reload and resets, at every width. Below 768 px the groups sit behind the "Filters" button.
+    if (VARIANT === "empty") skip(label, "advisory-filters", "empty variant: no rows to filter");
+    else {
+      await check(label, "advisory-filters", async () => {
+        const kev = page.getByRole("button", { name: "KEV listed", exact: true });
+        const reset = page.getByRole("button", { name: "Reset filters", exact: true });
+        const openFilters = async () => {
+          if (width < 768) await page.getByRole("button", { name: /^Filters( \(\d+\))?$/ }).click();
+        };
+        await openFilters();
+        await kev.click();
+        if ((await kev.getAttribute("aria-pressed")) !== "true") return "KEV listed is not pressed after a click";
+        await page.reload({ waitUntil: "networkidle" });
+        await openFilters();
+        if ((await kev.getAttribute("aria-pressed")) !== "true") return "KEV listed was lost after reload";
+        await page.locator("#vendor-results", { hasText: "Filters: KEV listed" }).waitFor({ timeout: 10000 });
+        // The count line is the only live region of the results (UI-SPEC), so the filter line is plain text beside it.
+        const live = await page.locator("#vendor-results [role=status]").count();
+        if (live !== 1) return `${live} live regions in the results, expected only the count line`;
+        await reset.click();
+        // Reset hides itself, so focus must have moved to a filter control instead of falling to body.
+        const focusKept = await page.evaluate(() => document.activeElement?.closest("#advisory-filters") !== null && document.activeElement !== document.body);
+        if (!focusKept) return "focus was lost after Reset filters";
+        if ((await kev.getAttribute("aria-pressed")) !== "false") return "KEV listed is still pressed after Reset filters";
+        return (await reset.isVisible()) ? "Reset filters is still visible with every filter at its default" : null;
+      });
+    }
+    // ADV-01, MAP-01: selector order and counts, then the filtered-empty and selection-empty states. Honest in the outage variant too.
+    if (VARIANT === "empty") skip(label, "advisory-states", "empty variant: no rows");
+    else if (VARIANT === "patch-tuesday") skip(label, "advisory-states", "patch-tuesday variant: today's rows are real records, so the fixed counts are checked on the default build");
+    else {
+      await check(label, "advisory-states", async () => {
+        const load = async (vendors, filters) => {
+          await page.evaluate(([v, f]) => {
+            window.localStorage.setItem("havadis:vendors:v1", JSON.stringify(v));
+            window.localStorage.setItem("havadis:advisory-filters:v1", JSON.stringify(f));
+          }, [vendors, filters]);
+          await page.reload({ waitUntil: "networkidle" });
+          await page.getByText("Loading CVEs…").waitFor({ state: "detached", timeout: 15000 });
+        };
+        const options = () =>
+          page.evaluate(() => [...document.querySelectorAll("#vendor-list label")].map((l) => {
+            const spans = l.querySelectorAll("span");
+            return { name: spans[0].textContent, count: spans[1].textContent, enabled: !l.querySelector("input").disabled };
+          }));
+        const DEFAULTS = { window: 7, cvss: "any", kev: false, epss: "any", own: false };
+        await load([], DEFAULTS);
+        const all = await options();
+        if (all.length < 3 || all[all.length - 1].name !== "Unmapped vendors" || all[all.length - 1].count !== "2") return `selector order or Unmapped count wrong: ${JSON.stringify(all.slice(-2))}`;
+        const counts = all.slice(0, -1).map((o) => Number(o.count));
+        if (counts.some((n, i) => i > 0 && n > counts[i - 1])) return `selector counts are not in descending order: ${counts.join(",")}`;
+        if (!(await page.locator("#vendor-list").evaluate((el) => el.tabIndex === 0 && el.getAttribute("aria-label") === "Vendor list"))) return "#vendor-list is not a focusable, labelled list";
+        // KEV on: Cisco has no KEV row, so it reads 0 and stays selectable; the filtered-empty state offers Reset filters.
+        await load(["cisco"], { ...DEFAULTS, kev: true });
+        const cisco = (await options()).find((o) => o.name === "Cisco");
+        if (cisco === undefined || cisco.count !== "0" || !cisco.enabled) return `Cisco under the KEV filter: ${JSON.stringify(cisco)}`;
+        if (!(await page.getByRole("heading", { name: "No CVEs match these filters" }).isVisible())) return "the filtered-empty heading is missing";
+        if (!(await page.getByText("Widen the date range or reset the filters.").isVisible())) return "the filtered-empty body is missing";
+        await page.getByRole("button", { name: "Reset filters", exact: true }).last().click();
+        await page.getByRole("heading", { name: "No CVEs match these filters" }).waitFor({ state: "detached", timeout: 5000 });
+        // The empty-state Reset unmounts with the heading; focus lands on the first filter control, or on "Filters" while the groups are collapsed.
+        const landed = await page.evaluate(() => document.activeElement?.id === "advisory-filters-toggle" || document.activeElement?.closest("#advisory-filters") != null);
+        if (!landed) return "focus was lost after the empty-state Reset filters";
+        // A selection with no record at all.
+        await load(["zzz-unknown"], DEFAULTS);
+        const text = await page.locator("#vendor-results").innerText();
+        const want = VARIANT === "outage"
+          ? "No CVEs from these vendors in this edition. The CVE List may not be fully read yet; see the data status notice above."
+          : "No CVEs from these vendors in the last 7 days.";
+        if (!text.includes(want)) return `selection-empty copy missing: ${text.slice(0, 200)}`;
+        if (/no new cves/i.test(text)) return "an empty state says 'no new CVEs'";
+        const raw = (await options()).find((o) => o.name === "zzz-unknown");
+        await page.evaluate(() => {
+          window.localStorage.removeItem("havadis:vendors:v1");
+          window.localStorage.removeItem("havadis:advisory-filters:v1");
+        });
+        // The page holds the saved choices in memory, so reload to leave the next check a clean page.
+        await page.reload({ waitUntil: "networkidle" });
+        return raw !== undefined && raw.count === "0" ? null : "a saved key with no vendor is not listed by its raw key at 0";
+      });
+    }
     await check(label, "vendor-selection", async () => {
       if (width < 768) await page.getByText("Choose vendors", { exact: true }).click();
       const search = page.getByRole("searchbox");
       await search.fill("PANW");
+      // The empty window lists no vendor (ADV-01 builds the list from the data), so nothing can be picked.
+      if (VARIANT === "empty") {
+        if (!(await page.getByText("No supported vendor matches.").isVisible())) return "PANW should match no vendor in the empty window";
+        if (width < 768) await page.getByText("View results", { exact: true }).click();
+        await page.getByRole("button", { name: /^My vendors/ }).click();
+        return (await page.getByText("Choose a vendor to see its advisories.").isVisible())
+          ? null : "My vendors without a selection should prompt for one";
+      }
       await page.getByLabel("Palo Alto Networks").check();
       if (width < 768) await page.getByText("View results", { exact: true }).click();
       await page.reload({ waitUntil: "networkidle" });
@@ -1367,9 +1542,61 @@ async function runShellPage(browser, cfg, shell) {
       if (!(await mine.isVisible())) return "saved vendor selection was lost after reload";
       if (width < 768) await page.getByText("Choose vendors", { exact: true }).click();
       await page.getByText("Clear selection", { exact: true }).click();
-      return await page.getByText("Choose a vendor to see its advisories.").isVisible()
-        ? null : "clearing My vendors should prompt for a selection";
+      if (!(await page.getByText("Choose a vendor to see its advisories.").isVisible())) return "clearing My vendors should prompt for a selection";
+      // MAP-03: a browser that saved the nine legacy ids opens on them as vendor keys, with no prompt and no migration (D-11).
+      const legacy = [["cisco", "Cisco"], ["fortinet", "Fortinet"], ["paloalto", "Palo Alto Networks"], ["ivanti", "Ivanti"], ["aws", "AWS"], ["jenkins", "Jenkins"], ["nodejs", "Node.js"], ["siemens", "Siemens"], ["splunk", "Splunk"]];
+      await page.evaluate((ids) => window.localStorage.setItem("havadis:vendors:v1", JSON.stringify(ids)), legacy.map(([id]) => id));
+      await page.reload({ waitUntil: "networkidle" });
+      if (!(await page.getByRole("button", { name: "My vendors (9)", pressed: true }).isVisible())) return "the nine legacy vendor ids did not open on My vendors (9)";
+      if (width < 768) await page.getByText("Choose vendors", { exact: true }).click();
+      for (const [, name] of legacy) {
+        // The label's name is the vendor name followed by its count.
+        const labelRe = new RegExp(`^${RegExp.escape(name)}\\s*(\\d+)?$`);
+        if (!(await page.getByLabel(labelRe).isChecked())) return `legacy vendor ${name} is not ticked`;
+      }
+      await page.evaluate(() => window.localStorage.removeItem("havadis:vendors:v1"));
+      return null;
     });
+    // Roadmap amendment: one CVE naming two vendors is one row under A, B or both, counted once under each, and the
+    // secondary vendor's view says why it matched. The fixture's joint rows are CVE-2099-23000 (Microsoft, Palo Alto Networks)
+    // and CVE-2099-23001 (the same pair the other way round).
+    if (VARIANT === "") {
+      await check(label, "joint-cve", async () => {
+        const rowsFor = async (keys) => {
+          await page.evaluate((ids) => window.localStorage.setItem("havadis:vendors:v1", JSON.stringify(ids)), keys);
+          await page.reload({ waitUntil: "networkidle" });
+          await page.getByText("Loading CVEs…").waitFor({ state: "detached", timeout: 15000 });
+          return page.evaluate(() => ({
+            ids: [...document.querySelectorAll("[data-cve-row]")].map((li) => li.getAttribute("data-cve-row")),
+            reasons: [...document.querySelectorAll("[data-cve-row]")].filter((li) => li.querySelector("[data-match-reason]")).map((li) => li.getAttribute("data-cve-row")),
+          }));
+        };
+        const J = ["CVE-2099-23000", "CVE-2099-23001"];
+        const once = (r, id) => r.ids.filter((x) => x === id).length === 1;
+        const a = await rowsFor(["microsoft"]);
+        const b = await rowsFor(["paloalto"]);
+        const both = await rowsFor(["microsoft", "paloalto"]);
+        await page.evaluate(() => window.localStorage.removeItem("havadis:vendors:v1"));
+        for (const [name, r] of [["Microsoft", a], ["Palo Alto Networks", b], ["both", both]]) {
+          if (!J.every((id) => once(r, id))) return `a joint CVE is not listed exactly once under ${name}`;
+        }
+        // Each joint CVE gives a reason only under the vendor that is not its grouping vendor.
+        if (!(a.reasons.length === 1 && a.reasons[0] === "CVE-2099-23001")) return `Microsoft view reasons: ${a.reasons.join(",")}`;
+        if (!(b.reasons.length === 1 && b.reasons[0] === "CVE-2099-23000")) return `Palo Alto Networks view reasons: ${b.reasons.join(",")}`;
+        return both.reasons.length === 0 ? null : `both selected still shows a match reason: ${both.reasons.join(",")}`;
+      });
+    }
+  }
+  if (shell.path === "/advisories") {
+    if (VARIANT === "" && width === 360) await check(label, "cve-wrap", () => cveWrap(page, width));
+    if (VARIANT === "" && width === 360) await check(label, "failed-cve-day", async () => {
+      // An invalid day payload exercises the failure path without a synthetic HTTP error in the browser console.
+      await page.route("**/advisories/cves/*", (route) => route.fulfill({ json: {} }), { times: 1 });
+      await page.reload({ waitUntil: "networkidle" });
+      const notice = page.locator('section[aria-label="Data status"] li').filter({ hasText: "could not be loaded" });
+      return (await notice.count()) === 1 ? null : "a failed CVE day must appear once in Data status";
+    });
+    if (VARIANT === "patch-tuesday" && (width === 360 || width === 1280)) await check(label, "pt-groups", () => ptGroups(page, width));
   }
   if (shell.path === "/sources") {
     await check(label, "sources-row-layout", async () => {
@@ -1676,6 +1903,7 @@ try {
       await runForcedColorsPass(browser, cfg);
     }
     await runReflowPass(browser);
+    if (VARIANT === "") await runAdvisoryReflowPass(browser);
     await runNoJsPass(browser);
     for (const cfg of CONFIGS) {
       for (const shell of SHELL_PAGES) await runShellPage(browser, cfg, shell);

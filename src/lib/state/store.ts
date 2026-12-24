@@ -74,6 +74,18 @@ export type HistoryStore = {
   dump(days: readonly string[]): Promise<HistoryDump | null>;
 };
 
+export type CollectorWrite = { key: string; value: string; ttlSeconds: number | null };
+
+/**
+ * The CVE collector's seam (D-23): its commands run on their own client with a longer timeout.
+ * `get` is one MGET and is null on any failure; `put` sends one SET per write, in order, stops at
+ * the first failure and is false unless every write landed (and always false unless `writable`).
+ */
+export type CollectorStore = {
+  get(keys: readonly string[]): Promise<(string | null)[] | null>;
+  put(writes: readonly CollectorWrite[]): Promise<boolean>;
+};
+
 export type Store = {
   /** Null means "no state available": the caller behaves as if the store were down. */
   load(ids: readonly string[]): Promise<StateSnapshot | null>;
@@ -86,6 +98,7 @@ export type Store = {
   commands(): number;
   writable: boolean;
   history: HistoryStore;
+  collector: CollectorStore;
 };
 
 export const NULL_STORE: Store = {
@@ -96,6 +109,7 @@ export const NULL_STORE: Store = {
   commands: () => 0,
   writable: false,
   history: { read: async () => null, commitEvents: async () => false, commitState: async () => false, commitMeta: async () => false, dump: async () => null },
+  collector: { get: async () => null, put: async () => false },
 };
 
 export const ITEMS_RECORD_MAX_BYTES = 65536;

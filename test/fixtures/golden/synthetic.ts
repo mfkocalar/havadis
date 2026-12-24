@@ -17,7 +17,8 @@ const SRC: Record<string, [SourceTier, SourceType]> = {
   "Bleeping Computer": ["Threat Intelligence", "news"],
   SecurityWeek: ["Enterprise Security", "news"],
   "The Record": ["Threat Intelligence", "news"],
-  "Recorded Future": ["Security Research", "vendor"],
+  "Google Threat Intelligence": ["Threat Intelligence", "vendor"],
+  "Google Project Zero": ["Security Research", "research"],
   "Help Net Security": ["Threat Intelligence", "news"],
   "Security Affairs": ["Threat Intelligence", "news"],
   "The Hacker News": ["Threat Intelligence", "news"],
@@ -189,12 +190,12 @@ function cap8(): GoldenCase {
 function independence(): GoldenCase {
   const t0 = "2026-12-05T06:00:00.000Z";
   const e1 = [
-    row({ title: "Brightwave exposes customer vault keys, attackers say", source: "The Record", at: t0, url: "https://therecord.golden.test/brightwave-vault-keys" }),
+    row({ title: "Brightwave exposes customer vault keys, attackers say", source: "Google Project Zero", at: t0, url: "https://projectzero.golden.test/brightwave-vault-keys" }),
     row({ title: "Help Net Security on the Brightwave vault key exposure", source: "Help Net Security", at: plus(t0, 1), url: "https://helpnet.golden.test/brightwave-vault" }),
     row({ title: "Brightwave incident: what we know so far", source: "Bleeping Computer", at: plus(t0, 2), url: "https://bleepingcomputer.golden.test/brightwave-incident" }),
     row({ title: "Security Affairs summary of the Brightwave incident", source: "Security Affairs", at: plus(t0, 3), url: "https://securityaffairs.golden.test/brightwave" }),
     row({ title: "Unlisted Outlet reports Brightwave key exposure", source: "Unlisted Outlet", at: plus(t0, 4), url: "https://unlisted.golden.test/brightwave" }),
-    row({ title: "Brightwave: the key exposure explained", source: "Recorded Future", at: plus(t0, 5), url: "https://recordedfuture.golden.test/brightwave-explained" }),
+    row({ title: "Brightwave: the key exposure explained", source: "Google Threat Intelligence", at: plus(t0, 5), url: "https://googlethreatintel.golden.test/brightwave-explained" }),
   ].map((r) => ({ ...r, cves: ["CVE-2026-60001"] }));
   const e2 = [
     row({ title: "Dunmore router botnet doubles in size", source: "The Hacker News", at: plus(t0, 7), url: "https://thehackernews.golden.test/dunmore-botnet", cves: ["CVE-2026-60002"] }),
@@ -206,7 +207,7 @@ function independence(): GoldenCase {
     "rewriters and same-family feeds listed but not counted; an all-rewriter story (D-16, D-17, D-23)",
     [...e1, ...e2],
     [
-      group(e1, "Independence: The Record and Recorded Future are one family, Bleeping Computer and the unlisted outlet count, Help Net Security and Security Affairs are rewriters, so 3; the vendor copy leads over news (D-01) and no rewriter leads (D-23)", { lead: e1[5], independent: 3 }),
+      group(e1, "Independence: Google Project Zero and Google Threat Intelligence are one family (Recorded Future left the registry in Phase 32), Bleeping Computer and the unlisted outlet count, Help Net Security and Security Affairs are rewriters, so 3; the research copy leads over vendor and news (D-01) and no rewriter leads (D-23)", { lead: e1[0], independent: 3 }),
       group(e2, "All-rewriter story: The Hacker News and Security Affairs only, so the count is 0 and the earliest leads (D-17, D-23 exception)", { lead: e2[0], independent: 0 }),
     ],
   );

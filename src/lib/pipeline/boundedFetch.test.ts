@@ -1,7 +1,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startEnrichmentServer, type EnrichmentServer } from "../../../test/fixtures/enrichmentServer.ts";
-import { boundedFetchJson } from "./boundedFetch.ts";
+import { boundedFetchJson, readBytesWithCap } from "./boundedFetch.ts";
 
 /**
  * `boundedFetchJson` against real sockets (Phase 7.2, Plan 02): the
@@ -76,4 +76,42 @@ test("an accepted status does not lift the time budget: /hang is still rejected"
     acceptStatuses: [404],
   });
   assert.deepStrictEqual(res, { ok: false, reason: "timeout after 200 ms" });
+});
+
+// --- readBytesWithCap: the byte-returning sibling of readBodyWithCap (CVE-06) ---
+
+function chunked(chunks: Uint8Array[]): Response {
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      start(c) {
+        for (const x of chunks) c.enqueue(x);
+        c.close();
+      },
+    })
+  );
+}
+
+test("readBytesWithCap returns the exact bytes of a body at the cap", async () => {
+  const input = Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  const out = await readBytesWithCap(chunked([input.slice(0, 3), input.slice(3, 7), input.slice(7)]), 10, new AbortController().signal);
+  assert.ok(Buffer.isBuffer(out));
+  assert.deepStrictEqual([...out], [...input]);
+});
+
+test("readBytesWithCap throws the byte cap error one byte over and cancels the reader", async () => {
+  let cancelled = false;
+  const res = new Response(
+    new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new Uint8Array(4));
+        c.enqueue(new Uint8Array(3));
+        c.enqueue(new Uint8Array(3));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    })
+  );
+  await assert.rejects(() => readBytesWithCap(res, 9, new AbortController().signal), /byte cap/);
+  assert.equal(cancelled, true);
 });

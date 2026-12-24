@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { makeArticle } from "../../../test/fixtures/makeArticle.ts";
 import type { Article } from "../types.ts";
 import { SECTION_DISPLAY_ORDER } from "../config/sections.ts";
-import { buildEdition, composeFrontPage } from "./getFrontPage.ts";
+import { buildEdition, composeFrontPage, getFrontPage } from "./getFrontPage.ts";
 import { unavailableSnapshot } from "../enrichment/enrich.ts";
 import { whyText } from "../importance/why.ts";
 import { findFeedVariant, toJsonFeed } from "../feeds/buildFeed.ts";
@@ -446,4 +446,18 @@ test("ENR-17: a 150-CVE edition keeps the 50 past the cap unavailable and the no
     lines.join(" | ")
   );
   assert.equal(lines.filter((l) => l.startsWith("CISA SSVC unavailable for some") || l.startsWith("CVSS unavailable for some")).length, 0);
+});
+
+test("a production-path edition with no store carries an unavailable CVE status and makes no collector request (CVE-07)", async (t) => {
+  const urls: string[] = [];
+  t.mock.method(console, "error", () => {});
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+    urls.push(String(input instanceof Request ? input.url : input));
+    throw new Error("offline");
+  });
+  const result = await getFrontPage(Date.parse("2026-12-23T15:25:00Z"), NULL_STORE);
+  assert.ok(result.status === "ok");
+  assert.equal(result.cves.state, "unavailable");
+  assert.equal(result.cves.vendorCount, 0);
+  assert.deepEqual(urls.filter((u) => /cvelist|CVEProject/i.test(u)), []);
 });

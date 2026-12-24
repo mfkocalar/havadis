@@ -51,7 +51,7 @@ import {
  */
 
 export type KvMode = "off" | "read-only" | "read-write";
-export type KvConfig = { url: string; token: string };
+export type KvConfig = { url: string; token: string; timeoutMs?: number };
 /** The history commands of the approved layout (hash-hsetex). */
 export type KvHistoryClient = {
   setnx(key: string, value: string): Promise<unknown>;
@@ -59,13 +59,18 @@ export type KvHistoryClient = {
   hsetex(key: string, ttlSeconds: number, fields: Record<string, string>): Promise<unknown>;
   hscan(key: string, cursor: string, count: number): Promise<unknown>;
 };
+/** The CVE collector's one write command; reads go through `mget`. Optional, so a client without it makes the seam behave like the null store. */
+export type KvCollectorClient = {
+  set(key: string, value: string, ttlSeconds: number | null): Promise<unknown>;
+};
 /** History methods are optional so a client without them (a loader test double) makes history unavailable. */
 export type KvClient = {
   hgetall(key: string): Promise<unknown>;
   mget(...keys: string[]): Promise<unknown>;
   hset(key: string, fields: Record<string, string>): Promise<unknown>;
   mset(entries: Record<string, string>): Promise<unknown>;
-} & Partial<KvHistoryClient>;
+} & Partial<KvHistoryClient> &
+  Partial<KvCollectorClient>;
 export type KvErrorClass = "unconfigured" | "timeout" | "network" | "other";
 
 /** Local opt-in to read production health without writing (D-08). */
@@ -77,6 +82,17 @@ export const KV_KEV_CHECK_KEY = `${KV_NAMESPACE}:kev:chk`;
 export const KV_EPSS_KEY = `${KV_NAMESPACE}:epss`;
 export const KV_EPSS_CHECK_KEY = `${KV_NAMESPACE}:epss:chk`;
 export const KV_CVE_CHECK_KEY = `${KV_NAMESPACE}:cve:chk`;
+/** The CVE collector (Phase 32, D-23): one cursor, one gzip blob of rows per observed UTC day, and its own EPSS watch set. */
+export const KV_CVE_CURSOR_KEY = `${KV_NAMESPACE}:v:cur`;
+export const KV_CVE_EPSS_KEY = `${KV_NAMESPACE}:v:epss`;
+export const KV_CVE_EPSS_CHECK_KEY = `${KV_NAMESPACE}:v:epss:chk`;
+/** A 3 MB base64 day blob does not fit the 1500 ms history limit, so collector commands get their own client with this one. */
+export const CVE_KV_TIMEOUT_MS = 5_000;
+/** The day blob of one observed UTC day; anything but 8 digits never becomes part of a key. */
+export function kvCveDayKey(day: string): string {
+  if (typeof day !== "string" || !/^\d{8}$/.test(day)) throw new Error("kv: invalid CVE day");
+  return `${KV_NAMESPACE}:v:j:${day}`;
+}
 /** The key of one CVE's stored record; an id that is not a CVE id never becomes part of a key. */
 export function kvCveKey(id: string): string {
   if (typeof id !== "string" || !CVE_ID_SHAPE.test(id)) throw new Error("kv: invalid CVE id");
@@ -126,15 +142,15 @@ export function classifyKvError(err: unknown): KvErrorClass {
   return "other";
 }
 
-const logKv = (op: "read" | "write" | "config" | "mget" | "mset" | "history", cls: KvErrorClass): void =>
+const logKv = (op: "read" | "write" | "config" | "mget" | "mset" | "history" | "collector", cls: KvErrorClass): void =>
   console.warn(`kv ${JSON.stringify({ op, class: cls })}`);
 
-function defaultClient({ url, token }: KvConfig): KvClient & KvHistoryClient {
+function defaultClient({ url, token, timeoutMs }: KvConfig): KvClient & KvHistoryClient & KvCollectorClient {
   const redis = new Redis({
     url,
     token,
     retry: false,
-    signal: () => AbortSignal.timeout(1500),
+    signal: () => AbortSignal.timeout(timeoutMs ?? 1500),
     automaticDeserialization: false,
     enableTelemetry: false,
   });
@@ -147,6 +163,7 @@ function defaultClient({ url, token }: KvConfig): KvClient & KvHistoryClient {
     hmget: (key, ...fields) => redis.hmget(key, ...fields),
     hsetex: (key, ttlSeconds, fields) => redis.hsetex(key, { expiration: { ex: ttlSeconds } }, fields),
     hscan: (key, cursor, count) => redis.hscan(key, cursor, { count }),
+    set: (key, value, ttlSeconds) => redis.set(key, value, ttlSeconds === null ? undefined : { ex: ttlSeconds }),
   };
 }
 
@@ -179,6 +196,17 @@ export function createStore(
   }
 
   const hist = hasHistory(client) ? client : null;
+  // Collector commands carry multi-megabyte values, so they use a second client with a longer timeout.
+  let collectorClient: KvClient | null = null;
+  try {
+    collectorClient = makeClient({
+      url: env.KV_REST_API_URL ?? "",
+      token: (writable ? env.KV_REST_API_TOKEN : env.KV_REST_API_READ_ONLY_TOKEN) ?? "",
+      timeoutMs: CVE_KV_TIMEOUT_MS,
+    });
+  } catch {
+    logKv("config", "other");
+  }
   let commands = 0;
   // `async` turns a synchronous throw into a rejection, so Promise.all always sees it.
   const issue = async <T>(command: () => Promise<T>): Promise<T> => {
@@ -259,6 +287,37 @@ export function createStore(
       } catch (err) {
         logKv("write", classifyKvError(err));
       }
+    },
+
+    collector: {
+      async get(keys) {
+        if (collectorClient === null || keys.length === 0) return collectorClient === null ? null : [];
+        const c = collectorClient;
+        try {
+          const values = await issue(() => c.mget(...keys));
+          if (!Array.isArray(values)) {
+            logKv("collector", "other");
+            return null;
+          }
+          return keys.map((_, i) => (typeof values[i] === "string" ? (values[i] as string) : null));
+        } catch (err) {
+          logKv("collector", classifyKvError(err));
+          return null;
+        }
+      },
+
+      async put(writes) {
+        const set = collectorClient?.set?.bind(collectorClient);
+        if (!writable || !set) return false;
+        try {
+          // In order, stopping at the first failure: the cursor is last, so it never lands without its rows.
+          for (const w of writes) await issue(() => set(w.key, w.value, w.ttlSeconds));
+          return true;
+        } catch (err) {
+          logKv("collector", classifyKvError(err));
+          return false;
+        }
+      },
     },
 
     history: {

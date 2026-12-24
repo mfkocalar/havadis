@@ -392,3 +392,37 @@ test("CRLF line endings and a missing final newline are read", async () => {
   assert.equal(scan.rows, 5);
   assert.deepEqual(scan.found.get("CVE-2024-10001"), [0.91, 0.99]);
 });
+
+// ---- the CVE collector's own watch set (Phase 32, D-03) ----
+
+test("keys option: the record and its check record are written to the given keys, never the story keys", async () => {
+  const f = serving(goodFile());
+  const keys = { epss: "prod:v1:v:epss", chk: "prod:v1:v:epss:chk" };
+  const r = await load({}, SCORED_MS + HOUR, { fetcher: f.fetcher, keys });
+  assert.deepEqual(Object.keys(r.writes).sort(), [keys.chk, keys.epss].sort());
+  assert.equal(parseStoredEpss(r.writes[keys.epss])?.rows["CVE-2024-10001"]?.[0], 0.91);
+});
+
+test("refreshOnMissing false: a fresh record missing an id downloads nothing", async () => {
+  const f = serving(goodFile());
+  const rows = { "CVE-2024-10001": [0.5, 0.5] as [number, number] };
+  const r = await load({ epss: storedRecord({ rows }) }, SCORED_MS + HOUR, { fetcher: f.fetcher, refreshOnMissing: false });
+  assert.equal(f.urls.length, 0);
+  assert.deepEqual(r.writes, {});
+  assert.equal(r.states["CVE-2024-10002"].state, "unavailable");
+});
+
+test("refreshOnMissing false: a stale or missing record still downloads once", async () => {
+  const f = serving(goodFile());
+  await load({ epss: storedRecord() }, SCORED_MS + EPSS_REFRESH_AGE_MS + 1, { fetcher: f.fetcher, refreshOnMissing: false });
+  assert.equal(f.urls.length, 1);
+  await load({}, SCORED_MS + HOUR, { fetcher: f.fetcher, refreshOnMissing: false });
+  assert.equal(f.urls.length, 2);
+});
+
+test("refreshOnMissing defaults to true: the story behaviour is unchanged", async () => {
+  const f = serving(goodFile());
+  const rows = { "CVE-2024-10001": [0.5, 0.5] as [number, number] };
+  await load({ epss: storedRecord({ rows }) }, SCORED_MS + HOUR, { fetcher: f.fetcher });
+  assert.equal(f.urls.length, 1);
+});

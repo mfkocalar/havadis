@@ -149,6 +149,49 @@ test("routeInventoryProblems accepts a healthy inventory", () => {
   assert.deepStrictEqual(routeInventoryProblems(healthyInventory()), []);
 });
 
+/** The healthy inventory plus the one deliberate exception: a dynamic route with a file, an app route and no prerender (D-23). */
+function withDynamicRoute(): RouteInventoryInput {
+  const input = healthyInventory();
+  input.table = { ...input.table, "/advisories/cves/[day]": "dynamic" };
+  input.appPathRoutes["/advisories/cves/[day]/route"] = "/advisories/cves/[day]";
+  input.fileRoutes = [...input.fileRoutes, "/advisories/cves/[day]"];
+  return input;
+}
+
+test("routeInventoryProblems accepts a dynamic row for a route that is not prerendered", () => {
+  assert.deepStrictEqual(routeInventoryProblems(withDynamicRoute()), []);
+});
+
+test("routeInventoryProblems fails a dynamic row whose route was prerendered", () => {
+  const input = withDynamicRoute();
+  input.prerender.routes["/advisories/cves/20261223"] = {
+    initialRevalidateSeconds: 900,
+    compute: "static",
+    srcRoute: "/advisories/cves/[day]",
+  };
+  assert.deepStrictEqual(routeInventoryProblems(input), [
+    'table row "/advisories/cves/[day]" is expected dynamic but was prerendered',
+  ]);
+});
+
+test("routeInventoryProblems still fails an unlisted dynamic route, and a dynamic row grants nothing to another route", () => {
+  const input = withDynamicRoute();
+  input.appPathRoutes["/live/page"] = "/live";
+  assert.deepStrictEqual(routeInventoryProblems(input), [
+    'route "/live" is in app-path-routes-manifest.json but not prerendered (dynamic)',
+  ]);
+});
+
+test("routeInventoryProblems fails a dynamic row that has no app route or no file", () => {
+  const input = withDynamicRoute();
+  delete input.appPathRoutes["/advisories/cves/[day]/route"];
+  input.fileRoutes = input.fileRoutes.filter((r) => r !== "/advisories/cves/[day]");
+  assert.deepStrictEqual(routeInventoryProblems(input), [
+    'table row "/advisories/cves/[day]" has no page or route file under src/app',
+    'table row "/advisories/cves/[day]" is not an app route',
+  ]);
+});
+
 test("routeInventoryProblems names a built route that has no table row", () => {
   const input = healthyInventory();
   input.prerender.routes["/sources"] = {
